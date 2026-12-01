@@ -25,6 +25,20 @@ Designed for both everyday Windows post-install setup and mobile phone servicing
 
 ---
 
+## Screenshots
+
+### English UI (Dark Mode)
+| Windows Setup & Optimizer (Tab 1) | Mobile Software Technicians (Tab 2) |
+| :---: | :---: |
+| ![iBOGY Tab 1 English](iBogy_App/assets/screenshots/tab1_windows_en.png) | ![iBOGY Tab 2 English](iBogy_App/assets/screenshots/tab2_mobile_en.png) |
+
+### Full Arabic RTL UI (الواجهة العربية الكاملة)
+| تظبيط الويندوز والبرامج (التبويب الأول) | فنيين صيانة الموبايل (التبويب الثاني) |
+| :---: | :---: |
+| ![iBOGY Tab 1 Arabic](iBogy_App/assets/screenshots/tab1_windows_ar.png) | ![iBOGY Tab 2 Arabic](iBogy_App/assets/screenshots/tab2_mobile_ar.png) |
+
+---
+
 ## Key Features
 
 ### 1. Windows Setup & Optimizer (Tab 1)

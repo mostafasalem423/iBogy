@@ -11,7 +11,8 @@ namespace iBogy
         private static void Main(string[] args)
         {
             Application.EnableVisualStyles();
-            Application.SetCompatibleTextRenderingDefault(false);
+            // Use GDI+ text rendering (true) to prevent Windows 11 GDI TextRenderer Arabic RTL mid-word breaks & trailing-character clipping
+            Application.SetCompatibleTextRenderingDefault(true);
             Application.SetUnhandledExceptionMode(UnhandledExceptionMode.CatchException);
 
             bool isArStartup = MainForm.DetectWindowsArabicDisplayLanguage();
