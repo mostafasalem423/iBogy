@@ -1,9 +1,11 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.Globalization;
 using System.IO;
 using System.Net;
 using System.Net.Http;
+using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.RegularExpressions;
@@ -79,7 +81,7 @@ namespace iBogy
 
             try
             {
-                ServicePointManager.SecurityProtocol |= SecurityProtocolType.Tls12;
+                NativeHelpers.EnableModernTls();
                 string url = "https://drive.google.com/embeddedfolderview?id=" + fid + "#list";
                 using (HttpClient http = new HttpClient())
                 {
@@ -105,9 +107,13 @@ namespace iBogy
                         }
                     }
                 }
-                _driveFolderCache[fid] = result;
-                if (logger != null && result.Count > 0)
-                    logger.Info(string.Format("Cloud Drive folder indexed: {0} file(s) available.", result.Count));
+                // Only cache non-empty results so transient empty/rate-limit HTML responses can be retried cleanly
+                if (result.Count > 0)
+                {
+                    _driveFolderCache[fid] = result;
+                    if (logger != null)
+                        logger.Info(string.Format("Cloud Drive folder indexed: {0} file(s) available.", result.Count));
+                }
             }
             catch (Exception ex)
             {
@@ -275,21 +281,50 @@ namespace iBogy
 
         public static bool TestMsiInstalled(string msiPath)
         {
+            object wi = null, db = null, view = null, rec = null;
             try
             {
                 Type t = Type.GetTypeFromProgID("WindowsInstaller.Installer");
                 if (t == null) return false;
-                object wi = Activator.CreateInstance(t);
-                object db = t.InvokeMember("OpenDatabase", System.Reflection.BindingFlags.InvokeMethod, null, wi, new object[] { msiPath, 0 });
-                object view = db.GetType().InvokeMember("OpenView", System.Reflection.BindingFlags.InvokeMethod, null, db, new object[] { "SELECT Value FROM Property WHERE Property='ProductCode'" });
+                wi = Activator.CreateInstance(t);
+                db = t.InvokeMember("OpenDatabase", System.Reflection.BindingFlags.InvokeMethod, null, wi, new object[] { msiPath, 0 });
+                view = db.GetType().InvokeMember("OpenView", System.Reflection.BindingFlags.InvokeMethod, null, db, new object[] { "SELECT Value FROM Property WHERE Property='ProductCode'" });
                 view.GetType().InvokeMember("Execute", System.Reflection.BindingFlags.InvokeMethod, null, view, null);
-                object rec = view.GetType().InvokeMember("Fetch", System.Reflection.BindingFlags.InvokeMethod, null, view, null);
+                rec = view.GetType().InvokeMember("Fetch", System.Reflection.BindingFlags.InvokeMethod, null, view, null);
                 if (rec == null) return false;
                 string code = Convert.ToString(rec.GetType().InvokeMember("StringData", System.Reflection.BindingFlags.GetProperty, null, rec, new object[] { 1 }));
                 int state = Convert.ToInt32(t.InvokeMember("ProductState", System.Reflection.BindingFlags.GetProperty, null, wi, new object[] { code }));
                 return state == 5;
             }
             catch { return false; }
+            finally
+            {
+                // Always release COM handles in reverse order so the .msi file is NEVER locked before msiexec runs!
+                try { if (rec != null && Marshal.IsComObject(rec)) Marshal.FinalReleaseComObject(rec); } catch { }
+                try { if (view != null && Marshal.IsComObject(view)) Marshal.FinalReleaseComObject(view); } catch { }
+                try { if (db != null && Marshal.IsComObject(db)) Marshal.FinalReleaseComObject(db); } catch { }
+                try { if (wi != null && Marshal.IsComObject(wi)) Marshal.FinalReleaseComObject(wi); } catch { }
+            }
+        }
+
+        public static bool HasFreeDiskSpace(string path, long requiredBytes, out long availableBytes)
+        {
+            availableBytes = -1;
+            try
+            {
+                string root = Path.GetPathRoot(Path.GetFullPath(path));
+                if (!string.IsNullOrEmpty(root))
+                {
+                    DriveInfo di = new DriveInfo(root);
+                    if (di.IsReady)
+                    {
+                        availableBytes = di.AvailableFreeSpace;
+                        return availableBytes >= requiredBytes;
+                    }
+                }
+            }
+            catch { }
+            return true;
         }
 
         // =========================================================================
@@ -311,165 +346,210 @@ namespace iBogy
 
         public static async Task<bool> DownloadFileAsync(string url, string destPath, string expectedSha256, AppLogger logger, string label)
         {
-            try { ServicePointManager.SecurityProtocol |= SecurityProtocolType.Tls12; } catch { }
+            NativeHelpers.EnableModernTls();
+
+            // Pre-flight minimum free disk space check (50 MB baseline before starting download)
+            long availBytes;
+            if (!HasFreeDiskSpace(destPath, 50L * 1024L * 1024L, out availBytes))
+            {
+                if (logger != null) logger.Warn(string.Format("{0}: low disk space ({1} free) - skipping download.", label, NativeHelpers.FormatSize(Math.Max(0, availBytes))));
+                return false;
+            }
 
             string partPath = destPath + ".part";
-            try
+            const int maxAttempts = 2;
+            for (int attempt = 1; attempt <= maxAttempts; attempt++)
             {
-                string parentDir = Path.GetDirectoryName(destPath);
-                if (!string.IsNullOrEmpty(parentDir)) Directory.CreateDirectory(parentDir);
-                if (File.Exists(partPath)) { try { File.Delete(partPath); } catch { } }
-
-                string gdriveId = ExtractGoogleDriveFileId(url);
-                string targetUrl = url;
-                if (!string.IsNullOrEmpty(gdriveId))
+                bool fatalNoRetry = false;
+                try
                 {
-                    targetUrl = "https://drive.usercontent.google.com/download?id=" + gdriveId + "&export=download&confirm=t";
-                }
+                    string parentDir = Path.GetDirectoryName(destPath);
+                    if (!string.IsNullOrEmpty(parentDir)) Directory.CreateDirectory(parentDir);
+                    if (File.Exists(partPath)) { try { File.Delete(partPath); } catch { } }
 
-                CookieContainer cookies = new CookieContainer();
-                using (HttpClientHandler handler = new HttpClientHandler { AllowAutoRedirect = true, CookieContainer = cookies })
-                using (HttpClient http = new HttpClient(handler))
-                {
-                    http.Timeout = TimeSpan.FromMinutes(30);
-                    http.DefaultRequestHeaders.UserAgent.ParseAdd("iBogy/" + AppConfig.Version);
-
-                    HttpResponseMessage resp = await http.GetAsync(targetUrl, HttpCompletionOption.ResponseHeadersRead);
-                    if (!resp.IsSuccessStatusCode)
+                    string gdriveId = ExtractGoogleDriveFileId(url);
+                    string targetUrl = url;
+                    if (!string.IsNullOrEmpty(gdriveId))
                     {
-                        if (logger != null) logger.Warn(string.Format("Download HTTP {0} for {1}", (int)resp.StatusCode, label));
-                        resp.Dispose();
-                        return false;
+                        targetUrl = "https://drive.usercontent.google.com/download?id=" + gdriveId + "&export=download&confirm=t";
                     }
 
-                    // Handle Google Drive HTML interstitial (large file confirm form OR quota exceeded)
-                    string mediaType = (resp.Content.Headers.ContentType != null && resp.Content.Headers.ContentType.MediaType != null)
-                        ? resp.Content.Headers.ContentType.MediaType : "";
-                    if (!string.IsNullOrEmpty(gdriveId) && mediaType.IndexOf("text/html", StringComparison.OrdinalIgnoreCase) >= 0)
+                    CookieContainer cookies = new CookieContainer();
+                    using (HttpClientHandler handler = new HttpClientHandler { AllowAutoRedirect = true, CookieContainer = cookies })
+                    using (HttpClient http = new HttpClient(handler))
                     {
-                        string html = await resp.Content.ReadAsStringAsync();
-                        resp.Dispose();
+                        http.Timeout = TimeSpan.FromMinutes(30);
+                        http.DefaultRequestHeaders.UserAgent.ParseAdd("iBogy/" + AppConfig.Version);
 
-                        if (html.IndexOf("Too many users have viewed or downloaded", StringComparison.OrdinalIgnoreCase) >= 0
-                            || html.IndexOf("Quota exceeded", StringComparison.OrdinalIgnoreCase) >= 0)
-                        {
-                            if (logger != null) logger.Warn(label + ": Google Drive daily download quota exceeded.");
-                            return false;
-                        }
-
-                        Match mUuid = Regex.Match(html, @"name=""uuid""\s+value=""([^""]+)""");
-                        Match mConfirm = Regex.Match(html, @"name=""confirm""\s+value=""([^""]+)""");
-                        string confirmVal = mConfirm.Success ? mConfirm.Groups[1].Value : "t";
-                        string retryUrl = "https://drive.usercontent.google.com/download?id=" + gdriveId + "&export=download&confirm=" + Uri.EscapeDataString(confirmVal);
-                        if (mUuid.Success) retryUrl += "&uuid=" + Uri.EscapeDataString(mUuid.Groups[1].Value);
-
-                        resp = await http.GetAsync(retryUrl, HttpCompletionOption.ResponseHeadersRead);
+                        HttpResponseMessage resp = await http.GetAsync(targetUrl, HttpCompletionOption.ResponseHeadersRead);
                         if (!resp.IsSuccessStatusCode)
                         {
-                            if (logger != null) logger.Warn(string.Format("Google Drive retry HTTP {0} for {1}", (int)resp.StatusCode, label));
+                            int statusCode = (int)resp.StatusCode;
+                            if (logger != null) logger.Warn(string.Format("Download HTTP {0} for {1}", statusCode, label));
                             resp.Dispose();
-                            return false;
+                            if (statusCode == 404 || statusCode == 403 || statusCode == 410) fatalNoRetry = true;
+                            if (fatalNoRetry || attempt >= maxAttempts) return false;
+                            await Task.Delay(3000);
+                            continue;
                         }
-                        string mt2 = (resp.Content.Headers.ContentType != null && resp.Content.Headers.ContentType.MediaType != null)
+
+                        // Handle Google Drive HTML interstitial (large file confirm form OR quota exceeded)
+                        string mediaType = (resp.Content.Headers.ContentType != null && resp.Content.Headers.ContentType.MediaType != null)
                             ? resp.Content.Headers.ContentType.MediaType : "";
-                        if (mt2.IndexOf("text/html", StringComparison.OrdinalIgnoreCase) >= 0)
+                        if (!string.IsNullOrEmpty(gdriveId) && mediaType.IndexOf("text/html", StringComparison.OrdinalIgnoreCase) >= 0)
                         {
-                            if (logger != null) logger.Warn(label + ": Google Drive returned HTML page instead of binary file.");
+                            string html = await resp.Content.ReadAsStringAsync();
                             resp.Dispose();
-                            return false;
-                        }
-                    }
 
-                    using (resp)
-                    {
-                        long totalBytes = resp.Content.Headers.ContentLength.HasValue ? resp.Content.Headers.ContentLength.Value : -1;
-                        long readTotal = 0;
-                        byte[] buffer = new byte[65536];
-                        Stopwatch sw = Stopwatch.StartNew();
-                        long lastUiMs = 0;
-
-                        using (Stream netStream = await resp.Content.ReadAsStreamAsync())
-                        using (FileStream fs = new FileStream(partPath, FileMode.Create, FileAccess.Write, FileShare.None, 65536, true))
-                        {
-                            if (logger != null) logger.SetDownloadProgress(0, "Downloading " + label + " ...");
-                            int n;
-                            while ((n = await netStream.ReadAsync(buffer, 0, buffer.Length)) > 0)
+                            if (html.IndexOf("Too many users have viewed or downloaded", StringComparison.OrdinalIgnoreCase) >= 0
+                                || html.IndexOf("Quota exceeded", StringComparison.OrdinalIgnoreCase) >= 0)
                             {
-                                await fs.WriteAsync(buffer, 0, n);
-                                readTotal += n;
-                                if (sw.ElapsedMilliseconds - lastUiMs >= 200)
+                                if (logger != null) logger.Warn(label + ": Google Drive daily download quota exceeded.");
+                                return false;
+                            }
+
+                            Match mUuid = Regex.Match(html, @"name=""uuid""\s+value=""([^""]+)""");
+                            Match mConfirm = Regex.Match(html, @"name=""confirm""\s+value=""([^""]+)""");
+                            string confirmVal = mConfirm.Success ? mConfirm.Groups[1].Value : "t";
+                            string retryUrl = "https://drive.usercontent.google.com/download?id=" + gdriveId + "&export=download&confirm=" + Uri.EscapeDataString(confirmVal);
+                            if (mUuid.Success) retryUrl += "&uuid=" + Uri.EscapeDataString(mUuid.Groups[1].Value);
+
+                            resp = await http.GetAsync(retryUrl, HttpCompletionOption.ResponseHeadersRead);
+                            if (!resp.IsSuccessStatusCode)
+                            {
+                                if (logger != null) logger.Warn(string.Format("Google Drive retry HTTP {0} for {1}", (int)resp.StatusCode, label));
+                                resp.Dispose();
+                                if (attempt >= maxAttempts) return false;
+                                await Task.Delay(3000);
+                                continue;
+                            }
+                            string mt2 = (resp.Content.Headers.ContentType != null && resp.Content.Headers.ContentType.MediaType != null)
+                                ? resp.Content.Headers.ContentType.MediaType : "";
+                            if (mt2.IndexOf("text/html", StringComparison.OrdinalIgnoreCase) >= 0)
+                            {
+                                if (logger != null) logger.Warn(label + ": Google Drive returned HTML page instead of binary file.");
+                                resp.Dispose();
+                                return false;
+                            }
+                        }
+
+                        using (resp)
+                        {
+                            long totalBytes = resp.Content.Headers.ContentLength.HasValue ? resp.Content.Headers.ContentLength.Value : -1;
+                            if (totalBytes > 0)
+                            {
+                                long needBytes = totalBytes + (25L * 1024L * 1024L);
+                                if (!HasFreeDiskSpace(destPath, needBytes, out availBytes))
                                 {
-                                    lastUiMs = sw.ElapsedMilliseconds;
-                                    double mbps = (readTotal / 1048576.0) / Math.Max(0.1, sw.Elapsed.TotalSeconds);
-                                    if (totalBytes > 0)
+                                    if (logger != null) logger.Warn(string.Format("{0}: needs {1} free disk space (only {2} available) - skipping.", label, NativeHelpers.FormatSize(needBytes), NativeHelpers.FormatSize(Math.Max(0, availBytes))));
+                                    return false;
+                                }
+                            }
+
+                            long readTotal = 0;
+                            byte[] buffer = new byte[65536];
+                            Stopwatch sw = Stopwatch.StartNew();
+                            long lastUiMs = 0;
+
+                            using (Stream netStream = await resp.Content.ReadAsStreamAsync())
+                            using (FileStream fs = new FileStream(partPath, FileMode.Create, FileAccess.Write, FileShare.None, 65536, true))
+                            {
+                                if (logger != null) logger.SetDownloadProgress(0, "Downloading " + label + " ...");
+                                int n;
+                                while ((n = await netStream.ReadAsync(buffer, 0, buffer.Length)) > 0)
+                                {
+                                    await fs.WriteAsync(buffer, 0, n);
+                                    readTotal += n;
+                                    if (sw.ElapsedMilliseconds - lastUiMs >= 200)
                                     {
-                                        int pct = (int)((readTotal * 100L) / totalBytes);
-                                        string dlTxt = string.Format("Downloading {0}: {1} / {2} ({3}%) [{4:0.0} MB/s]",
-                                            label, NativeHelpers.FormatSize(readTotal), NativeHelpers.FormatSize(totalBytes), pct, mbps);
-                                        if (logger != null)
+                                        lastUiMs = sw.ElapsedMilliseconds;
+                                        double mbps = (readTotal / 1048576.0) / Math.Max(0.1, sw.Elapsed.TotalSeconds);
+                                        if (totalBytes > 0)
                                         {
-                                            logger.SetStatus(dlTxt);
-                                            logger.SetDownloadProgress(pct, dlTxt);
+                                            int pct = (int)((readTotal * 100L) / totalBytes);
+                                            string dlTxt = string.Format(CultureInfo.InvariantCulture, "Downloading {0}: {1} / {2} ({3}%) [{4:0.0} MB/s]",
+                                                label, NativeHelpers.FormatSize(readTotal), NativeHelpers.FormatSize(totalBytes), pct, mbps);
+                                            if (logger != null)
+                                            {
+                                                logger.SetStatus(dlTxt);
+                                                logger.SetDownloadProgress(pct, dlTxt);
+                                            }
                                         }
-                                    }
-                                    else
-                                    {
-                                        string dlTxt = string.Format("Downloading {0}: {1} [{2:0.0} MB/s]",
-                                            label, NativeHelpers.FormatSize(readTotal), mbps);
-                                        if (logger != null)
+                                        else
                                         {
-                                            logger.SetStatus(dlTxt);
-                                            logger.SetDownloadProgress(-1, dlTxt);
+                                            string dlTxt = string.Format(CultureInfo.InvariantCulture, "Downloading {0}: {1} [{2:0.0} MB/s]",
+                                                label, NativeHelpers.FormatSize(readTotal), mbps);
+                                            if (logger != null)
+                                            {
+                                                logger.SetStatus(dlTxt);
+                                                logger.SetDownloadProgress(-1, dlTxt);
+                                            }
                                         }
                                     }
                                 }
                             }
-                        }
 
-                        if (totalBytes > 0 && readTotal < totalBytes)
-                        {
-                            if (logger != null) logger.Warn(string.Format("{0}: incomplete download ({1} of {2}) — discarding partial file.", label, NativeHelpers.FormatSize(readTotal), NativeHelpers.FormatSize(totalBytes)));
-                            try { File.Delete(partPath); } catch { }
-                            return false;
-                        }
+                            if (totalBytes > 0 && readTotal < totalBytes)
+                            {
+                                if (logger != null) logger.Warn(string.Format("{0}: incomplete download ({1} of {2}) — discarding partial file.", label, NativeHelpers.FormatSize(readTotal), NativeHelpers.FormatSize(totalBytes)));
+                                try { File.Delete(partPath); } catch { }
+                                if (attempt < maxAttempts)
+                                {
+                                    if (logger != null) logger.Info(label + ": retrying download (attempt 2/2)...");
+                                    await Task.Delay(3000);
+                                    continue;
+                                }
+                                return false;
+                            }
 
-                        if (readTotal == 0)
-                        {
-                            if (logger != null) logger.Warn(label + ": downloaded 0 bytes — discarding.");
-                            try { File.Delete(partPath); } catch { }
-                            return false;
-                        }
+                            if (readTotal == 0)
+                            {
+                                if (logger != null) logger.Warn(label + ": downloaded 0 bytes — discarding.");
+                                try { File.Delete(partPath); } catch { }
+                                if (attempt < maxAttempts) { await Task.Delay(3000); continue; }
+                                return false;
+                            }
 
-                        if (logger != null) logger.SetDownloadProgress(100, string.Format("Downloaded {0} ({1})", label, NativeHelpers.FormatSize(readTotal)));
+                            if (logger != null) logger.SetDownloadProgress(100, string.Format("Downloaded {0} ({1})", label, NativeHelpers.FormatSize(readTotal)));
+                        }
                     }
-                }
 
-                if (!string.IsNullOrWhiteSpace(expectedSha256))
-                {
-                    string actual = ComputeSha256(partPath);
-                    if (!string.Equals(actual, expectedSha256.Trim(), StringComparison.OrdinalIgnoreCase))
+                    if (!string.IsNullOrWhiteSpace(expectedSha256))
                     {
-                        if (logger != null) logger.Error(string.Format("{0}: SHA-256 checksum mismatch! Expected {1}, got {2}.", label, expectedSha256, actual));
-                        try { File.Delete(partPath); } catch { }
+                        string actual = ComputeSha256(partPath);
+                        if (!string.Equals(actual, expectedSha256.Trim(), StringComparison.OrdinalIgnoreCase))
+                        {
+                            if (logger != null) logger.Error(string.Format("{0}: SHA-256 checksum mismatch! Expected {1}, got {2}.", label, expectedSha256, actual));
+                            try { File.Delete(partPath); } catch { }
+                            return false;
+                        }
+                        if (logger != null) logger.Info(label + ": SHA-256 verified.");
+                    }
+
+                    if (File.Exists(destPath)) File.Delete(destPath);
+                    File.Move(partPath, destPath);
+                    return true;
+                }
+                catch (Exception ex)
+                {
+                    try { if (File.Exists(partPath)) File.Delete(partPath); } catch { }
+                    if (attempt < maxAttempts && !fatalNoRetry)
+                    {
+                        if (logger != null) logger.Warn("Download interrupted (" + label + "): " + ex.Message + " — retrying in 3s...");
+                    }
+                    else
+                    {
+                        if (logger != null)
+                        {
+                            logger.SetDownloadProgress(0, "Download interrupted: " + label);
+                            logger.Warn("Download error (" + label + "): " + ex.Message);
+                        }
                         return false;
                     }
-                    if (logger != null) logger.Info(label + ": SHA-256 verified.");
                 }
-
-                if (File.Exists(destPath)) File.Delete(destPath);
-                File.Move(partPath, destPath);
-                return true;
+                if (attempt < maxAttempts) await Task.Delay(3000);
             }
-            catch (Exception ex)
-            {
-                try { if (File.Exists(partPath)) File.Delete(partPath); } catch { }
-                if (logger != null)
-                {
-                    logger.SetDownloadProgress(0, "Download interrupted: " + label);
-                    logger.Warn("Download error (" + label + "): " + ex.Message);
-                }
-                return false;
-            }
+            return false;
         }
 
         public static string ComputeSha256(string filePath)

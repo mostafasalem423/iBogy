@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
 using System.Management;
 using System.ServiceProcess;
@@ -7,6 +8,7 @@ using System.Text;
 using System.Text.RegularExpressions;
 using System.Threading.Tasks;
 using System.Windows.Forms;
+using Microsoft.Win32;
 
 namespace iBogy
 {
@@ -104,18 +106,23 @@ namespace iBogy
             try
             {
                 using (ManagementObjectSearcher s = CreateSafeSearcher("SELECT DeviceID FROM Win32_Battery"))
+                using (ManagementObjectCollection col = s.Get())
                 {
-                    foreach (ManagementObject o in s.Get()) { return true; }
+                    foreach (ManagementObject o in col) { using (o) { return true; } }
                 }
             }
             catch { }
             try
             {
                 using (ManagementObjectSearcher s = CreateSafeSearcher("SELECT PCSystemType FROM Win32_ComputerSystem"))
+                using (ManagementObjectCollection col = s.Get())
                 {
-                    foreach (ManagementObject o in s.Get())
+                    foreach (ManagementObject o in col)
                     {
-                        if (Convert.ToInt32(o["PCSystemType"]) == 2) return true;
+                        using (o)
+                        {
+                            if (o["PCSystemType"] != null && Convert.ToInt32(o["PCSystemType"]) == 2) return true;
+                        }
                     }
                 }
             }
@@ -124,19 +131,89 @@ namespace iBogy
             {
                 int[] mobile = new int[] { 8, 9, 10, 11, 14, 30, 31, 32 };
                 using (ManagementObjectSearcher s = CreateSafeSearcher("SELECT ChassisTypes FROM Win32_SystemEnclosure"))
+                using (ManagementObjectCollection col = s.Get())
                 {
-                    foreach (ManagementObject o in s.Get())
+                    foreach (ManagementObject o in col)
                     {
-                        ushort[] arr = o["ChassisTypes"] as ushort[];
-                        if (arr != null)
+                        using (o)
                         {
-                            foreach (ushort ct in arr)
+                            ushort[] arr = o["ChassisTypes"] as ushort[];
+                            if (arr != null)
                             {
-                                if (Array.IndexOf(mobile, (int)ct) >= 0) return true;
+                                foreach (ushort ct in arr)
+                                {
+                                    if (Array.IndexOf(mobile, (int)ct) >= 0) return true;
+                                }
                             }
                         }
                     }
                 }
+            }
+            catch { }
+            return false;
+        }
+
+        public static string GetActiveThirdPartyAntivirusName()
+        {
+            try
+            {
+                EnumerationOptions opts = new EnumerationOptions
+                {
+                    Timeout = TimeSpan.FromSeconds(4),
+                    ReturnImmediately = true,
+                    Rewindable = false
+                };
+                using (ManagementObjectSearcher s = new ManagementObjectSearcher(new ManagementScope(@"\\.\root\SecurityCenter2"), new ObjectQuery("SELECT displayName, productState FROM AntiVirusProduct"), opts))
+                using (ManagementObjectCollection col = s.Get())
+                {
+                    foreach (ManagementObject o in col)
+                    {
+                        using (o)
+                        {
+                            string name = Convert.ToString(o["displayName"] ?? "").Trim();
+                            if (string.IsNullOrEmpty(name)) continue;
+                            if (name.IndexOf("Windows Defender", StringComparison.OrdinalIgnoreCase) >= 0
+                                || name.IndexOf("Microsoft Defender", StringComparison.OrdinalIgnoreCase) >= 0)
+                                continue;
+                            if (o["productState"] != null)
+                            {
+                                uint state = Convert.ToUInt32(o["productState"]);
+                                // Bitmask 0x1000 indicates Real-Time Protection is actively enabled in SecurityCenter2
+                                if ((state & 0x1000U) != 0)
+                                    return name;
+                            }
+                        }
+                    }
+                }
+            }
+            catch { }
+            return null;
+        }
+
+        public static bool IsMicrosoftStoreInstalled()
+        {
+            try
+            {
+                RegistryView view = Environment.Is64BitOperatingSystem ? RegistryView.Registry64 : RegistryView.Default;
+                using (RegistryKey root = RegistryKey.OpenBaseKey(RegistryHive.LocalMachine, view))
+                using (RegistryKey apps = root.OpenSubKey(@"SOFTWARE\Microsoft\Windows\CurrentVersion\Appx\AppxAllUserStore\Applications", false))
+                {
+                    if (apps != null)
+                    {
+                        foreach (string sub in apps.GetSubKeyNames())
+                        {
+                            if (sub.StartsWith("Microsoft.WindowsStore_", StringComparison.OrdinalIgnoreCase))
+                                return true;
+                        }
+                    }
+                }
+            }
+            catch { }
+            try
+            {
+                string wa = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "WindowsApps");
+                if (Directory.Exists(wa))
+                    return Directory.GetDirectories(wa, "Microsoft.WindowsStore_*").Length > 0;
             }
             catch { }
             return false;
@@ -171,10 +248,17 @@ namespace iBogy
             catch { def = "OFF"; }
             try
             {
-                object rtp = NativeHelpers.GetRegValue(@"HKLM:\SOFTWARE\Policies\Microsoft\Windows Defender\Real-Time Protection", "DisableRealtimeMonitoring");
-                if (rtp != null && Convert.ToInt32(rtp) == 1) def = "OFF";
+                object rtpPol = NativeHelpers.GetRegValue(@"HKLM:\SOFTWARE\Policies\Microsoft\Windows Defender\Real-Time Protection", "DisableRealtimeMonitoring");
+                object rtpUsr = NativeHelpers.GetRegValue(@"HKLM:\SOFTWARE\Microsoft\Windows Defender\Real-Time Protection", "DisableRealtimeMonitoring");
+                if ((rtpPol != null && Convert.ToInt32(rtpPol) == 1) || (rtpUsr != null && Convert.ToInt32(rtpUsr) == 1))
+                    def = "OFF";
             }
             catch { }
+            if (def == "OFF")
+            {
+                string thirdAv = GetActiveThirdPartyAntivirusName();
+                if (!string.IsNullOrEmpty(thirdAv)) def = "ON";
+            }
 
             return string.Format("WinUpdate: {0}  |  Defender: {1}", wu, def);
         }
@@ -195,7 +279,7 @@ namespace iBogy
             await Task.Run(async () =>
             {
                 StringBuilder sb = new StringBuilder();
-                string ts = DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss");
+                string ts = DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture);
                 sb.AppendLine("========================================================================");
                 sb.AppendLine("  iBogy - WINDOWS 10 / 11 OPTIMIZER & SETUP TOOLKIT (DIAGNOSTICS LOG)");
                 sb.AppendLine(string.Format("  Version: {0} ({1})   |   Timestamp: {2}", AppConfig.Version, AppConfig.Brand, ts));
@@ -205,14 +289,18 @@ namespace iBogy
                 try
                 {
                     using (ManagementObjectSearcher s = CreateSafeSearcher("SELECT Caption, BuildNumber FROM Win32_OperatingSystem"))
+                    using (ManagementObjectCollection col = s.Get())
                     {
-                        foreach (ManagementObject o in s.Get())
+                        foreach (ManagementObject o in col)
                         {
-                            string cap = Convert.ToString(o["Caption"] ?? "").Trim();
-                            if (!string.IsNullOrEmpty(cap)) sp.OSCaption = cap;
-                            int b;
-                            if (int.TryParse(Convert.ToString(o["BuildNumber"]), out b) && b > 0) sp.OSBuild = b;
-                            break;
+                            using (o)
+                            {
+                                string cap = Convert.ToString(o["Caption"] ?? "").Trim();
+                                if (!string.IsNullOrEmpty(cap)) sp.OSCaption = cap;
+                                int b;
+                                if (int.TryParse(Convert.ToString(o["BuildNumber"]), out b) && b > 0) sp.OSBuild = b;
+                                break;
+                            }
                         }
                     }
                     sp.IsWin11 = (sp.OSBuild >= 22000);
@@ -231,11 +319,15 @@ namespace iBogy
                 {
                     using (ManagementObjectSearcher s = CreateSafeSearcher(
                         "SELECT LicenseStatus FROM SoftwareLicensingProduct WHERE PartialProductKey IS NOT NULL AND ApplicationId='55c92734-d682-4d71-983e-d6ec3f16059f'"))
+                    using (ManagementObjectCollection col = s.Get())
                     {
                         bool act = false;
-                        foreach (ManagementObject o in s.Get())
+                        foreach (ManagementObject o in col)
                         {
-                            if (Convert.ToInt32(o["LicenseStatus"]) == 1) { act = true; break; }
+                            using (o)
+                            {
+                                if (o["LicenseStatus"] != null && Convert.ToInt32(o["LicenseStatus"]) == 1) { act = true; break; }
+                            }
                         }
                         sp.IsActivated = act;
                         actState = act ? "Activated" : "Not Activated";
@@ -266,15 +358,19 @@ namespace iBogy
                 try
                 {
                     using (ManagementObjectSearcher s = CreateSafeSearcher("SELECT Manufacturer, Model, TotalPhysicalMemory FROM Win32_ComputerSystem"))
+                    using (ManagementObjectCollection col = s.Get())
                     {
-                        foreach (ManagementObject o in s.Get())
+                        foreach (ManagementObject o in col)
                         {
-                            string mf = Convert.ToString(o["Manufacturer"] ?? "").Trim();
-                            string md = Convert.ToString(o["Model"] ?? "").Trim();
-                            sp.PCModel = (mf + " - " + md).Trim(' ', '-');
-                            if (o["TotalPhysicalMemory"] != null)
-                                sp.RamGb = Math.Round(Convert.ToDouble(o["TotalPhysicalMemory"]) / 1073741824.0, 1);
-                            break;
+                            using (o)
+                            {
+                                string mf = Convert.ToString(o["Manufacturer"] ?? "").Trim();
+                                string md = Convert.ToString(o["Model"] ?? "").Trim();
+                                sp.PCModel = (mf + " - " + md).Trim(' ', '-');
+                                if (o["TotalPhysicalMemory"] != null)
+                                    sp.RamGb = Math.Round(Convert.ToDouble(o["TotalPhysicalMemory"]) / 1073741824.0, 1);
+                                break;
+                            }
                         }
                     }
                 }
@@ -283,28 +379,36 @@ namespace iBogy
                 try
                 {
                     using (ManagementObjectSearcher s = CreateSafeSearcher("SELECT FreePhysicalMemory, TotalVisibleMemorySize FROM Win32_OperatingSystem"))
+                    using (ManagementObjectCollection col = s.Get())
                     {
-                        foreach (ManagementObject o in s.Get())
+                        foreach (ManagementObject o in col)
                         {
-                            double freeGb = Math.Round(Convert.ToDouble(o["FreePhysicalMemory"]) / 1048576.0, 1);
-                            if (sp.RamGb <= 0) sp.RamGb = Math.Round(Convert.ToDouble(o["TotalVisibleMemorySize"]) / 1048576.0, 1);
-                            string tier = sp.RamGb <= 4.5 ? "Low-Spec" : (sp.RamGb <= 9.0 ? "Mid-Spec" : "High-Spec");
-                            if (sp.RamGb <= 4.5) sp.IsLowSpec = true;
-                            ramText = string.Format("{0:0.0} GB usable ({1:0.0} GB free) [{2}]", sp.RamGb, freeGb, tier);
-                            break;
+                            using (o)
+                            {
+                                double freeGb = Math.Round(Convert.ToDouble(o["FreePhysicalMemory"]) / 1048576.0, 1);
+                                if (sp.RamGb <= 0) sp.RamGb = Math.Round(Convert.ToDouble(o["TotalVisibleMemorySize"]) / 1048576.0, 1);
+                                string tier = sp.RamGb <= 4.5 ? "Low-Spec" : (sp.RamGb <= 9.0 ? "Mid-Spec" : "High-Spec");
+                                if (sp.RamGb <= 4.5) sp.IsLowSpec = true;
+                                ramText = string.Format(CultureInfo.InvariantCulture, "{0:0.0} GB usable ({1:0.0} GB free) [{2}]", sp.RamGb, freeGb, tier);
+                                break;
+                            }
                         }
                     }
                 }
-                catch { ramText = sp.RamGb.ToString("0.0") + " GB"; }
+                catch { ramText = sp.RamGb.ToString("0.0", CultureInfo.InvariantCulture) + " GB"; }
 
                 try
                 {
                     using (ManagementObjectSearcher s = CreateSafeSearcher("SELECT Manufacturer, Product FROM Win32_BaseBoard"))
+                    using (ManagementObjectCollection col = s.Get())
                     {
-                        foreach (ManagementObject o in s.Get())
+                        foreach (ManagementObject o in col)
                         {
-                            mobo = (Convert.ToString(o["Manufacturer"] ?? "") + " " + Convert.ToString(o["Product"] ?? "")).Trim();
-                            break;
+                            using (o)
+                            {
+                                mobo = (Convert.ToString(o["Manufacturer"] ?? "") + " " + Convert.ToString(o["Product"] ?? "")).Trim();
+                                break;
+                            }
                         }
                     }
                 }
@@ -313,17 +417,21 @@ namespace iBogy
                 try
                 {
                     using (ManagementObjectSearcher s = CreateSafeSearcher("SELECT Name, NumberOfCores, NumberOfLogicalProcessors, MaxClockSpeed FROM Win32_Processor"))
+                    using (ManagementObjectCollection col = s.Get())
                     {
-                        foreach (ManagementObject o in s.Get())
+                        foreach (ManagementObject o in col)
                         {
-                            string nm = Convert.ToString(o["Name"] ?? "Unknown").Trim();
-                            int cores = Convert.ToInt32(o["NumberOfCores"] ?? 0);
-                            int threads = Convert.ToInt32(o["NumberOfLogicalProcessors"] ?? 0);
-                            int mhz = Convert.ToInt32(o["MaxClockSpeed"] ?? 0);
-                            if (cores > 0 && cores <= 2) sp.IsLowSpec = true;
-                            sp.CpuShort = nm;
-                            cpuText = string.Format("{0} ({1}C / {2}T @ {3} MHz)", nm, cores, threads, mhz);
-                            break;
+                            using (o)
+                            {
+                                string nm = Convert.ToString(o["Name"] ?? "Unknown").Trim();
+                                int cores = Convert.ToInt32(o["NumberOfCores"] ?? 0);
+                                int threads = Convert.ToInt32(o["NumberOfLogicalProcessors"] ?? 0);
+                                int mhz = Convert.ToInt32(o["MaxClockSpeed"] ?? 0);
+                                if (cores > 0 && cores <= 2) sp.IsLowSpec = true;
+                                sp.CpuShort = nm;
+                                cpuText = string.Format(CultureInfo.InvariantCulture, "{0} ({1}C / {2}T @ {3} MHz)", nm, cores, threads, mhz);
+                                break;
+                            }
                         }
                     }
                 }
@@ -332,18 +440,22 @@ namespace iBogy
                 try
                 {
                     using (ManagementObjectSearcher s = CreateSafeSearcher("SELECT Name, DriverVersion, AdapterRAM FROM Win32_VideoController"))
+                    using (ManagementObjectCollection col = s.Get())
                     {
-                        foreach (ManagementObject o in s.Get())
+                        foreach (ManagementObject o in col)
                         {
-                            string nm = Convert.ToString(o["Name"] ?? "GPU").Trim();
-                            string drv = Convert.ToString(o["DriverVersion"] ?? "").Trim();
-                            string vram = "";
-                            if (o["AdapterRAM"] != null)
+                            using (o)
                             {
-                                double vGb = Math.Round(Convert.ToDouble(o["AdapterRAM"]) / 1073741824.0, 1);
-                                if (vGb >= 0.5) vram = string.Format(", {0:0.0} GB", vGb);
+                                string nm = Convert.ToString(o["Name"] ?? "GPU").Trim();
+                                string drv = Convert.ToString(o["DriverVersion"] ?? "").Trim();
+                                string vram = "";
+                                if (o["AdapterRAM"] != null)
+                                {
+                                    double vGb = Math.Round(Convert.ToDouble(o["AdapterRAM"]) / 1073741824.0, 1);
+                                    if (vGb >= 0.5) vram = string.Format(CultureInfo.InvariantCulture, ", {0:0.0} GB", vGb);
+                                }
+                                gpuList.Add(string.Format("{0} (Driver {1}{2})", nm, drv, vram));
                             }
-                            gpuList.Add(string.Format("{0} (Driver {1}{2})", nm, drv, vram));
                         }
                     }
                 }
@@ -384,33 +496,31 @@ namespace iBogy
                 {
                     int netCount = 0;
                     using (ManagementObjectSearcher s = CreateSafeSearcher("SELECT NetConnectionID, Name, NetConnectionStatus, Speed FROM Win32_NetworkAdapter WHERE PhysicalAdapter = True"))
+                    using (ManagementObjectCollection col = s.Get())
                     {
-                        foreach (ManagementObject o in s.Get())
+                        foreach (ManagementObject o in col)
                         {
-                            string nid = Convert.ToString(o["NetConnectionID"] ?? "");
-                            if (string.IsNullOrWhiteSpace(nid)) continue;
-                            string nm = Convert.ToString(o["Name"] ?? "");
-                            int stCode = o["NetConnectionStatus"] != null ? Convert.ToInt32(o["NetConnectionStatus"]) : -1;
-                            string st = stCode == 2 ? "Connected" : (stCode == 7 ? "Disconnected" : "Status=" + stCode);
-                            long spd = o["Speed"] != null ? Convert.ToInt64(o["Speed"]) : 0;
-                            string spdStr = (stCode != 2 || spd <= 0 || spd > 1000000000000L) ? "N/A"
-                                : (spd >= 1000000000L ? ((spd / 1000000000L) + " Gbps") : (spd >= 1000000L ? ((spd / 1000000L) + " Mbps") : "0 bps"));
-                            sb.AppendLine(string.Format("  - {0} | {1} | {2} | {3}", nid, nm, st, spdStr));
-                            netCount++;
+                            using (o)
+                            {
+                                string nid = Convert.ToString(o["NetConnectionID"] ?? "");
+                                if (string.IsNullOrWhiteSpace(nid)) continue;
+                                string nm = Convert.ToString(o["Name"] ?? "");
+                                int stCode = o["NetConnectionStatus"] != null ? Convert.ToInt32(o["NetConnectionStatus"]) : -1;
+                                string st = stCode == 2 ? "Connected" : (stCode == 7 ? "Disconnected" : "Status=" + stCode);
+                                long spd = o["Speed"] != null ? Convert.ToInt64(o["Speed"]) : 0;
+                                string spdStr = (stCode != 2 || spd <= 0 || spd > 1000000000000L) ? "N/A"
+                                    : (spd >= 1000000000L ? ((spd / 1000000000L) + " Gbps") : (spd >= 1000000L ? ((spd / 1000000L) + " Mbps") : "0 bps"));
+                                sb.AppendLine(string.Format("  - {0} | {1} | {2} | {3}", nid, nm, st, spdStr));
+                                netCount++;
+                            }
                         }
                     }
                     if (netCount == 0) sb.AppendLine("  (None detected)");
                 }
                 catch { sb.AppendLine("  (Network query unavailable)"); }
 
-                // Windows Integrity / LTSC & Modded Pre-check
-                try
-                {
-                    string wa = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "WindowsApps");
-                    if (Directory.Exists(wa))
-                        sp.HasStore = Directory.GetDirectories(wa, "Microsoft.WindowsStore_*").Length > 0;
-                }
-                catch { }
+                // Windows Integrity / LTSC & Modded Pre-check (Registry AppxAllUserStore avoids WindowsApps ACL denial!)
+                sp.HasStore = IsMicrosoftStoreInstalled();
 
                 string wgPath = NativeHelpers.GetWingetPath();
                 sp.HasWinget = !string.IsNullOrEmpty(wgPath);
@@ -449,10 +559,8 @@ namespace iBogy
                 string testSign = "OFF";
                 try
                 {
-                    ProcResult bcd = await NativeHelpers.RunProcessAsync("bcdedit.exe", "/enum {current}", 10, null, null, true);
-                    if (bcd.StdOut.IndexOf("testsigning", StringComparison.OrdinalIgnoreCase) >= 0
-                        && Regex.IsMatch(bcd.StdOut, @"testsigning\s+Yes", RegexOptions.IgnoreCase))
-                        testSign = "ON";
+                    Tuple<bool, bool> bcdFlags = await NativeHelpers.ReadBcdBootFlagsAsync();
+                    if (bcdFlags.Item2) testSign = "ON";
                 }
                 catch { }
 

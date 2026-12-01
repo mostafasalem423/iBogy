@@ -149,6 +149,7 @@ namespace iBogy
                 ar ? 16 : 454, 362, 122, 34, cSlate, 9.0f, ar);
             btnClose.Click += (s, e) => Close();
             Controls.Add(btnClose);
+            CancelButton = btnClose;
         }
 
         private static Button MakeBtn(string txt, int x, int y, int w, int h, Color back, float pt, bool rtl)

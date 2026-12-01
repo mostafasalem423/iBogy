@@ -2,7 +2,7 @@
 
 <img src="iBogy_App/assets/logo_dark.png" alt="iBOGY Logo" width="240" />
 
-# iBOGY Optimizer & Mobile Tech Toolkit (`2.1-Beta`)
+# iBOGY Optimizer & Mobile Tech Toolkit (`2.1.1-Beta`)
 
 **Portable Windows 10 / 11 Post-Install Optimizer, Virus Rescue Utility & Mobile Software Technician Toolkit — `by BOGY`**
 
@@ -17,11 +17,11 @@
 
 ## Overview
 
-**iBOGY (`iBogy.exe`)** is a lightweight (~876 KB), standalone, portable C# WinForms desktop utility for **Windows 10** (including **LTSC / IoT Enterprise LTSC** and lite/modded builds) and **Windows 11**. It runs directly with zero installation and relies only on the `.NET Framework 4.x` already built into Windows.
+**iBOGY (`iBogy.exe`)** is a lightweight (~914 KB), standalone, portable C# WinForms desktop utility for **Windows 10** (including **LTSC / IoT Enterprise LTSC** and lite/modded builds) and **Windows 11**. It runs directly with zero installation and relies only on the `.NET Framework 4.x` already built into Windows.
 
 Designed for both everyday Windows post-install setup and mobile phone servicing workstations, iBOGY combines system optimization, safe debloating, Windows/virus recovery, hybrid offline/online app and runtime setup, and a dedicated live mobile USB driver health checker inside a clean **2-tab**, bilingual (**English LTR / Arabic RTL**), dual-theme (**Light / Dark**) interface.
 
-> **Licensing & Cost:** `iBOGY 2.1-Beta` is free under the MIT License, with no ads or paid locks. Optional donation options are provided inside the app for anyone who wishes to support ongoing updates. All supported apps, runtimes, and drivers are installed from their official upstream sources or designated local/cloud installers.
+> **Licensing & Cost:** `iBOGY 2.1.1-Beta` is free under the MIT License, with no ads or paid locks. Optional donation options are provided inside the app for anyone who wishes to support ongoing updates. All supported apps, runtimes, and drivers are installed from their official upstream sources or designated local/cloud installers.
 
 ---
 
@@ -53,13 +53,13 @@ Designed for both everyday Windows post-install setup and mobile phone servicing
   * Uninstalls **OneDrive**, disables Windows Backup policies, and removes pre-installed bloatware/ad apps (`Bing*`, `Solitaire`, `Clipchamp`, `Copilot`, `Teams`, `McAfee`, `CandyCrush`, etc.).
   * **Protected apps (never touched):** Paint, Calculator, Photos, Snipping Tool (`ScreenSketch`/`SnippingTool`), Sound Recorder, Camera, Notepad, Windows Terminal, Phone Link, Widgets (`WebExperience`), Microsoft Store, `winget`, Windows Security (`SecHealthUI`), and media codecs (`HEVC`, `VP9`, `AV1`, `WebP`, `Raw`, `MPEG2`).
 * **Network & Cache Maintenance:**
-  * Cleans `%TEMP%`, `Windows\Temp`, `Windows\Prefetch`, and `SoftwareDistribution\Download` with freed-space reporting, followed by `ipconfig /flushdns` and `netsh winsock reset`.
-  * Disables legacy IPv6 tunneling (`Teredo`, `6to4`, `ISATAP`) and unbinds IPv6 on adapters while preserving loopback (`::1`).
-  * Tunes physical **Wi-Fi / LAN** adapters (selectable: Wi-Fi only, LAN only, or Both): TCP Auto-Tuning (`normal`), RSS (`enabled`), disables Nagle (`TcpAckFrequency`, `TCPNoDelay`, `TcpDelAckTicks`), disables adapter power-saving/EEE/Selective Suspend, sets Wi-Fi Roaming to `Lowest`, and configures Cloudflare DNS (`1.1.1.1` / `1.0.0.1`).
+  * Cleans `%TEMP%`, `Windows\Temp`, and `SoftwareDistribution\Download` (preserving `Windows\Prefetch` so app launch speed stays unaffected) with freed-space reporting, followed by `ipconfig /flushdns` and `netsh winsock reset`.
+  * Disables legacy IPv6 tunneling (`Teredo`, `6to4`, `ISATAP`), unbinds IPv6 on adapters, and sets `DisabledComponents = 0x20` (Microsoft KB929852 recommendation: **Prefer IPv4 over IPv6** while keeping WSL2 and Windows internals healthy).
+  * Tunes physical **Wi-Fi / LAN** adapters (selectable: Wi-Fi only, LAN only, or Both): TCP Auto-Tuning (`normal`), RSS (`enabled`), disables Nagle (`TcpAckFrequency`, `TCPNoDelay`, `TcpDelAckTicks`), disables adapter power-saving/EEE/Selective Suspend (language-independent registry values), sets Wi-Fi Roaming to `Lowest`, and configures Cloudflare DNS (`1.1.1.1` / `1.0.0.1`, automatically skipped on Active Directory domain-joined PCs).
 * **Hybrid Offline / Online Apps & Runtimes:**
-  * **Offline-First Local Folder (`Installers\`):** When an `Installers\` folder exists beside `iBogy.exe`, iBOGY dynamically scans it, selects the newest version of each package, and skips already-installed versions.
-  * **Automatic Local `rarreg.key` Copy for WinRAR:** When installing or verifying **WinRAR** from the local `Installers\` folder, if the user has placed their own local `rarreg.key` file inside `Installers\`, iBOGY automatically copies it into the WinRAR installation directory (`Program Files\WinRAR` / `Program Files (x86)\WinRAR` or via `App Paths\WinRAR.exe`). No license key is ever bundled with `iBogy.exe` or downloaded online.
-  * **Official Online (`winget` + Vendor Sources):** Verifies and installs `.NET Framework 3.5`, **Visual C++ 2005–2022 (`x86` & `x64`)**, **.NET Desktop Runtimes 5 / 6 / 7 / 8**, **DirectX End-User Runtime**, **Edge WebView2**, and (when no local `Installers\` folder is present) official desktop apps (`Chrome`, `7-Zip`, `VLC`, `UltraViewer`, `WinRAR`, `PhysX`, `Access DB`, `MSXML`) without forcing unnecessary reinstalls on healthy machines.
+  * **Offline-First Local Folder (`Installers\`):** When an `Installers\` folder exists beside `iBogy.exe`, iBOGY dynamically scans it, selects the newest version of each package, and skips already-installed versions, while seamlessly completing any remaining missing apps online on a per-app basis.
+  * **Automatic Local `rarreg.key` Copy for WinRAR:** When installing or verifying **WinRAR** (locally or via `winget`), if the user has placed their own local `rarreg.key` file inside `Installers\` or beside `iBogy.exe`, iBOGY automatically copies it into the WinRAR installation directory (`Program Files\WinRAR` / `Program Files (x86)\WinRAR` or via `App Paths\WinRAR.exe`). No license key is ever bundled with `iBogy.exe` or downloaded online.
+  * **Official Online (`winget` + Vendor Sources + Cloud Backup Fallback):** Verifies and installs `.NET Framework 3.5` (on run — never blocking app startup), **Visual C++ 2005–2022 (`x86` & `x64`)**, **.NET Desktop Runtimes 5 / 6 / 7 / 8 / 9 / 10**, **DirectX End-User Runtime**, **Edge WebView2**, and official desktop apps (`Chrome`, `7-Zip`, `VLC`, `UltraViewer`, `WinRAR`, `PhysX`, `Access DB`, `MSXML`) without forcing unnecessary reinstalls on healthy machines. Automatically falls back to Cloud Drive backups and direct vendor links if `winget` is unavailable.
   * **Optional Developer Tools Checkbox (OFF by default):** Separates larger developer SDKs (**Python Latest**, **Eclipse Adoptium Temurin Java JDK Latest**, **Node.js LTS**, **.NET SDK 10**, **Android Platform Tools**) so everyday home/office setups stay fast and light on bandwidth.
 * **19 One-Click Quick Tools:** Instant controls for Windows Update & Defender, Egypt/Clock setup, NTP Time Sync, Internet Reset, Explorer/Taskbar Refresh, Windows Update Settings, Device Manager, Fix Services, Remove Bloat, Deep System File Repair (`DISM + SFC`), **5-Step Microsoft Store Install/Repair** (policy cleanup, 10 AppX services, re-register, cache reset, and official `wsreset -i`), Saved Exclusions Archive, `winget upgrade --all`, Open Logs Folder, and Windows Activation status checker.
 
@@ -68,7 +68,7 @@ Designed for both everyday Windows post-install setup and mobile phone servicing
 ### 2. Mobile Software Technicians Hub (Tab 2)
 Dedicated workspace built for mobile phone software repair technicians:
 * **Live 13-Point Mobile Drivers Health Check & Auto-Fix (`MobileDriversHealthDialog`):**
-  * Performs a live system audit via `pnputil /enum-drivers`, `%SystemRoot%\System32\drivers\*.sys`, Windows Services, installed programs registry, `adb.exe`, and Microsoft Store iTunes conflict detection across 13 entries:
+  * Performs a fast, language-independent system audit via Windows `DriverDatabase\DriverPackages` (works identically on Arabic, English, and all localized Windows builds while filtering out non-phone Wi-Fi/Bluetooth/NVMe hardware drivers), `%SystemRoot%\System32\drivers\*.sys`, Windows Services, installed programs registry, `adb.exe`, and Microsoft Store iTunes conflict detection across 13 entries:
     1. `MediaTek`
     2. `Qualcomm`
     3. `Samsung`
@@ -106,14 +106,15 @@ Designed to recover virus-damaged systems without reinstalling Windows when feas
 2. Restores **Windows Update**, **Windows Firewall** (all profiles), and **Windows Defender** kernel drivers/services (`WdFilter`, `WdBoot`, `WdNisDrv`, `WinDefend`, `SecurityHealthService`, `wscsvc`, `BFE`, `mpssvc`, `Microsoft.SecHealthUI`).
 3. Clears Defender exclusions temporarily for a zero-blind-spot scan while classifying **Dangerous** vs. **User App/Game** exclusions and archiving everything permanently in `C:\ProgramData\iBogy\defender_exclusions_backup.json` for safe one-click restoration afterward.
 4. Updates Defender definitions (`MpCmdRun -SignatureUpdate`), runs a Quick Scan (`MpCmdRun -Scan -ScanType 1`), and warns immediately if heavy infection or file-infector malware is detected.
-5. Repairs stopped services, clears temporary caches, runs smart `SFC /scannow` (invoking `DISM /RestoreHealth` only if corruption is detected), and **force-reinstalls core runtime DLLs** (`Visual C++ 2005–2022`, `.NET Desktop 5–8`, `DirectX`, `WebView2`, plus any already-installed Developer SDKs) to replace virus-corrupted runtime DLLs.
+5. Repairs stopped services, clears temporary caches, runs smart `SFC /scannow` (invoking `DISM /RestoreHealth` only if corruption is detected), and **force-reinstalls core runtime DLLs** (`Visual C++ 2005–2022`, `.NET Desktop 5–10`, `DirectX`, `WebView2`, plus any already-installed Developer SDKs) to replace virus-corrupted runtime DLLs.
 
 ---
 
 ### 4. Safety, Zero Accidental Restarts & Privacy
 * **Zero Accidental Restarts:** Completion dialogs default to **"OK — Close Without Restarting (Safe)"**. Any restart initiated by the user passes through a 2-stage safeguard (Red Warning defaulting to Cancel + a live 15-second cancellable countdown).
-* **Local Timestamped Logs:** Saved to `Logs\iBogy_YYYYMMDD_HHmmss.log` (automatically falls back to `%TEMP%\iBogy_Logs` when run from read-only media).
-* **Optional Privacy-Sanitized Beta Error Reporting:** When enabled (or clicked via `Send Error Report`), a built-in sanitizer masks your Windows username (`[USER]`), computer hostname (`[PC]`), and private LAN IP addresses (`[IP]`) before uploading only the diagnostic log (capped at 240 KB; no personal files ever leave the PC).
+* **Third-Party Antivirus Aware:** Pre-start antivirus checks query Windows Security Center (`SecurityCenter2`) so PCs protected by Kaspersky, ESET, Bitdefender, or other active antivirus suites are recognized as protected without false alarms.
+* **Local Timestamped Logs:** Saved to `Logs\iBogy_YYYYMMDD_HHmmss.log` using invariant Gregorian timestamps (automatically falls back to `%TEMP%\iBogy_Logs` when run from read-only media).
+* **Optional Privacy-Sanitized Beta Error Reporting:** When enabled (or clicked via `Send Error Report`), a built-in sanitizer masks all Windows user profile directories (`\Users\[USER]`), username (`[USER]`), computer hostname (`[PC]`), and private LAN IP addresses (`[IP]`) before uploading only the diagnostic log (no personal files ever leave the PC).
 
 ---
 
@@ -149,7 +150,7 @@ The standalone binary is built directly to `..\iBogy.exe`.
 
 ## نبذة سريعة بالعربية
 
-**`iBOGY` (`2.1-Beta`)** هي أداة محمولة مجانية (~876 كيلوبايت، بدون تثبيت) لتجهيز وتحسين **ويندوز 10 وويندوز 11**، وإنقاذ الأجهزة المصابة بالفيروسات وإصلاح ملفات الـ DLL وحزم التشغيل، بالإضافة لقسم مخصص **لفنيي صيانة الموبايل** (فحص وإصلاح 13 تعريف موبايل حي، إصلاح فصل كابل USB في النسخ المعدّلة، إدارة توقيع التعريفات وشاشة الإقلاع `F7`، واستثناء برامج الصيانة بأمان مع بقاء مضاد الفيروسات وجدار الحماية شغالين).
+**`iBOGY` (`2.1.1-Beta`)** هي أداة محمولة مجانية (~914 كيلوبايت، بدون تثبيت) لتجهيز وتحسين **ويندوز 10 وويندوز 11**، وإنقاذ الأجهزة المصابة بالفيروسات وإصلاح ملفات الـ DLL وحزم التشغيل، بالإضافة لقسم مخصص **لفنيي صيانة الموبايل** (فحص وإصلاح 13 تعريف موبايل حي بلغة محايدة على الويندوز العربي والإنجليزي، إصلاح فصل كابل USB في النسخ المعدّلة، إدارة توقيع التعريفات وشاشة الإقلاع `F7`، واستثناء برامج الصيانة بأمان مع بقاء مضاد الفيروسات وجدار الحماية شغالين).
 
 * **التحميل الجاهز:** حمّل آخر إصدار من ملف `iBogy.exe` مباشرة من قسم **Releases** في هذه الصفحة وتأكد من بصمة `SHA-256`.
 * **الإبلاغ عن الأخطاء:** في حالة وجود مشكلة تقنية، افتح تقريراً جديداً في قسم **Issues** مع إرفاق السطور المتعلقة بالمشكلة من ملف التقرير داخل مجلد `Logs\`.

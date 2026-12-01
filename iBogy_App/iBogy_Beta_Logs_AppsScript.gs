@@ -77,14 +77,14 @@ function doPost(e) {
       const sheet = getOrCreateSummarySheet_(folder, SHEET_NAME);
       sheet.appendRow([
         tsReadable,
-        String(data.version || ''),
-        String(data.osTag || ''),
-        String(data.osBuild || ''),
+        safeCell_(data.version || ''),
+        safeCell_(data.osTag || ''),
+        safeCell_(data.osBuild || ''),
         Boolean(data.isLtsc) ? 'Yes' : 'No',
-        String(data.deviceType || ''),
-        String(data.pcModel || ''),
+        safeCell_(data.deviceType || ''),
+        safeCell_(data.pcModel || ''),
         Number(data.ramGb || 0),
-        String(data.summary || ''),
+        safeCell_(data.summary || ''),
         logFile.getUrl()
       ]);
     } catch (sheetErr) {
@@ -158,10 +158,17 @@ function checkAndIncrementDailyQuota_() {
     props.setProperty('QUOTA_COUNT', String(count + 1));
     return true;
   } catch (err) {
-    return true;
+    // Fail-closed under lock contention / burst spam so quota cannot be bypassed
+    return false;
   } finally {
     try { lock.releaseLock(); } catch (e) {}
   }
+}
+
+function safeCell_(val) {
+  const s = String(val || '').replace(/[\r\n]+/g, ' ').substring(0, 200);
+  // Prevent Google Sheets Formula Injection (=, +, -, @, tab)
+  return /^[=+\-@\t]/.test(s) ? ("'" + s) : s;
 }
 
 function sanitize_(s) {

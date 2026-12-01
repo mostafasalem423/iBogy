@@ -1,6 +1,8 @@
 using System;
 using System.Diagnostics;
+using System.Globalization;
 using System.IO;
+using System.Net;
 using System.Net.NetworkInformation;
 using System.Runtime.InteropServices;
 using System.Text;
@@ -48,6 +50,46 @@ namespace iBogy
             catch { }
         }
 
+        public static void BroadcastEnvironmentChange()
+        {
+            try
+            {
+                UIntPtr res;
+                SendMessageTimeout((IntPtr)0xffff, 0x001A, UIntPtr.Zero, "Environment", 0x0002, 1500, out res);
+            }
+            catch { }
+        }
+
+        public static string ResolveSystemTool(string exeName)
+        {
+            if (string.IsNullOrWhiteSpace(exeName)) return exeName;
+            try
+            {
+                if (exeName.IndexOf('\\') >= 0 || exeName.IndexOf('/') >= 0) return exeName;
+                string full = Path.Combine(Environment.SystemDirectory, exeName);
+                if (File.Exists(full)) return full;
+            }
+            catch { }
+            return exeName;
+        }
+
+        public static string ResolvePowerShellPath()
+        {
+            try
+            {
+                string full = Path.Combine(Environment.SystemDirectory, @"WindowsPowerShell\v1.0\powershell.exe");
+                if (File.Exists(full)) return full;
+            }
+            catch { }
+            return "powershell.exe";
+        }
+
+        public static void EnableModernTls()
+        {
+            try { ServicePointManager.SecurityProtocol |= SecurityProtocolType.Tls12; } catch { }
+            try { ServicePointManager.SecurityProtocol |= (SecurityProtocolType)12288; } catch { } // TLS 1.3 on Win11 / newer .NET
+        }
+
         public static long ToUnsignedExitCode(int code)
         {
             long c = code;
@@ -57,9 +99,9 @@ namespace iBogy
 
         public static string FormatSize(long bytes)
         {
-            if (bytes >= 1073741824L) return string.Format("{0:N2} GB", bytes / 1073741824.0);
-            if (bytes >= 1048576L) return string.Format("{0:N1} MB", bytes / 1048576.0);
-            return string.Format("{0:N0} KB", bytes / 1024.0);
+            if (bytes >= 1073741824L) return string.Format(CultureInfo.InvariantCulture, "{0:N2} GB", bytes / 1073741824.0);
+            if (bytes >= 1048576L) return string.Format(CultureInfo.InvariantCulture, "{0:N1} MB", bytes / 1048576.0);
+            return string.Format(CultureInfo.InvariantCulture, "{0:N0} KB", bytes / 1024.0);
         }
 
         public static Version ParseVersionSafe(string text)
@@ -212,6 +254,42 @@ namespace iBogy
             catch { return false; }
         }
 
+        private static bool ProbeHttpEndpoint(string url, int timeoutMs)
+        {
+            try
+            {
+                EnableModernTls();
+                HttpWebRequest req = (HttpWebRequest)WebRequest.Create(url);
+                req.Method = "HEAD";
+                req.Timeout = timeoutMs;
+                req.ReadWriteTimeout = timeoutMs;
+                req.AllowAutoRedirect = false;
+                req.UserAgent = "iBogy/" + AppConfig.Version;
+                using (HttpWebResponse resp = (HttpWebResponse)req.GetResponse())
+                {
+                    int code = (int)resp.StatusCode;
+                    return code >= 200 && code < 400;
+                }
+            }
+            catch (WebException wex)
+            {
+                try
+                {
+                    HttpWebResponse hr = wex.Response as HttpWebResponse;
+                    if (hr != null)
+                    {
+                        int code = (int)hr.StatusCode;
+                        hr.Close();
+                        // Any HTTP status from Microsoft/Google means internet routing + DNS + HTTPS work!
+                        if (code >= 200 && code < 500) return true;
+                    }
+                }
+                catch { }
+                return false;
+            }
+            catch { return false; }
+        }
+
         public static bool WaitInternet(int timeoutSec)
         {
             Stopwatch sw = Stopwatch.StartNew();
@@ -219,16 +297,117 @@ namespace iBogy
             {
                 while (sw.Elapsed.TotalSeconds < timeoutSec)
                 {
+                    // 1) Fast ICMP Ping (1.1.1.1 / 8.8.8.8)
                     try
                     {
-                        PingReply r = ping.Send("1.1.1.1", 1200);
+                        PingReply r = ping.Send("1.1.1.1", 1000);
                         if (r != null && r.Status == IPStatus.Success) return true;
                     }
                     catch { }
+
+                    // 2) Immediate HTTP/HTTPS fallback for networks, mobile hotspots, VPNs or firewalls that block ICMP Ping!
+                    if (ProbeHttpEndpoint("http://www.msftconnecttest.com/connecttest.txt", 2500)) return true;
+                    if (ProbeHttpEndpoint("https://www.google.com/generate_204", 2500)) return true;
+
+                    try
+                    {
+                        PingReply r2 = ping.Send("8.8.8.8", 1000);
+                        if (r2 != null && r2.Status == IPStatus.Success) return true;
+                    }
+                    catch { }
+
+                    if (sw.Elapsed.TotalSeconds >= timeoutSec) break;
                     Thread.Sleep(400);
                 }
             }
             return false;
+        }
+
+        private static bool IsBcdBooleanEnabledValue(string rawVal)
+        {
+            if (string.IsNullOrWhiteSpace(rawVal)) return false;
+            string v = rawVal.Trim().ToLowerInvariant();
+            if (v == "no" || v == "off" || v == "false" || v == "0"
+                || v == "لا" || v == "non" || v == "nein" || v == "нет"
+                || v == "hayır" || v == "hayir" || v == "não" || v == "nao"
+                || v == "nee" || v == "nei" || v == "nej" || v == "nie")
+                return false;
+            return true;
+        }
+
+        private static bool TryReadBcdBoolElementFromRegistry(string objectGuid, string elementHex, out bool enabled)
+        {
+            enabled = false;
+            try
+            {
+                if (string.IsNullOrWhiteSpace(objectGuid)) return false;
+                string g = objectGuid.Trim();
+                if (!g.StartsWith("{")) g = "{" + g + "}";
+                object raw = GetRegValue(@"HKLM:\BCD00000000\Objects\" + g + @"\Elements\" + elementHex, "Element");
+                byte[] bytes = raw as byte[];
+                if (bytes != null && bytes.Length > 0)
+                {
+                    enabled = (bytes[0] != 0);
+                    return true;
+                }
+            }
+            catch { }
+            return false;
+        }
+
+        /// <summary>
+        /// 100% language-independent check for BCD nointegritychecks (0x16000048) & testsigning (0x16000049).
+        /// Works identically on English, Arabic, French, German, Russian, Turkish, etc. Windows!
+        /// </summary>
+        public static async Task<Tuple<bool, bool>> ReadBcdBootFlagsAsync()
+        {
+            bool noIntegrity = false;
+            bool testSigning = false;
+            try
+            {
+                ProcResult r = await RunProcessAsync(ResolveSystemTool("bcdedit.exe"), "/enum {current}", 12, null, null, true);
+                string txt = r.StdOut ?? "";
+
+                // 1) Try exact binary element read from live mounted HKLM:\BCD00000000 using current loader GUID (never localized!)
+                string guid = null;
+                Match gm = Regex.Match(txt, @"\{[0-9a-fA-F]{8}-(?:[0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12}\}");
+                if (gm.Success) guid = gm.Value;
+                else
+                {
+                    // Fallback: read default loader GUID from Windows Boot Manager object
+                    object defObj = GetRegValue(@"HKLM:\BCD00000000\Objects\{9dea862c-5cdd-4e70-acc1-f32b344d4795}\Elements\23000003", "Element");
+                    if (defObj != null) guid = defObj.ToString().Trim();
+                }
+
+                bool regFoundAny = false;
+                if (!string.IsNullOrEmpty(guid))
+                {
+                    bool v1, v2;
+                    if (TryReadBcdBoolElementFromRegistry(guid, "16000048", out v1)) { noIntegrity = v1; regFoundAny = true; }
+                    if (TryReadBcdBoolElementFromRegistry(guid, "16000049", out v2)) { testSigning = v2; regFoundAny = true; }
+                }
+
+                // 2) Locale-safe bcdedit text fallback (matches key name + non-negative localized value like Yes/نعم/Oui/Ja/Да/Evet)
+                if (!regFoundAny && !string.IsNullOrEmpty(txt))
+                {
+                    Match mNi = Regex.Match(txt, @"(?im)^\s*nointegritychecks\s+(\S+)");
+                    if (mNi.Success && IsBcdBooleanEnabledValue(mNi.Groups[1].Value)) noIntegrity = true;
+                    Match mTs = Regex.Match(txt, @"(?im)^\s*testsigning\s+(\S+)");
+                    if (mTs.Success && IsBcdBooleanEnabledValue(mTs.Groups[1].Value)) testSigning = true;
+                }
+            }
+            catch { }
+            return Tuple.Create(noIntegrity, testSigning);
+        }
+
+        private static Encoding GetBestOutputEncoding(string file)
+        {
+            string fn = "";
+            try { fn = Path.GetFileName(file ?? "").ToLowerInvariant(); } catch { }
+            if (fn == "powershell.exe" || fn == "pwsh.exe" || fn == "winget.exe")
+                return Encoding.UTF8;
+            try { return Encoding.GetEncoding(CultureInfo.CurrentCulture.TextInfo.OEMCodePage); }
+            catch { return Encoding.Default; }
         }
 
         public static Task<ProcResult> RunProcessAsync(
@@ -246,8 +425,9 @@ namespace iBogy
                 StringBuilder sbErr = new StringBuilder();
                 string savedStatus = logger != null ? logger.GetStatus() : "";
 
+                string resolvedFile = ResolveSystemTool(file);
                 ProcessStartInfo psi = new ProcessStartInfo();
-                psi.FileName = file;
+                psi.FileName = resolvedFile;
                 psi.Arguments = args ?? "";
                 psi.UseShellExecute = false;
                 psi.CreateNoWindow = true;
@@ -255,56 +435,73 @@ namespace iBogy
                 psi.RedirectStandardError = captureOutput;
                 if (captureOutput)
                 {
-                    psi.StandardOutputEncoding = Encoding.UTF8;
-                    psi.StandardErrorEncoding = Encoding.UTF8;
+                    Encoding enc = GetBestOutputEncoding(resolvedFile);
+                    psi.StandardOutputEncoding = enc;
+                    psi.StandardErrorEncoding = enc;
                 }
 
-                using (Process p = new Process())
+                try
                 {
-                    p.StartInfo = psi;
-                    if (captureOutput)
+                    using (Process p = new Process())
                     {
-                        p.OutputDataReceived += (s, e) => { if (e.Data != null) sbOut.AppendLine(e.Data); };
-                        p.ErrorDataReceived += (s, e) => { if (e.Data != null) sbErr.AppendLine(e.Data); };
-                    }
-                    p.Start();
-                    if (captureOutput)
-                    {
-                        p.BeginOutputReadLine();
-                        p.BeginErrorReadLine();
-                    }
-
-                    Stopwatch sw = Stopwatch.StartNew();
-                    int lastSec = -1;
-                    while (!p.HasExited)
-                    {
-                        Thread.Sleep(150);
-                        int sec = (int)sw.Elapsed.TotalSeconds;
-                        if (sec != lastSec)
+                        p.StartInfo = psi;
+                        if (captureOutput)
                         {
-                            lastSec = sec;
-                            if (!string.IsNullOrEmpty(liveLabel) && logger != null)
+                            p.OutputDataReceived += (s, e) => { if (e.Data != null) sbOut.AppendLine(e.Data); };
+                            p.ErrorDataReceived += (s, e) => { if (e.Data != null) sbErr.AppendLine(e.Data); };
+                        }
+                        p.Start();
+                        if (captureOutput)
+                        {
+                            p.BeginOutputReadLine();
+                            p.BeginErrorReadLine();
+                        }
+
+                        Stopwatch sw = Stopwatch.StartNew();
+                        int lastSec = -1;
+                        while (!p.HasExited)
+                        {
+                            Thread.Sleep(150);
+                            int sec = (int)sw.Elapsed.TotalSeconds;
+                            if (sec != lastSec)
                             {
-                                logger.SetStatus(string.Format("{0}  [{1:00}:{2:00}]", liveLabel, sec / 60, sec % 60));
+                                lastSec = sec;
+                                if (!string.IsNullOrEmpty(liveLabel) && logger != null)
+                                {
+                                    logger.SetStatus(string.Format(CultureInfo.InvariantCulture, "{0}  [{1:00}:{2:00}]", liveLabel, sec / 60, sec % 60));
+                                }
+                            }
+                            if (sw.Elapsed.TotalSeconds > timeoutSec)
+                            {
+                                res.TimedOut = true;
+                                try
+                                {
+                                    ProcessStartInfo tk = new ProcessStartInfo(ResolveSystemTool("taskkill.exe"), "/PID " + p.Id + " /T /F");
+                                    tk.UseShellExecute = false;
+                                    tk.CreateNoWindow = true;
+                                    using (Process kp = Process.Start(tk)) { if (kp != null) kp.WaitForExit(4000); }
+                                }
+                                catch { }
+                                break;
                             }
                         }
-                        if (sw.Elapsed.TotalSeconds > timeoutSec)
-                        {
-                            res.TimedOut = true;
-                            try
-                            {
-                                ProcessStartInfo tk = new ProcessStartInfo("taskkill.exe", "/PID " + p.Id + " /T /F");
-                                tk.UseShellExecute = false;
-                                tk.CreateNoWindow = true;
-                                using (Process kp = Process.Start(tk)) { if (kp != null) kp.WaitForExit(4000); }
-                            }
-                            catch { }
-                            break;
-                        }
-                    }
 
-                    try { p.WaitForExit(3000); } catch { }
-                    try { res.ExitCode = ToUnsignedExitCode(p.ExitCode); } catch { res.ExitCode = -1; }
+                        // Parameterless WaitForExit() guarantees .NET async OutputDataReceived/ErrorDataReceived drain completely!
+                        if (!res.TimedOut)
+                        {
+                            try { p.WaitForExit(); } catch { }
+                        }
+                        else
+                        {
+                            try { p.WaitForExit(3000); } catch { }
+                        }
+                        try { res.ExitCode = ToUnsignedExitCode(p.ExitCode); } catch { res.ExitCode = -1; }
+                    }
+                }
+                catch (Exception ex)
+                {
+                    res.ExitCode = -1;
+                    sbErr.AppendLine(ex.Message);
                 }
 
                 if (logger != null && !string.IsNullOrEmpty(savedStatus))
@@ -316,12 +513,30 @@ namespace iBogy
             });
         }
 
-        public static Task<ProcResult> RunPowerShellAsync(string psScript, int timeoutSec, AppLogger logger, string liveLabel)
+        public static async Task<ProcResult> RunPowerShellAsync(string psScript, int timeoutSec, AppLogger logger, string liveLabel)
         {
-            string full = "$ErrorActionPreference='Continue'; [Console]::OutputEncoding=[System.Text.Encoding]::UTF8;\r\n" + psScript;
+            string psExe = ResolvePowerShellPath();
+            string full = "$ErrorActionPreference='Continue'; [Console]::OutputEncoding=[System.Text.Encoding]::UTF8;\r\n" + (psScript ?? "");
+
+            // Prevent Windows 32,767-char CreateProcess command-line overflow on large batch scripts (>7500 chars UTF-16 + Base64)
+            if (full.Length > 7500)
+            {
+                string tmpPs1 = Path.Combine(Path.GetTempPath(), "iBogy_ps_" + Guid.NewGuid().ToString("N").Substring(0, 8) + ".ps1");
+                try
+                {
+                    File.WriteAllText(tmpPs1, full, new UTF8Encoding(true));
+                    string fileArgs = "-NoProfile -NonInteractive -ExecutionPolicy Bypass -File \"" + tmpPs1 + "\"";
+                    return await RunProcessAsync(psExe, fileArgs, timeoutSec, logger, liveLabel, true);
+                }
+                finally
+                {
+                    try { if (File.Exists(tmpPs1)) File.Delete(tmpPs1); } catch { }
+                }
+            }
+
             string encoded = Convert.ToBase64String(Encoding.Unicode.GetBytes(full));
             string args = "-NoProfile -NonInteractive -ExecutionPolicy Bypass -EncodedCommand " + encoded;
-            return RunProcessAsync("powershell.exe", args, timeoutSec, logger, liveLabel, true);
+            return await RunProcessAsync(psExe, args, timeoutSec, logger, liveLabel, true);
         }
 
         public static string GetWingetPath()
@@ -339,15 +554,40 @@ namespace iBogy
                     if (File.Exists(cand)) return cand;
                 }
 
-                string wa = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "WindowsApps");
-                if (Directory.Exists(wa))
+                // Registry AppxAllUserStore fallback (readable without TrustedInstaller ACL on WindowsApps!)
+                try
                 {
-                    foreach (string sub in Directory.GetDirectories(wa, "Microsoft.DesktopAppInstaller_*"))
+                    RegistryView view = Environment.Is64BitOperatingSystem ? RegistryView.Registry64 : RegistryView.Default;
+                    using (RegistryKey root = RegistryKey.OpenBaseKey(RegistryHive.LocalMachine, view))
+                    using (RegistryKey apps = root.OpenSubKey(@"SOFTWARE\Microsoft\Windows\CurrentVersion\Appx\AppxAllUserStore\Applications", false))
                     {
-                        string cand = Path.Combine(sub, "winget.exe");
-                        if (File.Exists(cand)) return cand;
+                        if (apps != null)
+                        {
+                            string[] names = apps.GetSubKeyNames();
+                            Array.Sort(names, (a, b) => string.Compare(b, a, StringComparison.OrdinalIgnoreCase));
+                            foreach (string sub in names)
+                            {
+                                if (sub.StartsWith("Microsoft.DesktopAppInstaller_", StringComparison.OrdinalIgnoreCase))
+                                {
+                                    using (RegistryKey sk = apps.OpenSubKey(sub, false))
+                                    {
+                                        string mp = sk != null ? Convert.ToString(sk.GetValue("Path") ?? "") : "";
+                                        if (!string.IsNullOrEmpty(mp))
+                                        {
+                                            string pkgDir = Path.GetDirectoryName(mp);
+                                            if (!string.IsNullOrEmpty(pkgDir))
+                                            {
+                                                string cand = Path.Combine(pkgDir, "winget.exe");
+                                                if (File.Exists(cand)) return cand;
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
+                catch { }
             }
             catch { }
             return null;

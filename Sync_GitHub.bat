@@ -35,10 +35,9 @@ if not defined HAS_CHANGES (
 
 set "MSG=%~1"
 if "%MSG%"=="" (
-    for /f "tokens=1-3 delims=/ " %%a in ('date /t') do set "D=%%a-%%b-%%c"
-    for /f "tokens=1-2 delims=: " %%a in ('time /t') do set "T=%%a:%%b"
+    for /f "delims=" %%T in ('powershell -NoProfile -Command "Get-Date -Format 'yyyy-MM-dd HH:mm'"') do set "NOW=%%T"
     set /p "MSG=Enter commit message (or press Enter for auto timestamp): "
-    if "!MSG!"=="" set "MSG=Update iBogy (!D! !T!)"
+    if "!MSG!"=="" set "MSG=Update iBogy (!NOW!)"
 )
 
 echo.

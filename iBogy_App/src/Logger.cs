@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
 using System.Text;
 
@@ -44,7 +45,7 @@ namespace iBogy
                 LogDir = Path.Combine(Path.GetTempPath(), "iBogy_Logs");
                 try { Directory.CreateDirectory(LogDir); } catch { }
             }
-            LogFile = Path.Combine(LogDir, "iBogy_" + DateTime.Now.ToString("yyyyMMdd_HHmmss") + ".log");
+            LogFile = Path.Combine(LogDir, "iBogy_" + DateTime.Now.ToString("yyyyMMdd_HHmmss", CultureInfo.InvariantCulture) + ".log");
         }
 
         public void WriteRawBlock(string text)
@@ -58,7 +59,7 @@ namespace iBogy
         public void Log(string message, string level)
         {
             if (string.IsNullOrEmpty(level)) level = "INFO";
-            string line = string.Format("[{0}] [{1}] {2}", DateTime.Now.ToString("HH:mm:ss"), level, message);
+            string line = string.Format(CultureInfo.InvariantCulture, "[{0}] [{1}] {2}", DateTime.Now.ToString("HH:mm:ss", CultureInfo.InvariantCulture), level, message);
             lock (_lock)
             {
                 try { File.AppendAllText(LogFile, line + Environment.NewLine, Encoding.UTF8); } catch { }
@@ -84,6 +85,11 @@ namespace iBogy
         public void ClearResults()
         {
             lock (_lock) { Results.Clear(); }
+        }
+
+        public List<TaskResult> GetResultsSnapshot()
+        {
+            lock (_lock) { return new List<TaskResult>(Results); }
         }
 
         public void SetProgressRange(double basePct, double spanPct)

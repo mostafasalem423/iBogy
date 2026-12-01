@@ -31,6 +31,13 @@ namespace iBogy
         private bool _initializedTab = false;
         private bool _busy = false;
 
+        // Cached reusable row fonts (eliminates per-row GDI Font leaks on refresh/tab switches)
+        private readonly Font _fRowType   = new Font("Segoe UI Semibold", 7.7f);
+        private readonly Font _fRowStatus = new Font("Segoe UI Semibold", 7.5f);
+        private readonly Font _fRowVal    = new Font("Consolas", 8.6f);
+        private readonly Font _fRowBtn    = new Font("Segoe UI Semibold", 8.2f);
+        private readonly Font _fEmpty     = new Font("Segoe UI Semibold", 9.4f);
+
         public ExclusionsDialog(AppLogger logger, Icon appIcon, bool darkMode, bool arabicMode)
             : this(logger, appIcon, darkMode, arabicMode, false)
         {
@@ -186,13 +193,61 @@ namespace iBogy
             Controls.Add(_btnRefresh);
             Controls.Add(_btnClose);
 
-            _btnRefresh.Click += async (s, e) => await ReloadListAsync();
-            _btnRestoreAll.Click += async (s, e) => await RestoreAllAsync();
-            _btnCleanDangerous.Click += async (s, e) => await CleanDangerousOnlyAsync();
+            _btnRefresh.Click += async (s, e) => { try { await ReloadListAsync(); } catch (Exception ex) { ShowWarn(ex.Message); } };
+            _btnRestoreAll.Click += async (s, e) => { try { await RestoreAllAsync(); } catch (Exception ex) { ShowWarn(ex.Message); } };
+            _btnCleanDangerous.Click += async (s, e) => { try { await CleanDangerousOnlyAsync(); } catch (Exception ex) { ShowWarn(ex.Message); } };
             _btnClose.Click += (s, e) => { if (!_busy) Close(); };
+            CancelButton = _btnClose;
 
-            Load += async (s, e) => await ReloadListAsync();
+            Load += async (s, e) => { try { await ReloadListAsync(); } catch (Exception ex) { ShowWarn(ex.Message); } };
             FormClosing += (s, e) => { if (_busy) e.Cancel = true; };
+        }
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing)
+            {
+                DisposeChildControls(_listPanel);
+                try { _tip.Dispose(); } catch { }
+                try { _fRowType.Dispose(); } catch { }
+                try { _fRowStatus.Dispose(); } catch { }
+                try { _fRowVal.Dispose(); } catch { }
+                try { _fRowBtn.Dispose(); } catch { }
+                try { _fEmpty.Dispose(); } catch { }
+            }
+            base.Dispose(disposing);
+        }
+
+        private static void DisposeChildControls(Control container)
+        {
+            if (container == null || container.IsDisposed) return;
+            while (container.Controls.Count > 0)
+            {
+                Control c = container.Controls[0];
+                container.Controls.RemoveAt(0);
+                try { c.Dispose(); } catch { }
+            }
+        }
+
+        private void AttachReadableDisabledPaint(Button b)
+        {
+            b.Paint += (s, e) =>
+            {
+                if (b.Enabled) return;
+                Color disBg  = _dark ? Color.FromArgb(40, 43, 53) : Color.FromArgb(208, 212, 220);
+                Color disTxt = _dark ? Color.FromArgb(148, 156, 174) : Color.FromArgb(105, 112, 126);
+                Color disBdr = _dark ? Color.FromArgb(62, 66, 80) : Color.FromArgb(186, 191, 202);
+                using (SolidBrush br = new SolidBrush(disBg))
+                    e.Graphics.FillRectangle(br, b.ClientRectangle);
+                using (Pen pen = new Pen(disBdr, 1))
+                    e.Graphics.DrawRectangle(pen, 0, 0, b.Width - 1, b.Height - 1);
+                using (SolidBrush tb = new SolidBrush(disTxt))
+                using (StringFormat sf = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center })
+                {
+                    if (_ar) sf.FormatFlags |= StringFormatFlags.DirectionRightToLeft;
+                    e.Graphics.DrawString(b.Text, b.Font, tb, b.ClientRectangle, sf);
+                }
+            };
         }
 
         private Button MakeTabBtn(string text, int x, int y, int w)
@@ -212,10 +267,16 @@ namespace iBogy
             };
             b.FlatAppearance.BorderSize = 1;
             b.FlatAppearance.BorderColor = _cBorder;
+            AttachReadableDisabledPaint(b);
             return b;
         }
 
         private Button MakeBtn(string text, int x, int y, int w, int h, Color back, float pt)
+        {
+            return MakeBtnWithFont(text, x, y, w, h, back, new Font("Segoe UI Semibold", pt));
+        }
+
+        private Button MakeBtnWithFont(string text, int x, int y, int w, int h, Color back, Font font)
         {
             Button b = new Button
             {
@@ -227,10 +288,11 @@ namespace iBogy
                 FlatStyle = FlatStyle.Flat,
                 BackColor = back,
                 ForeColor = Color.White,
-                Font = new Font("Segoe UI Semibold", pt),
+                Font = font,
                 Cursor = Cursors.Hand
             };
             b.FlatAppearance.BorderSize = 0;
+            AttachReadableDisabledPaint(b);
             return b;
         }
 
@@ -252,7 +314,9 @@ namespace iBogy
         {
             _busy = busy;
             _btnRestoreAll.Enabled = !busy && HasRemovedSafeApps();
+            _btnRestoreAll.BackColor = _btnRestoreAll.Enabled ? _cGreen : _cSlate;
             _btnCleanDangerous.Enabled = !busy && HasActiveDangerousItems();
+            _btnCleanDangerous.BackColor = _btnCleanDangerous.Enabled ? _cDanger : _cSlate;
             _btnRefresh.Enabled = !busy;
             _btnClose.Enabled = !busy;
             _btnTabRemoved.Enabled = !busy;
@@ -341,7 +405,8 @@ namespace iBogy
         private void RenderItems()
         {
             _listPanel.SuspendLayout();
-            _listPanel.Controls.Clear();
+            _tip.RemoveAll();
+            DisposeChildControls(_listPanel);
 
             int cDangerAct = 0, cRemDanger = 0, cRemApps = 0, cNotRem = 0, cActiveApp = 0;
             List<SystemTasks.DefenderExclusionRecord> visible = new List<SystemTasks.DefenderExclusionRecord>();
@@ -399,7 +464,9 @@ namespace iBogy
             }
 
             _btnRestoreAll.Enabled = !_busy && cRemApps > 0;
+            _btnRestoreAll.BackColor = _btnRestoreAll.Enabled ? _cGreen : _cSlate;
             _btnCleanDangerous.Enabled = !_busy && (cDangerAct > 0 || HasActiveDangerousItems());
+            _btnCleanDangerous.BackColor = _btnCleanDangerous.Enabled ? _cDanger : _cSlate;
 
             if (visible.Count == 0)
             {
@@ -419,7 +486,7 @@ namespace iBogy
                     TextAlign = ContentAlignment.MiddleCenter,
                     Location = new Point(20, 140),
                     Size = new Size(_listPanel.ClientSize.Width - 40, 60),
-                    Font = new Font("Segoe UI Semibold", 9.4f),
+                    Font = _fEmpty,
                     ForeColor = _cMuted
                 });
                 _listPanel.ResumeLayout();
@@ -463,7 +530,7 @@ namespace iBogy
                     Size = new Size(tpW, 22),
                     BackColor = _cSlate,
                     ForeColor = Color.White,
-                    Font = new Font("Segoe UI Semibold", 7.7f)
+                    Font = _fRowType
                 };
                 row.Controls.Add(lblType);
 
@@ -477,7 +544,7 @@ namespace iBogy
                     Size = new Size(stW, 22),
                     BackColor = stCol,
                     ForeColor = Color.White,
-                    Font = new Font("Segoe UI Semibold", 7.5f)
+                    Font = _fRowStatus
                 };
                 row.Controls.Add(lblStatus);
 
@@ -491,18 +558,18 @@ namespace iBogy
                     Location = new Point(xValue, 7),
                     Size = new Size(Math.Max(120, valW), 24),
                     ForeColor = _cText,
-                    Font = new Font("Consolas", 8.6f)
+                    Font = _fRowVal
                 };
                 string tipFull = string.IsNullOrEmpty(item.LastUpdated) ? item.Value : (item.Value + "  [" + item.LastUpdated + "]");
                 _tip.SetToolTip(lblVal, tipFull);
                 row.Controls.Add(lblVal);
 
                 bool isRemoved = (item.Status == "Removed");
-                Button btnRow = MakeBtn(
+                Button btnRow = MakeBtnWithFont(
                     isRemoved ? (_ar ? "استرجاع" : "Restore") : (_ar ? "حذف" : "Remove"),
                     xAction, 6, actW, 26,
                     isRemoved ? _cGreen : _cRed,
-                    8.2f);
+                    _fRowBtn);
 
                 SystemTasks.DefenderExclusionRecord captured = item;
                 btnRow.Click += async (s, e) =>
@@ -531,6 +598,7 @@ namespace iBogy
                         _items = await Task.Run(() => SystemTasks.GetCombinedDefenderExclusionsViewAsync());
                         RenderItems();
                     }
+                    catch (Exception ex) { ShowWarn(ex.Message); }
                     finally { SetBusy(false); }
                 };
                 row.Controls.Add(btnRow);

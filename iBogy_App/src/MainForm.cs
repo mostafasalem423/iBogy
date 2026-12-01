@@ -50,10 +50,15 @@ namespace iBogy
         private SystemTasks.DriverSigStatus _lastSigStatus;
 
         private PictureBox _picLogo;
-        private Label _lblTagline, _lblOs, _lblLiveState, _lblPresetsTitle, _lblDetected, _lblStatus, _lblPercent, _lblFooter;
+        private Label _lblTagline, _lblOs, _lblLiveState, _lblPresetsTitle, _lblDetected, _lblStatus, _lblPercent, _lblFooter, _lblF7Path;
         private Button _btnLang, _btnTheme, _btnDonate, _btnStart, _btnExit, _btnBetaInfo;
+        private Button _btnPresetFull, _btnPresetApps, _btnPresetLtsc, _btnVirusRescue, _btnOpenLogTop, _btnUploadTop;
         private ProgressBar _progressBar;
         private RichTextBox _logBox;
+
+        // Cached reusable tab fonts (eliminates GDI Font leaks on tab/theme/language clicks)
+        private readonly Font _fTabActive   = new Font("Segoe UI Semibold", 9.2f, FontStyle.Bold);
+        private readonly Font _fTabInactive = new Font("Segoe UI Semibold", 8.8f, FontStyle.Regular);
 
         private readonly List<Panel> _cards = new List<Panel>();
         private readonly List<Label> _cardTitles = new List<Label>();
@@ -190,12 +195,33 @@ namespace iBogy
             return false;
         }
 
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing)
+            {
+                try { if (_tip != null) _tip.Dispose(); } catch { }
+                try { if (_logoLight != null) _logoLight.Dispose(); } catch { }
+                try { if (_logoDark != null) _logoDark.Dispose(); } catch { }
+                try { if (_bgLight != null) _bgLight.Dispose(); } catch { }
+                try { if (_bgDark != null) _bgDark.Dispose(); } catch { }
+                try { if (_fTabActive != null) _fTabActive.Dispose(); } catch { }
+                try { if (_fTabInactive != null) _fTabInactive.Dispose(); } catch { }
+            }
+            base.Dispose(disposing);
+        }
+
         private Image LoadResImage(string resName)
         {
             try
             {
-                Stream st = Assembly.GetExecutingAssembly().GetManifestResourceStream(resName);
-                if (st != null) return Image.FromStream(st);
+                using (Stream st = Assembly.GetExecutingAssembly().GetManifestResourceStream(resName))
+                {
+                    if (st != null)
+                    {
+                        using (Image tmp = Image.FromStream(st))
+                            return new Bitmap(tmp);
+                    }
+                }
             }
             catch { }
             return null;
@@ -331,8 +357,12 @@ namespace iBogy
                 if (_profile.IsLowSpec)
                     _logger.Info("Low-spec hardware detected: Apps Only or Fix Lite Windows preset recommended.");
 
-                SetBilingualStatus("Checking core Windows support files...", "جاري التأكد من ملفات التشغيل الأساسية...");
-                await Task.Run(() => SystemTasks.ConfirmNetFx3Async(_logger));
+                // Instant 1ms .NET 3.5 check ONLY at startup (never freeze UI with DISM on launch! Actual install runs when user clicks START NOW or Virus Rescue)
+                string nfxState = DiagnosticsService.GetNetFx3State();
+                if (nfxState == "Enabled")
+                    _logger.Ok(".NET Framework 3.5 (NetFx3) is already enabled.");
+                else
+                    _logger.Info(".NET Framework 3.5 (NetFx3) is currently disabled (will be enabled automatically when running Setup or Virus Rescue).");
 
                 await RefreshDriverSignatureBannerAsync(false);
 
@@ -401,7 +431,7 @@ namespace iBogy
                 bool active = (i == _activeTab);
                 tabs[i].BackColor = active ? cOrange : _cCard;
                 tabs[i].ForeColor = active ? Color.White : _cText;
-                tabs[i].Font = new Font("Segoe UI Semibold", active ? 9.2f : 8.8f, active ? FontStyle.Bold : FontStyle.Regular);
+                tabs[i].Font = active ? _fTabActive : _fTabInactive;
                 tabs[i].FlatAppearance.BorderSize = active ? 0 : 1;
                 tabs[i].FlatAppearance.BorderColor = _cBorder;
             }
@@ -707,9 +737,40 @@ namespace iBogy
                 _btnTabMobile.Location = new Point(ar ? 0 : 497, 0);
             }
 
-            // Presets bar title
+            // Presets bar (mirrors cleanly right-to-left in Arabic RTL!)
             _lblPresetsTitle.RightToLeft = ar ? RightToLeft.Yes : RightToLeft.No;
+            _lblPresetsTitle.TextAlign = ContentAlignment.MiddleLeft;
             _lblPresetsTitle.Text = ar ? "الأوضاع:" : "Presets:";
+            _lblPresetsTitle.Location = ar ? new Point(924, 8) : new Point(10, 8);
+            if (_btnPresetFull != null)
+            {
+                _btnPresetFull.Location  = new Point(ar ? 804 : 68,  4);
+                _btnPresetApps.Location  = new Point(ar ? 660 : 188, 4);
+                _btnPresetLtsc.Location  = new Point(ar ? 510 : 332, 4);
+                _btnVirusRescue.Location = new Point(ar ? 330 : 482, 4);
+                _btnOpenLogTop.Location  = new Point(ar ? 174 : 664, 4);
+                _btnUploadTop.Location   = new Point(ar ? 12  : 820, 4);
+            }
+
+            // Bottom Action Bar (mirrors START NOW / Exit / Status / % cleanly in Arabic RTL!)
+            if (_btnStart != null && _btnExit != null && _lblStatus != null && _lblPercent != null)
+            {
+                _btnStart.Location   = new Point(ar ? 784 : 16,  578);
+                _btnExit.Location    = new Point(ar ? 678 : 246, 578);
+                _lblStatus.Location  = new Point(ar ? 84  : 354, 584);
+                _lblPercent.Location = new Point(ar ? 16  : 940, 584);
+                _lblPercent.TextAlign = ar ? ContentAlignment.MiddleLeft : ContentAlignment.MiddleRight;
+            }
+
+            // Bilingual WinRE Blue Screen Path Hint on Tab 2 Card 1
+            if (_lblF7Path != null)
+            {
+                _lblF7Path.Text = ar
+                    ? "Troubleshoot -> Advanced options -> Startup Settings -> 7\r\nاستكشاف الأخطاء ← خيارات متقدمة ← إعدادات بدء التشغيل ← ٧"
+                    : "Troubleshoot -> Advanced options\r\n-> Startup Settings -> Restart -> 7";
+                _lblF7Path.RightToLeft = ar ? RightToLeft.Yes : RightToLeft.No;
+                _lblF7Path.TextAlign = ContentAlignment.MiddleCenter;
+            }
 
             // Cards (flip accent bar side, title side, and '!' help button side cleanly!)
             foreach (LangCardMeta cm in _langCards)
@@ -1103,7 +1164,19 @@ namespace iBogy
             Font = new Font("Segoe UI", 8.5f);
 
             Rectangle wa = Screen.PrimaryScreen.WorkingArea;
-            if (wa.Height < 780) { AutoScroll = true; Height = Math.Max(560, wa.Height - 10); }
+            if (wa.Height < 780)
+            {
+                AutoScroll = true;
+                AutoScrollMinSize = new Size(1020, 756);
+                int needW = 1020 + SystemInformation.VerticalScrollBarWidth + 2;
+                ClientSize = new Size(Math.Min(needW, Math.Max(640, wa.Width - 16)), Math.Max(520, wa.Height - 40));
+            }
+            else if (wa.Width < 1036)
+            {
+                AutoScroll = true;
+                AutoScrollMinSize = new Size(1020, 756);
+                ClientSize = new Size(Math.Max(640, wa.Width - 16), 756);
+            }
 
             // ---- Header (1020 x 60) ----
             _pnlHeader = new Panel { Location = new Point(0, 0), Size = new Size(1020, 60) };
@@ -1149,18 +1222,18 @@ namespace iBogy
             _pnlPresets = new Panel { Location = new Point(16, 0), Size = new Size(988, 34) };
             _pnlPresets.Paint += (s, e) => { using (Pen pen = new Pen(_cBorder, 1)) e.Graphics.DrawRectangle(pen, 0, 0, _pnlPresets.Width - 1, _pnlPresets.Height - 1); };
             _pnlTabWin.Controls.Add(_pnlPresets);
-            _lblPresetsTitle = NewLabel(_pnlPresets, "Presets:", 10, 8, new Font("Segoe UI Semibold", 8.8f), cOrange, true, 0, 0);
+            _lblPresetsTitle = NewLabel(_pnlPresets, "Presets:", 10, 8, new Font("Segoe UI Semibold", 8.8f), cOrange, false, 54, 18);
 
-            Button btnPresetFull  = NewBilingualButton(_pnlPresets, "Full Setup", "الإعداد الكامل", 68, 4, 114, 26, cOrange, 8.2f, false, "", "");
-            Button btnPresetApps  = NewBilingualButton(_pnlPresets, "Apps Only", "البرامج فقط", 188, 4, 138, 26, cTeal, 8.2f, false, "", "");
-            Button btnPresetLtsc  = NewBilingualButton(_pnlPresets, "Fix Lite Windows", "إصلاح النسخ المعدلة", 332, 4, 144, 26, cPurple, 8.2f, false,
+            _btnPresetFull  = NewBilingualButton(_pnlPresets, "Full Setup", "الإعداد الكامل", 68, 4, 114, 26, cOrange, 8.2f, false, "", "");
+            _btnPresetApps  = NewBilingualButton(_pnlPresets, "Apps Only", "البرامج فقط", 188, 4, 138, 26, cTeal, 8.2f, false, "", "");
+            _btnPresetLtsc  = NewBilingualButton(_pnlPresets, "Fix Lite Windows", "إصلاح النسخ المعدلة", 332, 4, 144, 26, cPurple, 8.2f, false,
                 "Use this if you installed a light or modified Windows copy where some programs, printers, or updates fail to work.",
                 "استخدم هذا الوضع لو نسخة الويندوز عندك خفيفة أو معدّلة وفيها برامج أو خدمات مش راضية تشتغل.");
-            Button btnVirusRescue = NewBilingualButton(_pnlPresets, "Virus Rescue & Repair", "إنقاذ من الفيروسات", 482, 4, 174, 26, Color.FromArgb(202, 34, 34), 8.2f, false,
+            _btnVirusRescue = NewBilingualButton(_pnlPresets, "Virus Rescue & Repair", "إنقاذ من الفيروسات", 482, 4, 174, 26, Color.FromArgb(202, 34, 34), 8.2f, false,
                 "Rescues a virus-damaged PC without reinstalling Windows:\r\n1) Turns Windows Security & Firewall back ON and scans your PC for viruses.\r\n2) Temporarily clears hidden antivirus exceptions (saving a backup so you can restore your safe games/apps later).\r\n3) Repairs damaged Windows files and essential program support files so your apps open normally again.",
                 "ينقذ جهازك من الفيروسات من غير ما تعمل ويندوز جديد:\r\n١) يشغّل حماية الويندوز وجدار الحماية من جديد ويعمل فحص للفيروسات.\r\n٢) يمسح أي استثناءات مخفية مؤقتاً عشان الفيروس ميستخباش (مع حفظ قائمة ببرامجك وألعابك عشان ترجّعها بضغطة واحدة بعد الفحص).\r\n٣) يصلّح ملفات الويندوز وملفات تشغيل البرامج التالفة عشان برامجك تفتح طبيعي.");
-            Button btnOpenLogTop  = NewBilingualButton(_pnlPresets, "Open Log", "فتح التقرير", 664, 4, 148, 26, Color.Gray, 8.2f, true, "", "");
-            Button btnUploadTop   = NewBilingualButton(_pnlPresets, "Send Error Report", "رفع التقرير", 820, 4, 156, 26, cOrangeDeep, 8.2f, false,
+            _btnOpenLogTop  = NewBilingualButton(_pnlPresets, "Open Log", "فتح التقرير", 664, 4, 148, 26, Color.Gray, 8.2f, true, "", "");
+            _btnUploadTop   = NewBilingualButton(_pnlPresets, "Send Error Report", "رفع التقرير", 820, 4, 156, 26, cOrangeDeep, 8.2f, false,
                 "Sends a simple report of any error that happened in iBOGY (no personal files, photos, or names are ever sent) so we can fix it.",
                 "إرسال تقرير بسيط بأي خطأ ظهر معاك في البرنامج (بدون أي ملفات شخصية أو صور أو أسماء نهائياً) عشان نصلّحه.");
 
@@ -1354,9 +1427,10 @@ namespace iBogy
             Controls.Add(_logBox);
 
             _lblFooter = NewLabel(this, "", 16, 736, new Font("Segoe UI", 7.9f), _cMuted, false, 988, 17);
+            _lblFooter.AutoEllipsis = true;
 
             // ---- Wire Presets ----
-            btnPresetFull.Click += (s, e) =>
+            _btnPresetFull.Click += (s, e) =>
             {
                 _rbWUOn.Checked = true; _rbDefOn.Checked = true;
                 _chkEgypt.Checked = true; _chkSysLocale.Checked = true; _chkLangFod.Checked = true;
@@ -1367,30 +1441,31 @@ namespace iBogy
                 _logger.SetStatus(T("Full Setup selected - click START NOW.", "تم اختيار وضع الإعداد الكامل — اضغط ابدأ التنفيذ الآن."));
                 _logger.Info("Preset selected: Full Setup.");
             };
-            btnPresetApps.Click += (s, e) =>
+            _btnPresetApps.Click += (s, e) =>
             {
                 _rbWUKeep.Checked = true; _rbDefKeep.Checked = true;
                 _chkEgypt.Checked = false; _chkSvcFix.Checked = false; _chkRepair.Checked = false;
                 _chkClean.Checked = false; _chkIPv6.Checked = false; _chkNet.Checked = false;
                 _chkTweaks.Checked = false; _chkRenameC.Checked = false; _chkDebloat.Checked = false;
+                _chkMobileDrv.Checked = false;
                 _chkInstall.Checked = true; _chkOnline.Checked = true; _chkWinget.Checked = true; _chkDevTools.Checked = false;
                 _logger.SetStatus(T("Apps Only selected - click START NOW.", "تم اختيار وضع البرامج فقط — اضغط ابدأ التنفيذ الآن."));
                 _logger.Info("Preset selected: Apps Only.");
             };
-            btnPresetLtsc.Click += (s, e) =>
+            _btnPresetLtsc.Click += (s, e) =>
             {
                 _rbWUOn.Checked = true; _rbDefOn.Checked = true;
                 _chkEgypt.Checked = true; _chkSysLocale.Checked = true; _chkLangFod.Checked = true;
                 _chkSvcFix.Checked = true; _chkRepair.Checked = false; _chkClean.Checked = true;
                 _chkIPv6.Checked = true; _chkNet.Checked = true; _chkTweaks.Checked = true;
-                _chkDebloat.Checked = false;
+                _chkRenameC.Checked = false; _chkDebloat.Checked = false; _chkMobileDrv.Checked = false;
                 _chkInstall.Checked = true; _chkOnline.Checked = true; _chkWinget.Checked = true; _chkDevTools.Checked = false;
                 _logger.SetStatus(T("Fix Lite Windows selected - click START NOW.", "تم اختيار وضع إصلاح النسخ المعدلة — اضغط ابدأ التنفيذ الآن."));
                 _logger.Info("Preset selected: Fix Lite / Modified Windows.");
             };
-            btnVirusRescue.Click += async (s, e) => await RunVirusRescueWorkflowAsync();
-            btnOpenLogTop.Click += (s, e) => { try { Process.Start("notepad.exe", "\"" + _logger.LogFile + "\""); } catch { } };
-            btnUploadTop.Click += async (s, e) =>
+            _btnVirusRescue.Click += async (s, e) => await RunVirusRescueWorkflowAsync();
+            _btnOpenLogTop.Click += (s, e) => { try { Process.Start("notepad.exe", "\"" + _logger.LogFile + "\""); } catch { } };
+            _btnUploadTop.Click += async (s, e) =>
             {
                 if (_running) return;
                 if (ShowMsg(
@@ -1416,9 +1491,12 @@ namespace iBogy
             btnManDns.Click   += async (s, e) => await RunManualAsync("Refresh Internet Connection", () => SystemTasks.FlushDnsAndWinsockAsync(_logger));
             btnManExp.Click   += async (s, e) => await RunManualAsync("Refresh Desktop & Taskbar", () => Task.Run(() =>
             {
-                foreach (Process p in Process.GetProcessesByName("explorer")) { try { p.Kill(); } catch { } }
+                foreach (Process p in Process.GetProcessesByName("explorer")) { using (p) { try { p.Kill(); } catch { } } }
                 System.Threading.Thread.Sleep(1000);
-                if (Process.GetProcessesByName("explorer").Length == 0) Process.Start("explorer.exe");
+                if (Process.GetProcessesByName("explorer").Length == 0)
+                {
+                    using (Process ep = Process.Start("explorer.exe")) { }
+                }
                 _logger.Ok("Windows Explorer restarted successfully.");
             }));
 
@@ -1471,6 +1549,7 @@ namespace iBogy
                 if (_running) return;
                 using (ExclusionsDialog dlg = new ExclusionsDialog(_logger, Icon, _darkMode, _arabicMode, true))
                     dlg.ShowDialog(this);
+                UpdateLiveBadge();
             };
             btnManWgUp.Click += async (s, e) =>
             {
@@ -1534,9 +1613,9 @@ namespace iBogy
             Button btnTabDevMgr = NewBilingualButton(cardSig, "Device Manager", "إدارة الأجهزة", 162, 280, 140, 32, cTeal, 8.0f, false, "", "");
 
             NewBilingualMutedLabel(cardSig, "Blue Startup Screen Steps:", "خطوات الشاشة الزرقاء بالترتيب:", 12, 326, 292, 16, 7.6f);
-            Label lblF7Path = NewLabel(cardSig, "Troubleshoot -> Advanced options\r\n-> Startup Settings -> Restart -> 7", 14, 346, new Font("Consolas", 7.8f, FontStyle.Bold), cOrange, false, 288, 42);
-            lblF7Path.RightToLeft = RightToLeft.No;
-            lblF7Path.TextAlign = ContentAlignment.MiddleCenter;
+            _lblF7Path = NewLabel(cardSig, "Troubleshoot -> Advanced options\r\n-> Startup Settings -> Restart -> 7", 10, 344, new Font("Segoe UI Semibold", 7.4f), cOrange, false, 296, 48);
+            _lblF7Path.RightToLeft = RightToLeft.No;
+            _lblF7Path.TextAlign = ContentAlignment.MiddleCenter;
 
             // CARD 2 (x = 342, y = 62, w = 336, h = 414): Phone USB Drivers & Cable Fix
             Panel cardMobDrv = NewBilingualCard(_pnlTabMobile, "Phone USB Drivers & Cable Fix", "تعريفات الموبايل وإصلاح فصل الكابل", 342, 62, 336, 414,
@@ -1629,11 +1708,13 @@ namespace iBogy
             };
             btnTabKillAdb.Click    += async (s, e) => await RunManualAsync("Fix Stuck Phone Connection", () => SystemTasks.KillAdbAndFastbootAsync(_logger));
             btnTabDevMgr.Click     += (s, e) => { try { Process.Start(new ProcessStartInfo("devmgmt.msc") { UseShellExecute = true }); } catch { } };
-            btnTabCheckDrv.Click   += (s, e) =>
+            btnTabCheckDrv.Click   += async (s, e) =>
             {
                 if (_running) return;
                 using (MobileDriversHealthDialog hdlg = new MobileDriversHealthDialog(GetDriversDir(), _config, _logger, Icon, _darkMode, _arabicMode))
                     hdlg.ShowDialog(this);
+                UpdateLiveBadge();
+                await RefreshDriverSignatureBannerAsync(false);
             };
             btnTabInstallDrv.Click += async (s, e) => await RunInstallMobileDriversFlowAsync();
             btnTabFixUsb.Click     += async (s, e) =>
@@ -1703,6 +1784,7 @@ namespace iBogy
                 if (_running) return;
                 using (ExclusionsDialog dlg = new ExclusionsDialog(_logger, Icon, _darkMode, _arabicMode, true))
                     dlg.ShowDialog(this);
+                UpdateLiveBadge();
             };
             btnTabOpenGuide.Click  += (s, e) => ShowMobileManualExclusionTextDialog();
             btnTabFwOn.Click       += async (s, e) =>
@@ -2247,7 +2329,10 @@ namespace iBogy
                 }
                 else
                 {
-                    _logger.Ok("Pre-start Defender check: Healthy and Real-Time Protection is ON.");
+                    if (!string.IsNullOrEmpty(defHealth.ThirdPartyAvName))
+                        _logger.Ok("Pre-start Antivirus check: Active third-party antivirus detected (" + defHealth.ThirdPartyAvName + ").");
+                    else
+                        _logger.Ok("Pre-start Defender check: Healthy and Real-Time Protection is ON.");
                 }
             }
 
@@ -2345,7 +2430,7 @@ namespace iBogy
                 }),
                 Tuple.Create<string, double, bool, Func<Task>>("Creating system restore point", 3, needRestore, () => Task.Run(() => SystemTasks.CreateRestorePointAsync(_logger))),
                 Tuple.Create<string, double, bool, Func<Task>>("Repairing stopped Windows services", 6, opt.RepairServices, () => Task.Run(() => SystemTasks.RepairBrokenServicesAsync(opt.InstallDir, _profile, _logger))),
-                Tuple.Create<string, double, bool, Func<Task>>("Windows 11 right-click menu & clock seconds", 3, _profile.IsWin11, () => SystemTasks.ApplyWin11MandatoryTweaksAsync(_profile, _logger)),
+                Tuple.Create<string, double, bool, Func<Task>>("Windows 11 right-click menu & clock seconds", 3, _profile.IsWin11 && (opt.SystemTweaks || opt.EgyptSetup), () => SystemTasks.ApplyWin11MandatoryTweaksAsync(_profile, _logger)),
                 Tuple.Create<string, double, bool, Func<Task>>("Egypt Country, Arabic Keyboard & Cairo Clock", 10, opt.EgyptSetup, () => Task.Run(() => SystemTasks.ApplyEgyptRegionLanguageClockAsync(opt.SetNonUnicode, opt.InstallLangFod, _logger))),
                 Tuple.Create<string, double, bool, Func<Task>>("Hiding Start Menu ads & boosting desktop speed", 3, opt.SystemTweaks, () => Task.Run(() => SystemTasks.ApplyDesktopPowerAndStartTweaksAsync(_profile, _logger))),
                 Tuple.Create<string, double, bool, Func<Task>>("Renaming Main Drive (C:) to iBogy", 2, opt.RenameCDrive, () => Task.Run(() => SystemTasks.RenameSystemDriveAsync(_logger))),
@@ -2354,6 +2439,7 @@ namespace iBogy
                 Tuple.Create<string, double, bool, Func<Task>>("Cleaning junk temporary files & refreshing browser net", 6, opt.Clean, () => Task.Run(() => SystemTasks.RunCacheCleanupAsync(_logger))),
                 Tuple.Create<string, double, bool, Func<Task>>("Turning off unused old network settings", 4, opt.IPv6, () => Task.Run(() => SystemTasks.DisableIPv6Async(_logger))),
                 Tuple.Create<string, double, bool, Func<Task>>("Boosting Wi-Fi & Cable internet speed", 7, opt.Net, () => Task.Run(() => SystemTasks.RunNetworkTuningAsync(opt.ConnMode, opt.ConnText, _logger))),
+                Tuple.Create<string, double, bool, Func<Task>>("Ensuring .NET Framework 3.5 support", 4, opt.Install && DiagnosticsService.GetNetFx3State() != "Enabled", () => Task.Run(() => SystemTasks.ConfirmNetFx3Async(_logger))),
                 Tuple.Create<string, double, bool, Func<Task>>("Installing local programs", 12, opt.Local, () => Task.Run(() => SystemTasks.RunLocalInstallsAsync(opt.InstallDir, opt.InstallDevTools, _logger))),
                 Tuple.Create<string, double, bool, Func<Task>>("Installing phone video playback support & extras", 10, opt.OnlineManifest, () => Task.Run(() => SystemTasks.RunOnlineManifestInstallsAsync(opt.ManifestUrl, _config.InstallersDriveFolderUrl, _appDir, opt.InstallDir, _logger))),
                 Tuple.Create<string, double, bool, Func<Task>>("Installing essential apps & program support files", 14, opt.Winget, () => Task.Run(() => SystemTasks.RunWingetSdkInstallsAsync(opt.InstallDir, _config.InstallersDriveFolderUrl, _profile, opt.InstallDevTools, _logger))),
@@ -2369,6 +2455,7 @@ namespace iBogy
 
             _logger.ClearResults();
             SetUiBusy(true);
+            int cOk = 0, cWarn = 0, cFail = 0, cSkip = 0;
             try
             {
                 double doneWeight = 0;
@@ -2390,8 +2477,7 @@ namespace iBogy
                 }
 
                 _logger.Step("================ SUMMARY ================");
-                int cOk = 0, cWarn = 0, cFail = 0, cSkip = 0;
-                foreach (TaskResult r in _logger.Results)
+                foreach (TaskResult r in _logger.GetResultsSnapshot())
                 {
                     string lvl = r.Status == "OK" ? "OK" : (r.Status == "WARN" ? "WARN" : (r.Status == "FAIL" ? "ERROR" : "INFO"));
                     if (r.Status == "OK") cOk++; else if (r.Status == "WARN") cWarn++; else if (r.Status == "FAIL") cFail++; else cSkip++;
@@ -2405,34 +2491,35 @@ namespace iBogy
 
                 _logger.SetProgress(100);
                 _logger.SetStatus(T("All selected tasks completed successfully!", "انتهت جميع المهام المختارة بنجاح!"));
-
-                if (!abortedByHeavyVirus && firstStepExclTotal > 0)
-                {
-                    if (ShowMsg(
-                        string.Format("{0} Windows Defender exclusion(s) were processed during the scan.\r\n\r\nAll removed items stay PERMANENTLY SAVED inside 'Saved & Exclusions -> Saved Removed Archive' so you can leave them removed while running a Full Scan and restore trusted apps anytime later.\r\n\r\nOpen the Saved Exclusions Archive now?", firstStepExclTotal),
-                        string.Format("تم التعامل مع {0} استثناء في برنامج الحماية أثناء الفحص.\r\n\r\nكل ما تم حذفه محفوظ بشكل دائم في خانة «أرشيف الاستثناءات» حتى تتمكن من تركها محذوفة وعمل فحص كامل للجهاز أولاً ثم استرجاع الموثوق منها في أي وقت لاحقاً.\r\n\r\nهل ترغب في فتح أرشيف الاستثناءات المحذوفة الآن؟", firstStepExclTotal),
-                        "Saved Exclusions Archive", "أرشيف الاستثناءات المحذوفة", MessageBoxButtons.YesNo, MessageBoxIcon.Information) == DialogResult.Yes)
-                    {
-                        using (ExclusionsDialog edlg = new ExclusionsDialog(_logger, Icon, _darkMode, _arabicMode, true))
-                            edlg.ShowDialog(this);
-                    }
-                }
-
-                if (!abortedByHeavyVirus)
-                {
-                    bool restartHelpful = (opt.Clean || opt.IPv6 || opt.SetNonUnicode || opt.RepairServices || opt.Repair || runDefenderRepairAndScanFirst);
-                    string enDone = string.Format("All selected tasks completed successfully!\r\n\r\nOK: {0}  |  WARN: {1}  |  FAIL: {2}  |  SKIP: {3}", cOk, cWarn, cFail, cSkip);
-                    string arDone = string.Format("تم الانتهاء من جميع المهام المختارة بنجاح!\r\n\r\nالناجح: {0}   |   تحذيرات: {1}   |   أخطاء: {2}   |   تم تخطيه: {3}", cOk, cWarn, cFail, cSkip);
-                    await SafeRestartHelper.ShowCompletionDialogAsync(
-                        this, Icon, _darkMode, _arabicMode,
-                        "Setup Completed - iBOGY", "اكتمل التنفيذ بنجاح",
-                        enDone, arDone, restartHelpful, _logger);
-                }
             }
             finally
             {
                 UpdateLiveBadge();
                 SetUiBusy(false);
+            }
+
+            if (!abortedByHeavyVirus && firstStepExclTotal > 0)
+            {
+                if (ShowMsg(
+                    string.Format("{0} Windows Defender exclusion(s) were processed during the scan.\r\n\r\nAll removed items stay PERMANENTLY SAVED inside 'Saved & Exclusions -> Saved Removed Archive' so you can leave them removed while running a Full Scan and restore trusted apps anytime later.\r\n\r\nOpen the Saved Exclusions Archive now?", firstStepExclTotal),
+                    string.Format("تم التعامل مع {0} استثناء في برنامج الحماية أثناء الفحص.\r\n\r\nكل ما تم حذفه محفوظ بشكل دائم في خانة «أرشيف الاستثناءات» حتى تتمكن من تركها محذوفة وعمل فحص كامل للجهاز أولاً ثم استرجاع الموثوق منها في أي وقت لاحقاً.\r\n\r\nهل ترغب في فتح أرشيف الاستثناءات المحذوفة الآن؟", firstStepExclTotal),
+                    "Saved Exclusions Archive", "أرشيف الاستثناءات المحذوفة", MessageBoxButtons.YesNo, MessageBoxIcon.Information) == DialogResult.Yes)
+                {
+                    using (ExclusionsDialog edlg = new ExclusionsDialog(_logger, Icon, _darkMode, _arabicMode, true))
+                        edlg.ShowDialog(this);
+                    UpdateLiveBadge();
+                }
+            }
+
+            if (!abortedByHeavyVirus)
+            {
+                bool restartHelpful = (opt.Clean || opt.IPv6 || opt.SetNonUnicode || opt.RepairServices || opt.Repair || runDefenderRepairAndScanFirst);
+                string enDone = string.Format("All selected tasks completed successfully!\r\n\r\nOK: {0}  |  WARN: {1}  |  FAIL: {2}  |  SKIP: {3}", cOk, cWarn, cFail, cSkip);
+                string arDone = string.Format("تم الانتهاء من جميع المهام المختارة بنجاح!\r\n\r\nالناجح: {0}   |   تحذيرات: {1}   |   أخطاء: {2}   |   تم تخطيه: {3}", cOk, cWarn, cFail, cSkip);
+                await SafeRestartHelper.ShowCompletionDialogAsync(
+                    this, Icon, _darkMode, _arabicMode,
+                    "Setup Completed - iBOGY", "اكتمل التنفيذ بنجاح",
+                    enDone, arDone, restartHelpful, _logger);
             }
         }
 
@@ -2537,7 +2624,7 @@ namespace iBogy
 
                 _logger.Step("================ VIRUS RESCUE SUMMARY ================");
                 int cOk = 0, cWarn = 0, cFail = 0, cSkip = 0;
-                foreach (TaskResult r in _logger.Results)
+                foreach (TaskResult r in _logger.GetResultsSnapshot())
                 {
                     string lvl = r.Status == "OK" ? "OK" : (r.Status == "WARN" ? "WARN" : (r.Status == "FAIL" ? "ERROR" : "INFO"));
                     if (r.Status == "OK") cOk++; else if (r.Status == "WARN") cWarn++; else if (r.Status == "FAIL") cFail++; else cSkip++;

@@ -11,9 +11,12 @@ namespace iBogy
     public class DonateDialog : Form
     {
         private readonly bool _ar;
+        private readonly Image _imgVf;
+        private readonly Image _imgIp;
 
         public DonateDialog(AppConfig cfg, Icon appIcon, bool darkMode, bool arabicMode)
         {
+            cfg = cfg ?? new AppConfig();
             _ar = arabicMode;
             Color bg      = darkMode ? Color.FromArgb(20, 21, 26) : Color.FromArgb(246, 247, 250);
             Color card    = darkMode ? Color.FromArgb(30, 32, 39) : Color.White;
@@ -139,7 +142,8 @@ namespace iBogy
 
             Panel vfQrFrame = new Panel { Location = new Point((cardW - 170) / 2, 38), Size = new Size(170, 170), BackColor = Color.White };
             vfQrFrame.Paint += (s, e) => { using (Pen p = new Pen(border, 1)) e.Graphics.DrawRectangle(p, 0, 0, vfQrFrame.Width - 1, vfQrFrame.Height - 1); };
-            PictureBox picVf = new PictureBox { Location = new Point(5, 5), Size = new Size(160, 160), SizeMode = PictureBoxSizeMode.Zoom, BackColor = Color.White, Image = LoadResImage("qr_vfcash.png") };
+            _imgVf = LoadResImage("qr_vfcash.png");
+            PictureBox picVf = new PictureBox { Location = new Point(5, 5), Size = new Size(160, 160), SizeMode = PictureBoxSizeMode.Zoom, BackColor = Color.White, Image = _imgVf };
             vfQrFrame.Controls.Add(picVf);
             vfCard.Controls.Add(vfQrFrame);
 
@@ -204,7 +208,8 @@ namespace iBogy
 
             Panel ipQrFrame = new Panel { Location = new Point((cardW - 170) / 2, 38), Size = new Size(170, 170), BackColor = Color.White };
             ipQrFrame.Paint += (s, e) => { using (Pen p = new Pen(border, 1)) e.Graphics.DrawRectangle(p, 0, 0, ipQrFrame.Width - 1, ipQrFrame.Height - 1); };
-            PictureBox picIp = new PictureBox { Location = new Point(5, 5), Size = new Size(160, 160), SizeMode = PictureBoxSizeMode.Zoom, BackColor = Color.White, Image = LoadResImage("qr_instapay.png") };
+            _imgIp = LoadResImage("qr_instapay.png");
+            PictureBox picIp = new PictureBox { Location = new Point(5, 5), Size = new Size(160, 160), SizeMode = PictureBoxSizeMode.Zoom, BackColor = Color.White, Image = _imgIp };
             ipQrFrame.Controls.Add(picIp);
             ipCard.Controls.Add(ipQrFrame);
 
@@ -263,8 +268,19 @@ namespace iBogy
             Button btnClose = MakeCardBtn(_ar ? "إغلاق" : "Close", _ar ? 18 : (formW - 126), bottomY, 108, 32, orange, 9.2f, _ar);
             btnClose.Click += (s, e) => Close();
             Controls.Add(btnClose);
+            CancelButton = btnClose;
 
             ClientSize = new Size(formW, bottomY + 46);
+        }
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing)
+            {
+                try { if (_imgVf != null) _imgVf.Dispose(); } catch { }
+                try { if (_imgIp != null) _imgIp.Dispose(); } catch { }
+            }
+            base.Dispose(disposing);
         }
 
         private static Panel BuildPaymentCard(int x, int y, int w, int h, Color bg, Color border, Color barAccent, Color titleColor, string title, bool rtl)
@@ -332,8 +348,14 @@ namespace iBogy
         {
             try
             {
-                Stream st = Assembly.GetExecutingAssembly().GetManifestResourceStream(resName);
-                if (st != null) return Image.FromStream(st);
+                using (Stream st = Assembly.GetExecutingAssembly().GetManifestResourceStream(resName))
+                {
+                    if (st != null)
+                    {
+                        using (Image tmp = Image.FromStream(st))
+                            return new Bitmap(tmp);
+                    }
+                }
             }
             catch { }
             return null;

@@ -36,6 +36,12 @@ namespace iBogy
         private Action<int> _progHandler;
         private Action<string> _statusHandler;
 
+        // Cached reusable row fonts (prevents HWND & GDI Font leaks on Refresh)
+        private readonly Font _fRowBadge = new Font("Segoe UI Semibold", 7.8f);
+        private readonly Font _fRowName  = new Font("Segoe UI Semibold", 8.8f);
+        private readonly Font _fRowDet   = new Font("Segoe UI", 7.8f);
+        private readonly Font _fRowBtn   = new Font("Segoe UI Semibold", 8.0f);
+
         public MobileDriversHealthDialog(string localDriversDir, AppConfig cfg, AppLogger logger, Icon appIcon, bool darkMode, bool arabicMode)
         {
             _localDriversDir = localDriversDir;
@@ -236,11 +242,37 @@ namespace iBogy
             _btnClose.Click += (s, e) => { if (!_busy) Close(); };
             _btnRefresh.Click += async (s, e) => { if (!_busy) await RefreshScanAsync(); };
             _btnFixAll.Click += async (s, e) => await FixAllMissingAsync();
+            CancelButton = _btnClose;
 
             WireLoggerProgress();
             Load += async (s, e) => { if (!_previewMode) await RefreshScanAsync(); };
             FormClosing += (s, e) => { if (_busy) e.Cancel = true; };
             FormClosed += (s, e) => UnwireLoggerProgress();
+        }
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing)
+            {
+                UnwireLoggerProgress();
+                DisposeChildControls(_listPanel);
+                try { _fRowBadge.Dispose(); } catch { }
+                try { _fRowName.Dispose(); } catch { }
+                try { _fRowDet.Dispose(); } catch { }
+                try { _fRowBtn.Dispose(); } catch { }
+            }
+            base.Dispose(disposing);
+        }
+
+        private static void DisposeChildControls(Control container)
+        {
+            if (container == null || container.IsDisposed) return;
+            while (container.Controls.Count > 0)
+            {
+                Control c = container.Controls[0];
+                container.Controls.RemoveAt(0);
+                try { c.Dispose(); } catch { }
+            }
         }
 
         private void WireLoggerProgress()
@@ -272,7 +304,9 @@ namespace iBogy
                             {
                                 _lblDlTitle.RightToLeft = RightToLeft.Yes;
                                 _lblDlTitle.TextAlign = ContentAlignment.MiddleLeft;
-                                if (pct < 0)
+                                if (txt.IndexOf("interrupted", StringComparison.OrdinalIgnoreCase) >= 0)
+                                    _lblDlTitle.Text = "التحميل: تعذّر إكمال التحميل — تحقق من الإنترنت";
+                                else if (pct < 0)
                                     _lblDlTitle.Text = "التحميل وفك الضغط: جاري التجهيز...";
                                 else if (pct >= 100)
                                     _lblDlTitle.Text = "التحميل: اكتمل التحميل وفك الضغط بنجاح";
@@ -376,6 +410,11 @@ namespace iBogy
 
         private Button MakeBtn(string txt, int x, int y, int w, int h, Color back, float pt)
         {
+            return MakeBtnWithFont(txt, x, y, w, h, back, new Font("Segoe UI Semibold", pt));
+        }
+
+        private Button MakeBtnWithFont(string txt, int x, int y, int w, int h, Color back, Font font)
+        {
             Button b = new Button
             {
                 Text = txt,
@@ -386,10 +425,27 @@ namespace iBogy
                 FlatStyle = FlatStyle.Flat,
                 BackColor = back,
                 ForeColor = Color.White,
-                Font = new Font("Segoe UI Semibold", pt),
+                Font = font,
                 Cursor = Cursors.Hand
             };
             b.FlatAppearance.BorderSize = 0;
+            b.Paint += (s, e) =>
+            {
+                if (b.Enabled) return;
+                Color disBg  = _dark ? Color.FromArgb(40, 43, 53) : Color.FromArgb(208, 212, 220);
+                Color disTxt = _dark ? Color.FromArgb(148, 156, 174) : Color.FromArgb(105, 112, 126);
+                Color disBdr = _dark ? Color.FromArgb(62, 66, 80) : Color.FromArgb(186, 191, 202);
+                using (SolidBrush br = new SolidBrush(disBg))
+                    e.Graphics.FillRectangle(br, b.ClientRectangle);
+                using (Pen pen = new Pen(disBdr, 1))
+                    e.Graphics.DrawRectangle(pen, 0, 0, b.Width - 1, b.Height - 1);
+                using (SolidBrush tb = new SolidBrush(disTxt))
+                using (StringFormat sf = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center })
+                {
+                    if (_ar) sf.FormatFlags |= StringFormatFlags.DirectionRightToLeft;
+                    e.Graphics.DrawString(b.Text, b.Font, tb, b.ClientRectangle, sf);
+                }
+            };
             return b;
         }
 
@@ -470,7 +526,7 @@ namespace iBogy
         private void RenderList()
         {
             _listPanel.SuspendLayout();
-            _listPanel.Controls.Clear();
+            DisposeChildControls(_listPanel);
 
             int okCnt = 0, warnCnt = 0, missCnt = 0;
             foreach (SystemTasks.MobileDriverHealthItem it in _items)
@@ -546,7 +602,7 @@ namespace iBogy
                     Size = new Size(114, 26),
                     BackColor = badgeCol,
                     ForeColor = Color.White,
-                    Font = new Font("Segoe UI Semibold", 7.8f)
+                    Font = _fRowBadge
                 };
                 row.Controls.Add(lblBadge);
 
@@ -558,7 +614,7 @@ namespace iBogy
                     TextAlign = ContentAlignment.MiddleLeft,
                     Location = new Point(txtX, 4),
                     Size = new Size(txtW, 20),
-                    Font = new Font("Segoe UI Semibold", 8.8f),
+                    Font = _fRowName,
                     ForeColor = _cText
                 };
                 row.Controls.Add(lblName);
@@ -571,7 +627,7 @@ namespace iBogy
                     TextAlign = ContentAlignment.MiddleLeft,
                     Location = new Point(txtX, 24),
                     Size = new Size(txtW, 18),
-                    Font = new Font("Segoe UI", 7.8f),
+                    Font = _fRowDet,
                     ForeColor = isOk ? _cMuted : (isWarn ? (_dark ? Color.FromArgb(255, 198, 92) : _cAmber) : (_dark ? Color.FromArgb(255, 118, 112) : _cRed))
                 };
                 row.Controls.Add(lblDet);
@@ -581,7 +637,7 @@ namespace iBogy
                     : (isOk ? "Reinstall" : (isWarn ? "Repair Now" : "Install Now"));
                 Color btnCol = isOk ? _cSlate : (isWarn ? _cOrange : _cGreen);
 
-                Button btnRow = MakeBtn(btnTxt, btnX, 9, 110, 28, btnCol, 8.0f);
+                Button btnRow = MakeBtnWithFont(btnTxt, btnX, 9, 110, 28, btnCol, _fRowBtn);
                 SystemTasks.MobileDriverHealthItem captured = item;
                 btnRow.Click += async (s, e) => await FixSingleAsync(captured);
                 row.Controls.Add(btnRow);
