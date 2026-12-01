@@ -1,0 +1,49 @@
+# ==============================================================================
+# iBOGY Optimizer & Mobile Tech Toolkit - .gitignore
+# Strictly excludes local binaries, installers, drivers, logs, keys & legacy files
+# ==============================================================================
+
+# Local offline installers, drivers, logs & guides (never commit to Git)
+Installers/
+Drivers/
+Logs/
+Guide/
+
+# Compiled executable (published cleanly via GitHub Releases, not Git history)
+iBogy.exe
+*.exe
+*.msi
+*.appx
+*.appxbundle
+*.msix
+*.msixbundle
+*.zip
+*.7z
+*.rar
+
+# Sensitive / private local files & user overrides
+Activator.txt
+rarreg.key
+*.key
+iBogy.config.json
+manifest.json
+*.log
+*.part
+
+# Legacy PowerShell scripts & unused local assets (kept locally, excluded from clean C# repo)
+Run_Optimizer.bat
+Win11_Optimizer.ps1
+iBogy_App/src/ManualGuideHelper.cs
+iBogy_App/assets/guide_*
+iBogy_App/README_iBogy_Guide.md
+
+# Build / IDE / OS junk
+bin/
+obj/
+.vs/
+*.user
+*.suo
+*.tmp
+Thumbs.db
+desktop.ini
+.DS_Store

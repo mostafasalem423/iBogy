@@ -1,0 +1,808 @@
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.IO;
+using System.Net;
+using System.Net.Http;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.RegularExpressions;
+using System.Threading.Tasks;
+using System.Web.Script.Serialization;
+using Microsoft.Win32;
+
+namespace iBogy
+{
+    public class OnlineManifestPackage
+    {
+        public string Name = "";
+        public string FileName = "";
+        public string Type = "Exe";          // Exe | Msi | Appx | DirectX
+        public string Args = "";
+        public string Url = "";              // GitHub Releases / Direct HTTPS / Google Drive link
+        public string FallbackUrl = "";
+        public string WingetId = "";
+        public string Sha256 = "";
+        public string DetectNameRegex = "";
+        public string MinVersion = "";
+        public bool IsWinRar = false;
+    }
+
+    public class DriveFolderEntry
+    {
+        public string FileId = "";
+        public string FileName = "";
+        public string DownloadUrl = "";
+    }
+
+    public class LocalInstallItem
+    {
+        public string Name = "";
+        public string File = "";
+        public string Type = "Exe";          // Exe | Msi | Appx | Hevc | DirectX
+        public string Args = "";
+        public bool IsWinRar = false;
+        public Func<bool> Detect = null;
+    }
+
+    public static class OnlinePackageManager
+    {
+        private static List<KeyValuePair<string, string>> _appCache = null;
+        private static string[] _dotnetSdkCache = null;
+        private static string[] _dotnetRtCache = null;
+        private static Dictionary<string, List<DriveFolderEntry>> _driveFolderCache = new Dictionary<string, List<DriveFolderEntry>>(StringComparer.OrdinalIgnoreCase);
+
+        public static void ClearCaches()
+        {
+            _appCache = null;
+            _dotnetSdkCache = null;
+            _dotnetRtCache = null;
+        }
+
+        public static string ExtractGoogleDriveFolderId(string url)
+        {
+            if (string.IsNullOrWhiteSpace(url)) return null;
+            Match m = Regex.Match(url, @"/folders/([a-zA-Z0-9_-]{10,})");
+            if (m.Success) return m.Groups[1].Value;
+            if (Regex.IsMatch(url.Trim(), @"^[a-zA-Z0-9_-]{15,}$")) return url.Trim();
+            return null;
+        }
+
+        public static async Task<List<DriveFolderEntry>> ListPublicDriveFolderAsync(string folderUrlOrId, AppLogger logger)
+        {
+            List<DriveFolderEntry> result = new List<DriveFolderEntry>();
+            string fid = ExtractGoogleDriveFolderId(folderUrlOrId);
+            if (string.IsNullOrEmpty(fid)) return result;
+
+            List<DriveFolderEntry> cached;
+            if (_driveFolderCache.TryGetValue(fid, out cached)) return cached;
+
+            try
+            {
+                ServicePointManager.SecurityProtocol |= SecurityProtocolType.Tls12;
+                string url = "https://drive.google.com/embeddedfolderview?id=" + fid + "#list";
+                using (HttpClient http = new HttpClient())
+                {
+                    http.Timeout = TimeSpan.FromSeconds(20);
+                    http.DefaultRequestHeaders.UserAgent.ParseAdd("iBogy/" + AppConfig.Version);
+                    string html = await http.GetStringAsync(url);
+                    MatchCollection ms = Regex.Matches(html,
+                        @"href=""https://drive\.google\.com/file/d/([a-zA-Z0-9_-]+)/view[^""]*""[^>]*>.*?<div class=""flip-entry-title"">([^<]+)</div>",
+                        RegexOptions.Singleline | RegexOptions.IgnoreCase);
+                    HashSet<string> seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                    foreach (Match m in ms)
+                    {
+                        string id = m.Groups[1].Value.Trim();
+                        string name = WebUtility.HtmlDecode(m.Groups[2].Value.Trim());
+                        if (!string.IsNullOrEmpty(id) && !string.IsNullOrEmpty(name) && seen.Add(id))
+                        {
+                            result.Add(new DriveFolderEntry
+                            {
+                                FileId = id,
+                                FileName = name,
+                                DownloadUrl = "https://drive.google.com/file/d/" + id + "/view?usp=sharing"
+                            });
+                        }
+                    }
+                }
+                _driveFolderCache[fid] = result;
+                if (logger != null && result.Count > 0)
+                    logger.Info(string.Format("Cloud Drive folder indexed: {0} file(s) available.", result.Count));
+            }
+            catch (Exception ex)
+            {
+                if (logger != null) logger.Warn("Cloud Drive folder scan note: " + ex.Message);
+            }
+            return result;
+        }
+
+        public static DriveFolderEntry FindBestDriveFile(List<DriveFolderEntry> files, string regexPattern)
+        {
+            if (files == null || files.Count == 0 || string.IsNullOrWhiteSpace(regexPattern)) return null;
+            List<DriveFolderEntry> hits = new List<DriveFolderEntry>();
+            foreach (DriveFolderEntry f in files)
+            {
+                if (Regex.IsMatch(f.FileName, regexPattern, RegexOptions.IgnoreCase))
+                    hits.Add(f);
+            }
+            if (hits.Count == 0) return null;
+            hits.Sort((a, b) => NativeHelpers.ParseLooseVersion(b.FileName).CompareTo(NativeHelpers.ParseLooseVersion(a.FileName)));
+            return hits[0];
+        }
+
+        public static List<KeyValuePair<string, string>> GetInstalledApps()
+        {
+            if (_appCache != null) return _appCache;
+            List<KeyValuePair<string, string>> list = new List<KeyValuePair<string, string>>();
+            string[] subKeys = new string[]
+            {
+                @"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall",
+                @"SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall"
+            };
+            RegistryHive[] hives = new RegistryHive[] { RegistryHive.LocalMachine, RegistryHive.CurrentUser };
+
+            foreach (RegistryHive hive in hives)
+            {
+                foreach (string sk in subKeys)
+                {
+                    if (hive == RegistryHive.CurrentUser && sk.Contains("WOW6432Node")) continue;
+                    try
+                    {
+                        RegistryView view = Environment.Is64BitOperatingSystem ? RegistryView.Registry64 : RegistryView.Default;
+                        using (RegistryKey root = RegistryKey.OpenBaseKey(hive, view))
+                        using (RegistryKey parent = root.OpenSubKey(sk, false))
+                        {
+                            if (parent == null) continue;
+                            foreach (string childName in parent.GetSubKeyNames())
+                            {
+                                try
+                                {
+                                    using (RegistryKey ck = parent.OpenSubKey(childName, false))
+                                    {
+                                        if (ck == null) continue;
+                                        string dn = Convert.ToString(ck.GetValue("DisplayName") ?? "");
+                                        if (!string.IsNullOrWhiteSpace(dn))
+                                        {
+                                            string dv = Convert.ToString(ck.GetValue("DisplayVersion") ?? "");
+                                            list.Add(new KeyValuePair<string, string>(dn, dv));
+                                        }
+                                    }
+                                }
+                                catch { }
+                            }
+                        }
+                    }
+                    catch { }
+                }
+            }
+            _appCache = list;
+            return list;
+        }
+
+        public static bool TestInstalledName(string regex, string minVersion)
+        {
+            if (string.IsNullOrWhiteSpace(regex)) return false;
+            Version min = !string.IsNullOrWhiteSpace(minVersion) ? NativeHelpers.ParseVersionSafe(minVersion) : null;
+            foreach (KeyValuePair<string, string> kv in GetInstalledApps())
+            {
+                if (Regex.IsMatch(kv.Key, regex, RegexOptions.IgnoreCase))
+                {
+                    if (min == null || min.Major == 0) return true;
+                    Version v = NativeHelpers.ParseVersionSafe(kv.Value);
+                    if (v == null) v = NativeHelpers.ParseVersionSafe(kv.Key);
+                    if (v == null || v >= min) return true;
+                }
+            }
+            return false;
+        }
+
+        private static string[] GetDotnetLines(string sw)
+        {
+            string exe = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), @"dotnet\dotnet.exe");
+            if (!File.Exists(exe)) return new string[0];
+            try
+            {
+                ProcessStartInfo psi = new ProcessStartInfo(exe, sw);
+                psi.UseShellExecute = false;
+                psi.CreateNoWindow = true;
+                psi.RedirectStandardOutput = true;
+                StringBuilder sb = new StringBuilder();
+                using (Process p = new Process())
+                {
+                    p.StartInfo = psi;
+                    p.OutputDataReceived += (s, e) => { if (e.Data != null) sb.AppendLine(e.Data); };
+                    p.Start();
+                    p.BeginOutputReadLine();
+                    if (!p.WaitForExit(5000))
+                    {
+                        try { p.Kill(); } catch { }
+                    }
+                    else
+                    {
+                        try { p.WaitForExit(); } catch { }
+                    }
+                    return sb.ToString().Split(new char[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries);
+                }
+            }
+            catch { return new string[0]; }
+        }
+
+        public static bool TestDotnetSdk(string verStr)
+        {
+            Version want = NativeHelpers.ParseVersionSafe(verStr);
+            if (want == null) return false;
+            if (_dotnetSdkCache == null) _dotnetSdkCache = GetDotnetLines("--list-sdks");
+            foreach (string line in _dotnetSdkCache)
+            {
+                Version v = NativeHelpers.ParseVersionSafe(line);
+                if (v != null && v.Major == want.Major && v >= want) return true;
+            }
+            return false;
+        }
+
+        public static bool TestDotnetRuntime(string runtimeName, string verStr)
+        {
+            Version want = NativeHelpers.ParseVersionSafe(verStr);
+            if (want == null) return false;
+            if (_dotnetRtCache == null) _dotnetRtCache = GetDotnetLines("--list-runtimes");
+            foreach (string line in _dotnetRtCache)
+            {
+                if (line.StartsWith(runtimeName + " ", StringComparison.OrdinalIgnoreCase))
+                {
+                    Version v = NativeHelpers.ParseVersionSafe(line);
+                    if (v != null && v.Major == want.Major && v.Minor == want.Minor && v >= want) return true;
+                }
+            }
+            return false;
+        }
+
+        public static bool TestDirectXInstalled()
+        {
+            try
+            {
+                string sys32 = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "System32");
+                bool ok32 = File.Exists(Path.Combine(sys32, "d3dx9_43.dll")) && File.Exists(Path.Combine(sys32, "xinput1_3.dll"));
+                if (!ok32) return false;
+                if (Environment.Is64BitOperatingSystem)
+                {
+                    string wow = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "SysWOW64");
+                    return File.Exists(Path.Combine(wow, "d3dx9_43.dll")) && File.Exists(Path.Combine(wow, "xinput1_3.dll"));
+                }
+                return true;
+            }
+            catch { return false; }
+        }
+
+        public static bool TestMsiInstalled(string msiPath)
+        {
+            try
+            {
+                Type t = Type.GetTypeFromProgID("WindowsInstaller.Installer");
+                if (t == null) return false;
+                object wi = Activator.CreateInstance(t);
+                object db = t.InvokeMember("OpenDatabase", System.Reflection.BindingFlags.InvokeMethod, null, wi, new object[] { msiPath, 0 });
+                object view = db.GetType().InvokeMember("OpenView", System.Reflection.BindingFlags.InvokeMethod, null, db, new object[] { "SELECT Value FROM Property WHERE Property='ProductCode'" });
+                view.GetType().InvokeMember("Execute", System.Reflection.BindingFlags.InvokeMethod, null, view, null);
+                object rec = view.GetType().InvokeMember("Fetch", System.Reflection.BindingFlags.InvokeMethod, null, view, null);
+                if (rec == null) return false;
+                string code = Convert.ToString(rec.GetType().InvokeMember("StringData", System.Reflection.BindingFlags.GetProperty, null, rec, new object[] { 1 }));
+                int state = Convert.ToInt32(t.InvokeMember("ProductState", System.Reflection.BindingFlags.GetProperty, null, wi, new object[] { code }));
+                return state == 5;
+            }
+            catch { return false; }
+        }
+
+        // =========================================================================
+        // SMART ONLINE DOWNLOADER (GitHub Releases + Direct HTTPS + Google Drive)
+        // =========================================================================
+        public static string ExtractGoogleDriveFileId(string url)
+        {
+            if (string.IsNullOrWhiteSpace(url)) return null;
+            if (url.IndexOf("drive.google.com", StringComparison.OrdinalIgnoreCase) < 0
+                && url.IndexOf("drive.usercontent.google.com", StringComparison.OrdinalIgnoreCase) < 0)
+                return null;
+
+            Match m1 = Regex.Match(url, @"/file/d/([a-zA-Z0-9_-]{10,})");
+            if (m1.Success) return m1.Groups[1].Value;
+            Match m2 = Regex.Match(url, @"[?&]id=([a-zA-Z0-9_-]{10,})");
+            if (m2.Success) return m2.Groups[1].Value;
+            return null;
+        }
+
+        public static async Task<bool> DownloadFileAsync(string url, string destPath, string expectedSha256, AppLogger logger, string label)
+        {
+            try { ServicePointManager.SecurityProtocol |= SecurityProtocolType.Tls12; } catch { }
+
+            string partPath = destPath + ".part";
+            try
+            {
+                string parentDir = Path.GetDirectoryName(destPath);
+                if (!string.IsNullOrEmpty(parentDir)) Directory.CreateDirectory(parentDir);
+                if (File.Exists(partPath)) { try { File.Delete(partPath); } catch { } }
+
+                string gdriveId = ExtractGoogleDriveFileId(url);
+                string targetUrl = url;
+                if (!string.IsNullOrEmpty(gdriveId))
+                {
+                    targetUrl = "https://drive.usercontent.google.com/download?id=" + gdriveId + "&export=download&confirm=t";
+                }
+
+                CookieContainer cookies = new CookieContainer();
+                using (HttpClientHandler handler = new HttpClientHandler { AllowAutoRedirect = true, CookieContainer = cookies })
+                using (HttpClient http = new HttpClient(handler))
+                {
+                    http.Timeout = TimeSpan.FromMinutes(30);
+                    http.DefaultRequestHeaders.UserAgent.ParseAdd("iBogy/" + AppConfig.Version);
+
+                    HttpResponseMessage resp = await http.GetAsync(targetUrl, HttpCompletionOption.ResponseHeadersRead);
+                    if (!resp.IsSuccessStatusCode)
+                    {
+                        if (logger != null) logger.Warn(string.Format("Download HTTP {0} for {1}", (int)resp.StatusCode, label));
+                        resp.Dispose();
+                        return false;
+                    }
+
+                    // Handle Google Drive HTML interstitial (large file confirm form OR quota exceeded)
+                    string mediaType = (resp.Content.Headers.ContentType != null && resp.Content.Headers.ContentType.MediaType != null)
+                        ? resp.Content.Headers.ContentType.MediaType : "";
+                    if (!string.IsNullOrEmpty(gdriveId) && mediaType.IndexOf("text/html", StringComparison.OrdinalIgnoreCase) >= 0)
+                    {
+                        string html = await resp.Content.ReadAsStringAsync();
+                        resp.Dispose();
+
+                        if (html.IndexOf("Too many users have viewed or downloaded", StringComparison.OrdinalIgnoreCase) >= 0
+                            || html.IndexOf("Quota exceeded", StringComparison.OrdinalIgnoreCase) >= 0)
+                        {
+                            if (logger != null) logger.Warn(label + ": Google Drive daily download quota exceeded.");
+                            return false;
+                        }
+
+                        Match mUuid = Regex.Match(html, @"name=""uuid""\s+value=""([^""]+)""");
+                        Match mConfirm = Regex.Match(html, @"name=""confirm""\s+value=""([^""]+)""");
+                        string confirmVal = mConfirm.Success ? mConfirm.Groups[1].Value : "t";
+                        string retryUrl = "https://drive.usercontent.google.com/download?id=" + gdriveId + "&export=download&confirm=" + Uri.EscapeDataString(confirmVal);
+                        if (mUuid.Success) retryUrl += "&uuid=" + Uri.EscapeDataString(mUuid.Groups[1].Value);
+
+                        resp = await http.GetAsync(retryUrl, HttpCompletionOption.ResponseHeadersRead);
+                        if (!resp.IsSuccessStatusCode)
+                        {
+                            if (logger != null) logger.Warn(string.Format("Google Drive retry HTTP {0} for {1}", (int)resp.StatusCode, label));
+                            resp.Dispose();
+                            return false;
+                        }
+                        string mt2 = (resp.Content.Headers.ContentType != null && resp.Content.Headers.ContentType.MediaType != null)
+                            ? resp.Content.Headers.ContentType.MediaType : "";
+                        if (mt2.IndexOf("text/html", StringComparison.OrdinalIgnoreCase) >= 0)
+                        {
+                            if (logger != null) logger.Warn(label + ": Google Drive returned HTML page instead of binary file.");
+                            resp.Dispose();
+                            return false;
+                        }
+                    }
+
+                    using (resp)
+                    {
+                        long totalBytes = resp.Content.Headers.ContentLength.HasValue ? resp.Content.Headers.ContentLength.Value : -1;
+                        long readTotal = 0;
+                        byte[] buffer = new byte[65536];
+                        Stopwatch sw = Stopwatch.StartNew();
+                        long lastUiMs = 0;
+
+                        using (Stream netStream = await resp.Content.ReadAsStreamAsync())
+                        using (FileStream fs = new FileStream(partPath, FileMode.Create, FileAccess.Write, FileShare.None, 65536, true))
+                        {
+                            if (logger != null) logger.SetDownloadProgress(0, "Downloading " + label + " ...");
+                            int n;
+                            while ((n = await netStream.ReadAsync(buffer, 0, buffer.Length)) > 0)
+                            {
+                                await fs.WriteAsync(buffer, 0, n);
+                                readTotal += n;
+                                if (sw.ElapsedMilliseconds - lastUiMs >= 200)
+                                {
+                                    lastUiMs = sw.ElapsedMilliseconds;
+                                    double mbps = (readTotal / 1048576.0) / Math.Max(0.1, sw.Elapsed.TotalSeconds);
+                                    if (totalBytes > 0)
+                                    {
+                                        int pct = (int)((readTotal * 100L) / totalBytes);
+                                        string dlTxt = string.Format("Downloading {0}: {1} / {2} ({3}%) [{4:0.0} MB/s]",
+                                            label, NativeHelpers.FormatSize(readTotal), NativeHelpers.FormatSize(totalBytes), pct, mbps);
+                                        if (logger != null)
+                                        {
+                                            logger.SetStatus(dlTxt);
+                                            logger.SetDownloadProgress(pct, dlTxt);
+                                        }
+                                    }
+                                    else
+                                    {
+                                        string dlTxt = string.Format("Downloading {0}: {1} [{2:0.0} MB/s]",
+                                            label, NativeHelpers.FormatSize(readTotal), mbps);
+                                        if (logger != null)
+                                        {
+                                            logger.SetStatus(dlTxt);
+                                            logger.SetDownloadProgress(-1, dlTxt);
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        if (totalBytes > 0 && readTotal < totalBytes)
+                        {
+                            if (logger != null) logger.Warn(string.Format("{0}: incomplete download ({1} of {2}) — discarding partial file.", label, NativeHelpers.FormatSize(readTotal), NativeHelpers.FormatSize(totalBytes)));
+                            try { File.Delete(partPath); } catch { }
+                            return false;
+                        }
+
+                        if (readTotal == 0)
+                        {
+                            if (logger != null) logger.Warn(label + ": downloaded 0 bytes — discarding.");
+                            try { File.Delete(partPath); } catch { }
+                            return false;
+                        }
+
+                        if (logger != null) logger.SetDownloadProgress(100, string.Format("Downloaded {0} ({1})", label, NativeHelpers.FormatSize(readTotal)));
+                    }
+                }
+
+                if (!string.IsNullOrWhiteSpace(expectedSha256))
+                {
+                    string actual = ComputeSha256(partPath);
+                    if (!string.Equals(actual, expectedSha256.Trim(), StringComparison.OrdinalIgnoreCase))
+                    {
+                        if (logger != null) logger.Error(string.Format("{0}: SHA-256 checksum mismatch! Expected {1}, got {2}.", label, expectedSha256, actual));
+                        try { File.Delete(partPath); } catch { }
+                        return false;
+                    }
+                    if (logger != null) logger.Info(label + ": SHA-256 verified.");
+                }
+
+                if (File.Exists(destPath)) File.Delete(destPath);
+                File.Move(partPath, destPath);
+                return true;
+            }
+            catch (Exception ex)
+            {
+                try { if (File.Exists(partPath)) File.Delete(partPath); } catch { }
+                if (logger != null)
+                {
+                    logger.SetDownloadProgress(0, "Download interrupted: " + label);
+                    logger.Warn("Download error (" + label + "): " + ex.Message);
+                }
+                return false;
+            }
+        }
+
+        public static string ComputeSha256(string filePath)
+        {
+            using (SHA256 sha = SHA256.Create())
+            using (FileStream fs = File.OpenRead(filePath))
+            {
+                byte[] hash = sha.ComputeHash(fs);
+                StringBuilder sb = new StringBuilder(64);
+                foreach (byte b in hash) sb.Append(b.ToString("x2"));
+                return sb.ToString();
+            }
+        }
+
+        public static async Task<List<OnlineManifestPackage>> LoadOnlineManifestAsync(string manifestUrl, string appDir, AppLogger logger)
+        {
+            List<OnlineManifestPackage> list = new List<OnlineManifestPackage>();
+            string json = null;
+
+            if (!string.IsNullOrWhiteSpace(manifestUrl))
+            {
+                try
+                {
+                    ServicePointManager.SecurityProtocol |= SecurityProtocolType.Tls12;
+                    string gdriveId = ExtractGoogleDriveFileId(manifestUrl);
+                    string url = !string.IsNullOrEmpty(gdriveId)
+                        ? ("https://drive.usercontent.google.com/download?id=" + gdriveId + "&export=download&confirm=t")
+                        : manifestUrl;
+
+                    logger.SetStatus("Fetching online package manifest ...");
+                    using (HttpClient http = new HttpClient())
+                    {
+                        http.Timeout = TimeSpan.FromSeconds(25);
+                        http.DefaultRequestHeaders.UserAgent.ParseAdd("iBogy/" + AppConfig.Version);
+                        json = await http.GetStringAsync(url);
+                    }
+                    logger.Info("Loaded online package manifest successfully.");
+                }
+                catch (Exception ex)
+                {
+                    logger.Warn("Could not fetch remote manifest.json: " + ex.Message);
+                }
+            }
+
+            // Also check local manifest.json next to iBogy.exe if remote wasn't loaded
+            if (string.IsNullOrWhiteSpace(json))
+            {
+                string localManifest = Path.Combine(appDir, "manifest.json");
+                if (File.Exists(localManifest))
+                {
+                    try
+                    {
+                        json = File.ReadAllText(localManifest, Encoding.UTF8);
+                        logger.Info("Loaded local manifest.json next to iBogy.exe.");
+                    }
+                    catch { }
+                }
+            }
+
+            if (string.IsNullOrWhiteSpace(json)) return list;
+
+            try
+            {
+                JavaScriptSerializer ser = new JavaScriptSerializer();
+                Dictionary<string, object> root = ser.Deserialize<Dictionary<string, object>>(json);
+                if (root == null || !root.ContainsKey("packages")) return list;
+                System.Collections.IEnumerable arr = root["packages"] as System.Collections.IEnumerable;
+                if (arr == null) return list;
+
+                foreach (object item in arr)
+                {
+                    Dictionary<string, object> m = item as Dictionary<string, object>;
+                    if (m == null) continue;
+                    OnlineManifestPackage pkg = new OnlineManifestPackage();
+                    pkg.Name = ReadDict(m, "name", "");
+                    pkg.FileName = ReadDict(m, "fileName", "");
+                    pkg.Type = ReadDict(m, "type", "Exe");
+                    pkg.Args = ReadDict(m, "args", "");
+                    pkg.Url = ReadDict(m, "url", "");
+                    pkg.FallbackUrl = ReadDict(m, "fallbackUrl", "");
+                    pkg.WingetId = ReadDict(m, "wingetId", "");
+                    pkg.Sha256 = ReadDict(m, "sha256", "");
+                    pkg.DetectNameRegex = ReadDict(m, "detectNameRegex", "");
+                    pkg.MinVersion = ReadDict(m, "minVersion", "");
+                    object wr;
+                    if (m.TryGetValue("isWinRar", out wr) && wr is bool) pkg.IsWinRar = (bool)wr;
+                    if (!string.IsNullOrWhiteSpace(pkg.Name)) list.Add(pkg);
+                }
+            }
+            catch (Exception ex)
+            {
+                logger.Warn("Manifest JSON parse warning: " + ex.Message);
+            }
+            return list;
+        }
+
+        private static string ReadDict(Dictionary<string, object> m, string key, string def)
+        {
+            object v;
+            if (m.TryGetValue(key, out v) && v != null) return v.ToString().Trim();
+            return def;
+        }
+
+        // =========================================================================
+        // DYNAMIC LOCAL INSTALLERS SCANNER (Auto-Latest, zero hardcoded versions)
+        // =========================================================================
+        public static List<LocalInstallItem> BuildLocalInstallPlan(string dir)
+        {
+            return BuildLocalInstallPlan(dir, false);
+        }
+
+        public static List<LocalInstallItem> BuildLocalInstallPlan(string dir, bool includeDevTools)
+        {
+            List<LocalInstallItem> plan = new List<LocalInstallItem>();
+            if (string.IsNullOrWhiteSpace(dir) || !Directory.Exists(dir)) return plan;
+
+            FileInfo[] allFiles = new DirectoryInfo(dir).GetFiles();
+            HashSet<string> used = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+            Func<string, bool, FileInfo> selectLatest = (regex, preferName) =>
+            {
+                List<FileInfo> matched = new List<FileInfo>();
+                foreach (FileInfo fi in allFiles)
+                {
+                    if (!used.Contains(fi.Name) && Regex.IsMatch(fi.Name, regex, RegexOptions.IgnoreCase))
+                        matched.Add(fi);
+                }
+                if (matched.Count == 0) return null;
+                foreach (FileInfo mf in matched) used.Add(mf.Name);
+                matched.Sort((a, b) =>
+                {
+                    int cmp = NativeHelpers.GetFileBestVersion(b, preferName).CompareTo(NativeHelpers.GetFileBestVersion(a, preferName));
+                    if (cmp != 0) return cmp;
+                    return b.LastWriteTimeUtc.CompareTo(a.LastWriteTimeUtc);
+                });
+                return matched[0];
+            };
+
+            string dn = "/install /quiet /norestart";
+
+            // 1. Access Database Engine
+            FileInfo f = selectLatest(@"^AccessDatabaseEngine.*\.exe$", false);
+            if (f != null) plan.Add(new LocalInstallItem { Name = "Microsoft Access Database Engine", File = f.Name, Type = "Exe", Args = "/quiet", Detect = () => TestInstalledName(@"^Microsoft Access database engine", "") });
+
+            // 2. Google Chrome
+            f = selectLatest(@"^(ChromeSetup.*\.exe|GoogleChromeStandalone.*\.(exe|msi))$", false);
+            if (f != null)
+            {
+                bool isMsi = f.Extension.Equals(".msi", StringComparison.OrdinalIgnoreCase);
+                plan.Add(new LocalInstallItem
+                {
+                    Name = "Google Chrome",
+                    File = f.Name,
+                    Type = isMsi ? "Msi" : "Exe",
+                    Args = isMsi ? "/qn /norestart" : "/silent /install",
+                    Detect = () => TestInstalledName(@"^Google Chrome$", "")
+                        || File.Exists(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), @"Google\Chrome\Application\chrome.exe"))
+                        || File.Exists(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86), @"Google\Chrome\Application\chrome.exe"))
+                });
+            }
+
+            // 3. .NET SDKs grouped by Major (only installed when Developer Tools option is checked)
+            SortedDictionary<int, List<FileInfo>> sdkGroups = new SortedDictionary<int, List<FileInfo>>();
+            foreach (FileInfo fi in allFiles)
+            {
+                Match m = Regex.Match(fi.Name, @"^dotnet-sdk-(\d+)\..*\.exe$", RegexOptions.IgnoreCase);
+                if (m.Success)
+                {
+                    used.Add(fi.Name);
+                    if (includeDevTools)
+                    {
+                        int maj = int.Parse(m.Groups[1].Value);
+                        if (!sdkGroups.ContainsKey(maj)) sdkGroups[maj] = new List<FileInfo>();
+                        sdkGroups[maj].Add(fi);
+                    }
+                }
+            }
+            foreach (KeyValuePair<int, List<FileInfo>> g in sdkGroups)
+            {
+                g.Value.Sort((a, b) => NativeHelpers.GetFileBestVersion(b, true).CompareTo(NativeHelpers.GetFileBestVersion(a, true)));
+                FileInfo best = g.Value[0];
+                Version v = NativeHelpers.GetFileBestVersion(best, true);
+                string vStr = string.Format("{0}.{1}.{2}", v.Major, v.Minor, v.Build);
+                plan.Add(new LocalInstallItem { Name = ".NET SDK " + vStr, File = best.Name, Type = "Exe", Args = dn, Detect = () => TestDotnetSdk(vStr) });
+            }
+
+            // 4. DirectX (prefers offline redist, else dxwebsetup)
+            f = selectLatest(@"^directx.*redist.*\.exe$", false);
+            if (f != null)
+                plan.Add(new LocalInstallItem { Name = "DirectX End-User Runtime (Offline)", File = f.Name, Type = "DirectX", Args = "", Detect = TestDirectXInstalled });
+            else
+            {
+                f = selectLatest(@"^dxwebsetup.*\.exe$", false);
+                if (f != null) plan.Add(new LocalInstallItem { Name = "DirectX End-User Runtime", File = f.Name, Type = "DirectX", Args = "/Q", Detect = TestDirectXInstalled });
+            }
+
+            // 5. HEVC
+            int hevcCount = 0;
+            foreach (FileInfo fi in allFiles)
+            {
+                if (Regex.IsMatch(fi.Name, "hevc", RegexOptions.IgnoreCase) && Regex.IsMatch(fi.Extension, @"^\.(appx|appxbundle|msix|msixbundle)$", RegexOptions.IgnoreCase))
+                {
+                    used.Add(fi.Name);
+                    hevcCount++;
+                }
+            }
+            if (hevcCount > 0) plan.Add(new LocalInstallItem { Name = "HEVC Video Extension (latest)", File = "", Type = "Hevc" });
+
+            // 6. Edge WebView2
+            f = selectLatest(@"^(MS_EdgeWebview2|MicrosoftEdgeWeb[Vv]iew2).*\.exe$", false);
+            if (f != null)
+                plan.Add(new LocalInstallItem
+                {
+                    Name = "Microsoft Edge WebView2 Runtime",
+                    File = f.Name,
+                    Type = "Exe",
+                    Args = "/silent /install",
+                    Detect = () => TestInstalledName(@"^Microsoft Edge WebView2 Runtime", "")
+                        || NativeHelpers.RegKeyExists(@"HKLM:\SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}")
+                });
+
+            // 7. MSXML MSIs
+            List<FileInfo> msxmls = new List<FileInfo>();
+            foreach (FileInfo fi in allFiles) if (Regex.IsMatch(fi.Name, @"^msxml.*\.msi$", RegexOptions.IgnoreCase)) { used.Add(fi.Name); msxmls.Add(fi); }
+            msxmls.Sort((a, b) => string.Compare(a.Name, b.Name, StringComparison.OrdinalIgnoreCase));
+            foreach (FileInfo mf in msxmls) plan.Add(new LocalInstallItem { Name = "MSXML (" + mf.Name + ")", File = mf.Name, Type = "Msi", Args = "/qn /norestart" });
+
+            // 8. MySQL MSI
+            f = selectLatest(@"^MySql.*\.msi$", true);
+            if (f != null) plan.Add(new LocalInstallItem { Name = "MySQL (" + f.Name + ")", File = f.Name, Type = "Msi", Args = "/qn /norestart" });
+
+            // 9. PhysX
+            f = selectLatest(@"^PhysX.*Legacy.*\.msi$", true);
+            if (f != null) plan.Add(new LocalInstallItem { Name = "NVIDIA PhysX Legacy", File = f.Name, Type = "Msi", Args = "/qn /norestart" });
+
+            f = selectLatest(@"^PhysX.*\.exe$", true);
+            if (f != null)
+            {
+                Version pv = NativeHelpers.GetFileBestVersion(f, true);
+                string pvStr = pv.Major > 0 ? string.Format("{0}.{1}.{2}", pv.Major, pv.Minor, pv.Build) : "";
+                plan.Add(new LocalInstallItem { Name = ("NVIDIA PhysX " + pvStr).Trim(), File = f.Name, Type = "Exe", Args = "/s", Detect = () => TestInstalledName("PhysX", pvStr) });
+            }
+
+            // 10. UltraViewer
+            f = selectLatest(@"^UltraViewer.*\.exe$", true);
+            if (f != null)
+            {
+                Version uv = NativeHelpers.GetFileBestVersion(f, true);
+                string uvStr = uv.Major > 0 ? string.Format("{0}.{1}.{2}", uv.Major, uv.Minor, uv.Build) : "";
+                plan.Add(new LocalInstallItem { Name = ("UltraViewer " + uvStr).Trim(), File = f.Name, Type = "Exe", Args = "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /SP-", Detect = () => TestInstalledName("^UltraViewer", uvStr) });
+            }
+
+            // 11. VLC
+            f = selectLatest(@"^vlc.*\.exe$", true);
+            if (f != null)
+            {
+                Version vv = NativeHelpers.GetFileBestVersion(f, true);
+                string vvStr = vv.Major > 0 ? string.Format("{0}.{1}.{2}", vv.Major, vv.Minor, vv.Build) : "";
+                plan.Add(new LocalInstallItem { Name = ("VLC media player " + vvStr).Trim(), File = f.Name, Type = "Exe", Args = "/S", Detect = () => TestInstalledName("^VLC media player", vvStr) });
+            }
+
+            // 12. .NET Desktop Runtimes
+            SortedDictionary<Version, List<FileInfo>> rtGroups = new SortedDictionary<Version, List<FileInfo>>();
+            foreach (FileInfo fi in allFiles)
+            {
+                Match m = Regex.Match(fi.Name, @"^windowsdesktop-runtime-(\d+\.\d+)\..*\.exe$", RegexOptions.IgnoreCase);
+                if (m.Success)
+                {
+                    used.Add(fi.Name);
+                    Version key = new Version(m.Groups[1].Value + ".0");
+                    if (!rtGroups.ContainsKey(key)) rtGroups[key] = new List<FileInfo>();
+                    rtGroups[key].Add(fi);
+                }
+            }
+            foreach (KeyValuePair<Version, List<FileInfo>> g in rtGroups)
+            {
+                g.Value.Sort((a, b) => NativeHelpers.GetFileBestVersion(b, true).CompareTo(NativeHelpers.GetFileBestVersion(a, true)));
+                FileInfo best = g.Value[0];
+                Version v = NativeHelpers.GetFileBestVersion(best, true);
+                string vStr = string.Format("{0}.{1}.{2}", v.Major, v.Minor, v.Build);
+                plan.Add(new LocalInstallItem { Name = ".NET Desktop Runtime " + vStr, File = best.Name, Type = "Exe", Args = dn, Detect = () => TestDotnetRuntime("Microsoft.WindowsDesktop.App", vStr) });
+            }
+
+            // 13. WinRAR (+ rarreg.key)
+            f = selectLatest(@"^winrar.*\.exe$", false);
+            if (f != null)
+            {
+                Version wv = NativeHelpers.GetFileBestVersion(f, true);
+                string wvStr = wv.Major > 0 ? string.Format("{0}.{1}", wv.Major, wv.Minor) : "";
+                plan.Add(new LocalInstallItem { Name = ("WinRAR " + wvStr).Trim(), File = f.Name, Type = "Exe", Args = "/S", IsWinRar = true, Detect = () => TestInstalledName("^WinRAR", wvStr) });
+            }
+
+            // 14. 7-Zip
+            f = selectLatest(@"^7z.*\.exe$", true);
+            if (f != null)
+            {
+                Version zv = NativeHelpers.GetFileBestVersion(f, true);
+                string zvStr = zv.Major > 0 ? string.Format("{0}.{1:00}", zv.Major, zv.Minor) : "";
+                string zvDet = zv.Major > 0 ? string.Format("{0}.{1}", zv.Major, zv.Minor) : "";
+                plan.Add(new LocalInstallItem { Name = ("7-Zip " + zvStr).Trim(), File = f.Name, Type = "Exe", Args = "/S", Detect = () => TestInstalledName("^7-Zip", zvDet) });
+            }
+
+            // 15. Telegram
+            f = selectLatest(@"^tsetup.*\.exe$", true);
+            if (f != null)
+            {
+                Version tv = NativeHelpers.GetFileBestVersion(f, true);
+                string tvStr = tv.Major > 0 ? string.Format("{0}.{1}.{2}", tv.Major, tv.Minor, tv.Build) : "";
+                plan.Add(new LocalInstallItem { Name = ("Telegram Desktop " + tvStr).Trim(), File = f.Name, Type = "Exe", Args = "/VERYSILENT /NORESTART", Detect = () => TestInstalledName("^Telegram Desktop", tvStr) });
+            }
+
+            // 16. Remaining VC_redist, extra MSI & Appx
+            foreach (FileInfo fi in allFiles)
+            {
+                if (used.Contains(fi.Name)) continue;
+                if (Regex.IsMatch(fi.Name, @"^VC_redist.*\.exe$", RegexOptions.IgnoreCase))
+                {
+                    used.Add(fi.Name);
+                    plan.Add(new LocalInstallItem { Name = "VC++ Redist (" + fi.Name + ")", File = fi.Name, Type = "Exe", Args = "/install /quiet /norestart" });
+                }
+                else if (fi.Extension.Equals(".msi", StringComparison.OrdinalIgnoreCase))
+                {
+                    used.Add(fi.Name);
+                    plan.Add(new LocalInstallItem { Name = "MSI Package (" + Path.GetFileNameWithoutExtension(fi.Name) + ")", File = fi.Name, Type = "Msi", Args = "/qn /norestart" });
+                }
+                else if (Regex.IsMatch(fi.Extension, @"^\.(appx|appxbundle|msix|msixbundle)$", RegexOptions.IgnoreCase))
+                {
+                    used.Add(fi.Name);
+                    plan.Add(new LocalInstallItem { Name = "Appx Package (" + Path.GetFileNameWithoutExtension(fi.Name) + ")", File = fi.Name, Type = "Appx" });
+                }
+            }
+
+            return plan;
+        }
+    }
+}

@@ -1,0 +1,493 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Management;
+using System.ServiceProcess;
+using System.Text;
+using System.Text.RegularExpressions;
+using System.Threading.Tasks;
+using System.Windows.Forms;
+
+namespace iBogy
+{
+    public class SystemProfile
+    {
+        public string OSCaption = "Microsoft Windows";
+        public string OSEditionId = "";
+        public string OSDisplayVer = "";
+        public string OSUBR = "";
+        public int OSBuild = 0;
+        public bool IsWin11 = false;
+        public bool Is64BitOS = false;
+        public bool IsLTSC = false;
+        public bool IsLaptop = false;
+        public bool IsLowSpec = false;
+        public string OSName = "Windows 10";
+        public string OSTag = "Windows 10";
+        public string DeviceType = "Desktop";
+        public string PCModel = "Unknown";
+        public string CpuShort = "Unknown";
+        public double RamGb = 0.0;
+        public bool HasStore = false;
+        public bool HasWinget = false;
+        public bool IsActivated = true;
+        public string DiagSummaryLine = "";
+    }
+
+    public static class DiagnosticsService
+    {
+        private static ManagementObjectSearcher CreateSafeSearcher(string query)
+        {
+            EnumerationOptions opts = new EnumerationOptions
+            {
+                Timeout = TimeSpan.FromSeconds(4),
+                ReturnImmediately = true,
+                Rewindable = false
+            };
+            return new ManagementObjectSearcher(new ManagementScope(@"\\.\root\cimv2"), new ObjectQuery(query), opts);
+        }
+
+        public static SystemProfile DetectBasicOS()
+        {
+            // Instant (<2 ms) Registry + PowerStatus detection so startup NEVER blocks on slow/damaged WMI!
+            SystemProfile sp = new SystemProfile();
+            sp.Is64BitOS = Environment.Is64BitOperatingSystem;
+            sp.OSBuild = Environment.OSVersion.Version.Build;
+
+            try
+            {
+                string cvKey = @"HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion";
+                object pn = NativeHelpers.GetRegValue(cvKey, "ProductName");
+                object cb = NativeHelpers.GetRegValue(cvKey, "CurrentBuildNumber") ?? NativeHelpers.GetRegValue(cvKey, "CurrentBuild");
+                object ed = NativeHelpers.GetRegValue(cvKey, "EditionID");
+                object dv = NativeHelpers.GetRegValue(cvKey, "DisplayVersion") ?? NativeHelpers.GetRegValue(cvKey, "ReleaseId");
+                object ubr = NativeHelpers.GetRegValue(cvKey, "UBR");
+
+                int b;
+                if (cb != null && int.TryParse(Convert.ToString(cb), out b) && b > 0) sp.OSBuild = b;
+                if (pn != null && !string.IsNullOrWhiteSpace(pn.ToString())) sp.OSCaption = pn.ToString().Trim();
+                sp.OSEditionId = Convert.ToString(ed ?? "");
+                sp.OSDisplayVer = Convert.ToString(dv ?? "");
+                sp.OSUBR = Convert.ToString(ubr ?? "");
+            }
+            catch { }
+
+            sp.IsWin11 = (sp.OSBuild >= 22000);
+            if (sp.IsWin11 && sp.OSCaption.IndexOf("Windows 10", StringComparison.OrdinalIgnoreCase) >= 0)
+                sp.OSCaption = Regex.Replace(sp.OSCaption, "Windows 10", "Windows 11", RegexOptions.IgnoreCase);
+
+            sp.IsLTSC = Regex.IsMatch(sp.OSCaption, "LTSC|LTSB", RegexOptions.IgnoreCase)
+                     || Regex.IsMatch(sp.OSEditionId, "EnterpriseS|IoTEnterpriseS", RegexOptions.IgnoreCase);
+            sp.OSName = sp.IsWin11 ? "Windows 11" : "Windows 10";
+            sp.OSTag = sp.IsLTSC ? (sp.OSName + " LTSC") : sp.OSName;
+
+            try
+            {
+                PowerStatus ps = SystemInformation.PowerStatus;
+                if (ps != null && (ps.BatteryChargeStatus & BatteryChargeStatus.NoSystemBattery) == 0 && ps.BatteryChargeStatus != BatteryChargeStatus.Unknown)
+                    sp.IsLaptop = true;
+            }
+            catch { }
+            sp.DeviceType = sp.IsLaptop ? "Laptop / Mobile" : "Desktop";
+            return sp;
+        }
+
+        public static bool DetectLaptop()
+        {
+            try
+            {
+                PowerStatus ps = SystemInformation.PowerStatus;
+                if (ps != null && (ps.BatteryChargeStatus & BatteryChargeStatus.NoSystemBattery) == 0 && ps.BatteryChargeStatus != BatteryChargeStatus.Unknown)
+                    return true;
+            }
+            catch { }
+            try
+            {
+                using (ManagementObjectSearcher s = CreateSafeSearcher("SELECT DeviceID FROM Win32_Battery"))
+                {
+                    foreach (ManagementObject o in s.Get()) { return true; }
+                }
+            }
+            catch { }
+            try
+            {
+                using (ManagementObjectSearcher s = CreateSafeSearcher("SELECT PCSystemType FROM Win32_ComputerSystem"))
+                {
+                    foreach (ManagementObject o in s.Get())
+                    {
+                        if (Convert.ToInt32(o["PCSystemType"]) == 2) return true;
+                    }
+                }
+            }
+            catch { }
+            try
+            {
+                int[] mobile = new int[] { 8, 9, 10, 11, 14, 30, 31, 32 };
+                using (ManagementObjectSearcher s = CreateSafeSearcher("SELECT ChassisTypes FROM Win32_SystemEnclosure"))
+                {
+                    foreach (ManagementObject o in s.Get())
+                    {
+                        ushort[] arr = o["ChassisTypes"] as ushort[];
+                        if (arr != null)
+                        {
+                            foreach (ushort ct in arr)
+                            {
+                                if (Array.IndexOf(mobile, (int)ct) >= 0) return true;
+                            }
+                        }
+                    }
+                }
+            }
+            catch { }
+            return false;
+        }
+
+        public static string GetLiveSecuritySummary()
+        {
+            string wu = "ON";
+            try
+            {
+                using (ServiceController sc = new ServiceController("wuauserv"))
+                {
+                    if (sc.StartType == ServiceStartMode.Disabled) wu = "OFF";
+                }
+            }
+            catch { }
+            try
+            {
+                object pol = NativeHelpers.GetRegValue(@"HKLM:\SOFTWARE\Policies\Microsoft\Windows\WindowsUpdate\AU", "NoAutoUpdate");
+                if (pol != null && Convert.ToInt32(pol) == 1) wu = "OFF";
+            }
+            catch { }
+
+            string def = "ON";
+            try
+            {
+                using (ServiceController sc = new ServiceController("WinDefend"))
+                {
+                    if (sc.Status != ServiceControllerStatus.Running) def = "OFF";
+                }
+            }
+            catch { def = "OFF"; }
+            try
+            {
+                object rtp = NativeHelpers.GetRegValue(@"HKLM:\SOFTWARE\Policies\Microsoft\Windows Defender\Real-Time Protection", "DisableRealtimeMonitoring");
+                if (rtp != null && Convert.ToInt32(rtp) == 1) def = "OFF";
+            }
+            catch { }
+
+            return string.Format("WinUpdate: {0}  |  Defender: {1}", wu, def);
+        }
+
+        public static string GetNetFx3State()
+        {
+            try
+            {
+                object v = NativeHelpers.GetRegValue(@"HKLM:\SOFTWARE\Microsoft\NET Framework Setup\NDP\v3.5", "Install");
+                if (v != null && Convert.ToInt32(v) == 1) return "Enabled";
+                return "Disabled";
+            }
+            catch { return "Unknown"; }
+        }
+
+        public static async Task CollectAndWriteProfileAsync(SystemProfile sp, AppLogger logger)
+        {
+            await Task.Run(async () =>
+            {
+                StringBuilder sb = new StringBuilder();
+                string ts = DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss");
+                sb.AppendLine("========================================================================");
+                sb.AppendLine("  iBogy - WINDOWS 10 / 11 OPTIMIZER & SETUP TOOLKIT (DIAGNOSTICS LOG)");
+                sb.AppendLine(string.Format("  Version: {0} ({1})   |   Timestamp: {2}", AppConfig.Version, AppConfig.Brand, ts));
+                sb.AppendLine("========================================================================");
+
+                // Refine OS Caption & Laptop detection asynchronously with 4s WMI timeout
+                try
+                {
+                    using (ManagementObjectSearcher s = CreateSafeSearcher("SELECT Caption, BuildNumber FROM Win32_OperatingSystem"))
+                    {
+                        foreach (ManagementObject o in s.Get())
+                        {
+                            string cap = Convert.ToString(o["Caption"] ?? "").Trim();
+                            if (!string.IsNullOrEmpty(cap)) sp.OSCaption = cap;
+                            int b;
+                            if (int.TryParse(Convert.ToString(o["BuildNumber"]), out b) && b > 0) sp.OSBuild = b;
+                            break;
+                        }
+                    }
+                    sp.IsWin11 = (sp.OSBuild >= 22000);
+                    sp.IsLTSC = Regex.IsMatch(sp.OSCaption, "LTSC|LTSB", RegexOptions.IgnoreCase)
+                             || Regex.IsMatch(sp.OSEditionId, "EnterpriseS|IoTEnterpriseS", RegexOptions.IgnoreCase);
+                    sp.OSName = sp.IsWin11 ? "Windows 11" : "Windows 10";
+                    sp.OSTag = sp.IsLTSC ? (sp.OSName + " LTSC") : sp.OSName;
+                    sp.IsLaptop = DetectLaptop();
+                    sp.DeviceType = sp.IsLaptop ? "Laptop / Mobile" : "Desktop";
+                }
+                catch { }
+
+                // Activation check
+                string actState = "Unknown";
+                try
+                {
+                    using (ManagementObjectSearcher s = CreateSafeSearcher(
+                        "SELECT LicenseStatus FROM SoftwareLicensingProduct WHERE PartialProductKey IS NOT NULL AND ApplicationId='55c92734-d682-4d71-983e-d6ec3f16059f'"))
+                    {
+                        bool act = false;
+                        foreach (ManagementObject o in s.Get())
+                        {
+                            if (Convert.ToInt32(o["LicenseStatus"]) == 1) { act = true; break; }
+                        }
+                        sp.IsActivated = act;
+                        actState = act ? "Activated" : "Not Activated";
+                    }
+                }
+                catch { }
+
+                string archStr = sp.Is64BitOS ? "64-bit" : "32-bit";
+                string buildFull = string.IsNullOrEmpty(sp.OSUBR) ? sp.OSBuild.ToString() : (sp.OSBuild + "." + sp.OSUBR);
+                string winType = sp.IsLTSC ? "LTSC / EnterpriseS" : "Standard";
+                string nfxState = GetNetFx3State();
+
+                sb.AppendLine("[OS]");
+                sb.AppendLine("  Caption        : " + sp.OSCaption);
+                sb.AppendLine(string.Format("  Edition / Type : {0} | {1} (IsLTSC={2}, IsWin11={3})", sp.OSEditionId, winType, sp.IsLTSC, sp.IsWin11));
+                sb.AppendLine(string.Format("  Version/Build  : {0} (Build {1}) | {2} | .NET CLR {3}", sp.OSDisplayVer, buildFull, archStr, Environment.Version));
+                sb.AppendLine("  Activation     : " + actState);
+                sb.AppendLine("  .NET 3.5 State : " + nfxState);
+
+                // Hardware
+                string mobo = "Unknown";
+                string cpuText = "Unknown";
+                string ramText = "Unknown";
+                List<string> gpuList = new List<string>();
+                string driveText = "Unknown";
+                string powerText = "Unknown";
+
+                try
+                {
+                    using (ManagementObjectSearcher s = CreateSafeSearcher("SELECT Manufacturer, Model, TotalPhysicalMemory FROM Win32_ComputerSystem"))
+                    {
+                        foreach (ManagementObject o in s.Get())
+                        {
+                            string mf = Convert.ToString(o["Manufacturer"] ?? "").Trim();
+                            string md = Convert.ToString(o["Model"] ?? "").Trim();
+                            sp.PCModel = (mf + " - " + md).Trim(' ', '-');
+                            if (o["TotalPhysicalMemory"] != null)
+                                sp.RamGb = Math.Round(Convert.ToDouble(o["TotalPhysicalMemory"]) / 1073741824.0, 1);
+                            break;
+                        }
+                    }
+                }
+                catch { }
+
+                try
+                {
+                    using (ManagementObjectSearcher s = CreateSafeSearcher("SELECT FreePhysicalMemory, TotalVisibleMemorySize FROM Win32_OperatingSystem"))
+                    {
+                        foreach (ManagementObject o in s.Get())
+                        {
+                            double freeGb = Math.Round(Convert.ToDouble(o["FreePhysicalMemory"]) / 1048576.0, 1);
+                            if (sp.RamGb <= 0) sp.RamGb = Math.Round(Convert.ToDouble(o["TotalVisibleMemorySize"]) / 1048576.0, 1);
+                            string tier = sp.RamGb <= 4.5 ? "Low-Spec" : (sp.RamGb <= 9.0 ? "Mid-Spec" : "High-Spec");
+                            if (sp.RamGb <= 4.5) sp.IsLowSpec = true;
+                            ramText = string.Format("{0:0.0} GB usable ({1:0.0} GB free) [{2}]", sp.RamGb, freeGb, tier);
+                            break;
+                        }
+                    }
+                }
+                catch { ramText = sp.RamGb.ToString("0.0") + " GB"; }
+
+                try
+                {
+                    using (ManagementObjectSearcher s = CreateSafeSearcher("SELECT Manufacturer, Product FROM Win32_BaseBoard"))
+                    {
+                        foreach (ManagementObject o in s.Get())
+                        {
+                            mobo = (Convert.ToString(o["Manufacturer"] ?? "") + " " + Convert.ToString(o["Product"] ?? "")).Trim();
+                            break;
+                        }
+                    }
+                }
+                catch { }
+
+                try
+                {
+                    using (ManagementObjectSearcher s = CreateSafeSearcher("SELECT Name, NumberOfCores, NumberOfLogicalProcessors, MaxClockSpeed FROM Win32_Processor"))
+                    {
+                        foreach (ManagementObject o in s.Get())
+                        {
+                            string nm = Convert.ToString(o["Name"] ?? "Unknown").Trim();
+                            int cores = Convert.ToInt32(o["NumberOfCores"] ?? 0);
+                            int threads = Convert.ToInt32(o["NumberOfLogicalProcessors"] ?? 0);
+                            int mhz = Convert.ToInt32(o["MaxClockSpeed"] ?? 0);
+                            if (cores > 0 && cores <= 2) sp.IsLowSpec = true;
+                            sp.CpuShort = nm;
+                            cpuText = string.Format("{0} ({1}C / {2}T @ {3} MHz)", nm, cores, threads, mhz);
+                            break;
+                        }
+                    }
+                }
+                catch { }
+
+                try
+                {
+                    using (ManagementObjectSearcher s = CreateSafeSearcher("SELECT Name, DriverVersion, AdapterRAM FROM Win32_VideoController"))
+                    {
+                        foreach (ManagementObject o in s.Get())
+                        {
+                            string nm = Convert.ToString(o["Name"] ?? "GPU").Trim();
+                            string drv = Convert.ToString(o["DriverVersion"] ?? "").Trim();
+                            string vram = "";
+                            if (o["AdapterRAM"] != null)
+                            {
+                                double vGb = Math.Round(Convert.ToDouble(o["AdapterRAM"]) / 1073741824.0, 1);
+                                if (vGb >= 0.5) vram = string.Format(", {0:0.0} GB", vGb);
+                            }
+                            gpuList.Add(string.Format("{0} (Driver {1}{2})", nm, drv, vram));
+                        }
+                    }
+                }
+                catch { }
+
+                try
+                {
+                    string sysDrive = Path.GetPathRoot(Environment.SystemDirectory) ?? "C:\\";
+                    DriveInfo di = new DriveInfo(sysDrive);
+                    double totG = Math.Round(di.TotalSize / 1073741824.0, 1);
+                    double freG = Math.Round(di.AvailableFreeSpace / 1073741824.0, 1);
+                    string lbl = "";
+                    try { lbl = di.VolumeLabel; } catch { }
+                    driveText = string.Format("{0} [{1}] {2:0.0} GB total, {3:0.0} GB free", sysDrive.TrimEnd('\\'), string.IsNullOrEmpty(lbl) ? "No Label" : lbl, totG, freG);
+                }
+                catch { }
+
+                try
+                {
+                    ProcResult pr = await NativeHelpers.RunProcessAsync("powercfg.exe", "/getactivescheme", 10, null, null, true);
+                    if (pr.ExitCode == 0 && !string.IsNullOrWhiteSpace(pr.StdOut))
+                        powerText = Regex.Replace(pr.StdOut, @"\s+", " ").Trim();
+                }
+                catch { }
+
+                sb.AppendLine("[HARDWARE]");
+                sb.AppendLine(string.Format("  PC / Model     : {0} ({1})", sp.PCModel, sp.DeviceType));
+                sb.AppendLine("  Motherboard    : " + mobo);
+                sb.AppendLine("  CPU            : " + cpuText);
+                sb.AppendLine("  RAM            : " + ramText);
+                sb.AppendLine("  GPU(s)         : " + (gpuList.Count > 0 ? string.Join(" | ", gpuList.ToArray()) : "Unknown"));
+                sb.AppendLine("  System Drive   : " + driveText);
+                sb.AppendLine("  Active Power   : " + powerText);
+
+                // Network Adapters
+                sb.AppendLine("[NETWORK ADAPTERS]");
+                try
+                {
+                    int netCount = 0;
+                    using (ManagementObjectSearcher s = CreateSafeSearcher("SELECT NetConnectionID, Name, NetConnectionStatus, Speed FROM Win32_NetworkAdapter WHERE PhysicalAdapter = True"))
+                    {
+                        foreach (ManagementObject o in s.Get())
+                        {
+                            string nid = Convert.ToString(o["NetConnectionID"] ?? "");
+                            if (string.IsNullOrWhiteSpace(nid)) continue;
+                            string nm = Convert.ToString(o["Name"] ?? "");
+                            int stCode = o["NetConnectionStatus"] != null ? Convert.ToInt32(o["NetConnectionStatus"]) : -1;
+                            string st = stCode == 2 ? "Connected" : (stCode == 7 ? "Disconnected" : "Status=" + stCode);
+                            long spd = o["Speed"] != null ? Convert.ToInt64(o["Speed"]) : 0;
+                            string spdStr = (stCode != 2 || spd <= 0 || spd > 1000000000000L) ? "N/A"
+                                : (spd >= 1000000000L ? ((spd / 1000000000L) + " Gbps") : (spd >= 1000000L ? ((spd / 1000000L) + " Mbps") : "0 bps"));
+                            sb.AppendLine(string.Format("  - {0} | {1} | {2} | {3}", nid, nm, st, spdStr));
+                            netCount++;
+                        }
+                    }
+                    if (netCount == 0) sb.AppendLine("  (None detected)");
+                }
+                catch { sb.AppendLine("  (Network query unavailable)"); }
+
+                // Windows Integrity / LTSC & Modded Pre-check
+                try
+                {
+                    string wa = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "WindowsApps");
+                    if (Directory.Exists(wa))
+                        sp.HasStore = Directory.GetDirectories(wa, "Microsoft.WindowsStore_*").Length > 0;
+                }
+                catch { }
+
+                string wgPath = NativeHelpers.GetWingetPath();
+                sp.HasWinget = !string.IsNullOrEmpty(wgPath);
+                string wgInfo = "Missing (LTSC / App Installer not installed)";
+                if (sp.HasWinget)
+                {
+                    try
+                    {
+                        ProcResult wv = await NativeHelpers.RunProcessAsync(wgPath, "--version", 10, null, null, true);
+                        string first = (wv.StdOut ?? "").Trim().Split('\n')[0].Trim();
+                        wgInfo = string.IsNullOrEmpty(first) ? ("Present (" + wgPath + ")") : ("Present (" + first + ")");
+                    }
+                    catch { wgInfo = "Present"; }
+                }
+
+                string tamperInfo = "N/A";
+                try
+                {
+                    object tp = NativeHelpers.GetRegValue(@"HKLM:\SOFTWARE\Microsoft\Windows Defender\Features", "TamperProtection");
+                    if (tp != null)
+                    {
+                        int iv = Convert.ToInt32(tp);
+                        tamperInfo = (iv == 5 || iv == 1) ? "ON" : "OFF";
+                    }
+                }
+                catch { }
+
+                string secBoot = "Unknown";
+                try
+                {
+                    object sbv = NativeHelpers.GetRegValue(@"HKLM:\SYSTEM\CurrentControlSet\Control\SecureBoot\State", "UEFISecureBootEnabled");
+                    if (sbv != null) secBoot = Convert.ToInt32(sbv) == 1 ? "ON" : "OFF";
+                }
+                catch { }
+
+                string testSign = "OFF";
+                try
+                {
+                    ProcResult bcd = await NativeHelpers.RunProcessAsync("bcdedit.exe", "/enum {current}", 10, null, null, true);
+                    if (bcd.StdOut.IndexOf("testsigning", StringComparison.OrdinalIgnoreCase) >= 0
+                        && Regex.IsMatch(bcd.StdOut, @"testsigning\s+Yes", RegexOptions.IgnoreCase))
+                        testSign = "ON";
+                }
+                catch { }
+
+                string[] svcNames = new string[] { "wuauserv", "BITS", "UsoSvc", "CryptSvc", "msiserver", "TrustedInstaller", "AppXSvc", "WinDefend", "wscsvc", "Dnscache", "mpssvc", "Audiosrv", "Spooler", "w32time" };
+                List<string> svcParts = new List<string>();
+                int disabledCore = 0;
+                foreach (string sn in svcNames)
+                {
+                    try
+                    {
+                        using (ServiceController sc = new ServiceController(sn))
+                        {
+                            ServiceControllerStatus st = sc.Status;
+                            ServiceStartMode sm = sc.StartType;
+                            svcParts.Add(string.Format("{0}={1}/{2}", sn, st, sm));
+                            if (sm == ServiceStartMode.Disabled) disabledCore++;
+                        }
+                    }
+                    catch { svcParts.Add(sn + "=MISSING"); }
+                }
+
+                sb.AppendLine("[WINDOWS INTEGRITY / LTSC & MOBILE TECH PRE-CHECK]");
+                sb.AppendLine("  Microsoft Store: " + (sp.HasStore ? "Present" : "Missing (LTSC / Stripped)"));
+                sb.AppendLine("  winget CLI     : " + wgInfo);
+                sb.AppendLine("  Tamper Protect : " + tamperInfo);
+                sb.AppendLine(string.Format("  Secure Boot    : {0}   |   Test Signing Mode: {1}", secBoot, testSign));
+                sb.AppendLine(string.Format("  Disabled Core  : {0} of {1} checked core services disabled", disabledCore, svcNames.Length));
+                sb.AppendLine("  Core Services  : " + string.Join(" | ", svcParts.ToArray()));
+                sb.AppendLine("========================================================================");
+
+                logger.WriteRawBlock(sb.ToString());
+                sp.DiagSummaryLine = string.Format("PC: {0} ({1}) | CPU: {2} | RAM: {3:0.0} GB | OS: {4} Build {5} | Store={6} | winget={7}",
+                    sp.PCModel, sp.DeviceType, sp.CpuShort, sp.RamGb, sp.OSTag, buildFull,
+                    sp.HasStore ? "Yes" : "No", sp.HasWinget ? "Yes" : "No");
+            });
+        }
+    }
+}

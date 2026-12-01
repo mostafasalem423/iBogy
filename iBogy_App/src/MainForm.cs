@@ -1,0 +1,2620 @@
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Drawing;
+using System.Drawing.Drawing2D;
+using System.Globalization;
+using System.IO;
+using System.Reflection;
+using System.Text;
+using System.Threading.Tasks;
+using System.Windows.Forms;
+using Microsoft.Win32;
+
+namespace iBogy
+{
+    public class MainForm : Form
+    {
+        // Brand Orange Palette (Official iBOGY #FF6600)
+        private readonly Color cOrange     = Color.FromArgb(255, 102, 0);
+        private readonly Color cOrangeDeep = Color.FromArgb(220, 82, 0);
+        private readonly Color cGreen      = Color.FromArgb(24, 142, 82);
+        private readonly Color cRed        = Color.FromArgb(190, 52, 52);
+        private readonly Color cTeal       = Color.FromArgb(18, 128, 140);
+        private readonly Color cPurple     = Color.FromArgb(106, 72, 186);
+
+        private bool _darkMode = false;
+        private bool _arabicMode = false; // Default English; auto-switches to Arabic if Windows Display Language is Arabic!
+        private Image _logoLight, _logoDark, _bgLight, _bgDark;
+
+        // Current Theme Colors
+        private Color _cBg, _cHeader, _cCard, _cBorder, _cText, _cMuted, _cLogBg, _cSlateBtn;
+
+        private readonly string _appDir;
+        private readonly AppConfig _config;
+        private readonly SystemProfile _profile;
+        private readonly AppLogger _logger;
+        private readonly bool _resumeMobileDrivers;
+        private readonly ToolTip _tip;
+        private bool _running = false;
+
+        private Panel _pnlHeader, _pnlTabs, _pnlTabWin, _pnlTabMobile, _pnlPresets, _pnlOpt;
+        private Button _btnTabWin, _btnTabMobile;
+        private int _activeTab = 0;
+
+        // Tab 2 (Mobile Tech Hub) live status controls
+        private Panel _pnlSigBanner;
+        private Color _sigAccentColor;
+        private Label _lblSigTitle, _lblSigDetail, _lblMobDrvSource, _lblFwLiveStatus;
+        private Button _btnRefreshSig;
+        private SystemTasks.DriverSigStatus _lastSigStatus;
+
+        private PictureBox _picLogo;
+        private Label _lblTagline, _lblOs, _lblLiveState, _lblPresetsTitle, _lblDetected, _lblStatus, _lblPercent, _lblFooter;
+        private Button _btnLang, _btnTheme, _btnDonate, _btnStart, _btnExit, _btnBetaInfo;
+        private ProgressBar _progressBar;
+        private RichTextBox _logBox;
+
+        private readonly List<Panel> _cards = new List<Panel>();
+        private readonly List<Label> _cardTitles = new List<Label>();
+        private readonly List<Label> _mutedLabels = new List<Label>();
+        private readonly List<Control> _textControls = new List<Control>();
+        private readonly List<Button> _slateButtons = new List<Button>();
+
+        private class LangCardMeta
+        {
+            public Panel Card;
+            public Label Title;
+            public Button InfoBtn;
+            public string EnTitle, ArTitle, EnHelp, ArHelp;
+        }
+
+        private class LangCtrlMeta
+        {
+            public Control Ctrl;
+            public Panel ParentCard;
+            public string EnText, ArText, EnTip, ArTip;
+            public int Indent;
+            public bool IsBetaCheck;
+            public bool IsCardOption;
+            public bool IsMultiline;
+        }
+
+        private readonly List<LangCardMeta> _langCards = new List<LangCardMeta>();
+        private readonly List<LangCtrlMeta> _langCtrls = new List<LangCtrlMeta>();
+
+        private RadioButton _rbWUKeep, _rbWUOn, _rbWUOff;
+        private RadioButton _rbDefKeep, _rbDefOn, _rbDefOff;
+        private RadioButton _rbWifi, _rbLan, _rbBoth;
+
+        private CheckBox _chkEgypt, _chkSysLocale, _chkLangFod;
+        private CheckBox _chkSvcFix, _chkRepair, _chkClean, _chkIPv6, _chkNet, _chkTweaks, _chkRenameC;
+        private CheckBox _chkDebloat;
+        private CheckBox _chkInstall, _chkOnline, _chkWinget, _chkDevTools, _chkMobileDrv, _chkBetaUpload;
+        private string _autoLocalDir;
+        private int _cachedDrvFileCount = -1;
+        private int _cachedLocalPkgCount = -1;
+        private string _lastStatusEn = "Ready.";
+        private string _lastStatusAr = "البرنامج جاهز للتشغيل.";
+
+        public MainForm(string appDir, AppConfig config, SystemProfile profile, AppLogger logger)
+            : this(appDir, config, profile, logger, false)
+        {
+        }
+
+        public MainForm(string appDir, AppConfig config, SystemProfile profile, AppLogger logger, bool resumeMobileDrivers)
+        {
+            _appDir = appDir;
+            _config = config;
+            _profile = profile;
+            _logger = logger;
+            _resumeMobileDrivers = resumeMobileDrivers;
+            _sigAccentColor = cOrange;
+
+            _tip = new ToolTip();
+            _tip.AutoPopDelay = 15000;
+            _tip.InitialDelay = 180;
+            _tip.ReshowDelay = 80;
+            _tip.ShowAlways = true;
+            _tip.ToolTipIcon = ToolTipIcon.Info;
+
+            DoubleBuffered = true;
+            try { Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath); } catch { }
+            LoadEmbeddedBrandAssets();
+            _darkMode = DetectWindowsDarkMode();
+            _arabicMode = DetectWindowsArabicDisplayLanguage();
+            BuildUi();
+            ApplyTheme(_darkMode);
+            ApplyLanguage(_arabicMode);
+            SwitchTab(_resumeMobileDrivers ? 1 : 0);
+            WireLogger();
+            Load += MainForm_Load;
+            FormClosing += MainForm_FormClosing;
+        }
+
+        private string T(string en, string ar)
+        {
+            return _arabicMode ? ar : en;
+        }
+
+        private void SetBilingualStatus(string en, string ar)
+        {
+            _lastStatusEn = en ?? "";
+            _lastStatusAr = ar ?? "";
+            _logger.SetStatus(_arabicMode ? _lastStatusAr : _lastStatusEn);
+        }
+
+        private DialogResult ShowMsg(string enBody, string arBody, string enTitle, string arTitle, MessageBoxButtons btns, MessageBoxIcon icon)
+        {
+            if (_arabicMode)
+                return MessageBox.Show(arBody, arTitle, btns, icon, MessageBoxDefaultButton.Button1, MessageBoxOptions.RtlReading | MessageBoxOptions.RightAlign);
+            return MessageBox.Show(enBody, enTitle, btns, icon);
+        }
+
+        private static bool DetectWindowsDarkMode()
+        {
+            try
+            {
+                object v = NativeHelpers.GetRegValue(@"HKCU:\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize", "AppsUseLightTheme");
+                if (v != null) return Convert.ToInt32(v) == 0;
+                object sys = NativeHelpers.GetRegValue(@"HKCU:\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize", "SystemUsesLightTheme");
+                if (sys != null) return Convert.ToInt32(sys) == 0;
+            }
+            catch { }
+            return false;
+        }
+
+        public static bool DetectWindowsArabicDisplayLanguage()
+        {
+            // Default = English (false). Automatically opens in Arabic ONLY when Windows Display Language is Arabic!
+            try
+            {
+                using (RegistryKey rk = Registry.CurrentUser.OpenSubKey(@"Control Panel\Desktop", false))
+                {
+                    if (rk != null)
+                    {
+                        string[] langs = rk.GetValue("PreferredUILanguages") as string[];
+                        if (langs != null && langs.Length > 0 && !string.IsNullOrWhiteSpace(langs[0]))
+                            return langs[0].Trim().StartsWith("ar", StringComparison.OrdinalIgnoreCase);
+                    }
+                }
+            }
+            catch { }
+            try
+            {
+                string uiLang = CultureInfo.CurrentUICulture.TwoLetterISOLanguageName;
+                if (!string.IsNullOrEmpty(uiLang))
+                    return uiLang.Equals("ar", StringComparison.OrdinalIgnoreCase);
+            }
+            catch { }
+            return false;
+        }
+
+        private Image LoadResImage(string resName)
+        {
+            try
+            {
+                Stream st = Assembly.GetExecutingAssembly().GetManifestResourceStream(resName);
+                if (st != null) return Image.FromStream(st);
+            }
+            catch { }
+            return null;
+        }
+
+        private void LoadEmbeddedBrandAssets()
+        {
+            _logoLight = LoadResImage("logo_light.png");
+            _logoDark  = LoadResImage("logo_dark.png");
+            _bgLight   = LoadResImage("bg_light.png");
+            _bgDark    = LoadResImage("bg_dark.png");
+        }
+
+        private void WireLogger()
+        {
+            _logger.OnLogLine += (line, level) =>
+            {
+                if (IsDisposed || !IsHandleCreated) return;
+                try { BeginInvoke(new Action(() => AppendLogUi(line, level))); } catch { }
+            };
+            _logger.OnStatusChanged += (txt) =>
+            {
+                if (IsDisposed || !IsHandleCreated) return;
+                try
+                {
+                    BeginInvoke(new Action(() =>
+                    {
+                        if (_lblStatus != null && !_lblStatus.IsDisposed)
+                        {
+                            bool isAr = ContainsArabic(txt);
+                            _lblStatus.RightToLeft = isAr ? RightToLeft.Yes : RightToLeft.No;
+                            _lblStatus.TextAlign = ContentAlignment.MiddleLeft;
+                            _lblStatus.Text = txt;
+                        }
+                    }));
+                }
+                catch { }
+            };
+            _logger.OnProgressChanged += (pct) =>
+            {
+                if (IsDisposed || !IsHandleCreated) return;
+                try
+                {
+                    BeginInvoke(new Action(() =>
+                    {
+                        if (_progressBar != null && !_progressBar.IsDisposed) _progressBar.Value = Math.Max(0, Math.Min(100, pct));
+                        if (_lblPercent != null && !_lblPercent.IsDisposed) _lblPercent.Text = pct + "%";
+                    }));
+                }
+                catch { }
+            };
+        }
+
+        private static string ToArabicDigits(int n)
+        {
+            string s = n.ToString();
+            StringBuilder sb = new StringBuilder(s.Length);
+            for (int i = 0; i < s.Length; i++)
+            {
+                char c = s[i];
+                if (c >= '0' && c <= '9') sb.Append((char)('\u0660' + (c - '0')));
+                else sb.Append(c);
+            }
+            return sb.ToString();
+        }
+
+        private static bool ContainsArabic(string s)
+        {
+            if (string.IsNullOrEmpty(s)) return false;
+            for (int i = 0; i < s.Length; i++)
+            {
+                char c = s[i];
+                if (c >= '\u0600' && c <= '\u06FF') return true;
+            }
+            return false;
+        }
+
+        private void AppendLogUi(string line, string level)
+        {
+            if (_logBox == null || _logBox.IsDisposed) return;
+            Color col = _darkMode ? Color.FromArgb(205, 212, 224) : Color.FromArgb(42, 47, 58);
+            if (level == "OK") col = _darkMode ? Color.FromArgb(80, 225, 135) : Color.FromArgb(16, 128, 68);
+            else if (level == "WARN") col = _darkMode ? Color.FromArgb(255, 195, 70) : Color.FromArgb(196, 108, 0);
+            else if (level == "ERROR") col = _darkMode ? Color.FromArgb(255, 100, 100) : Color.FromArgb(195, 35, 35);
+            else if (level == "STEP") col = cOrange;
+            try
+            {
+                _logBox.SelectionStart = _logBox.TextLength;
+                _logBox.SelectionLength = 0;
+                _logBox.SelectionColor = col;
+                _logBox.AppendText(line + "\r\n");
+                _logBox.SelectionColor = _logBox.ForeColor;
+                _logBox.ScrollToCaret();
+            }
+            catch { }
+        }
+
+        private async void MainForm_Load(object sender, EventArgs e)
+        {
+            string thName = _darkMode ? "Dark Mode (Auto)" : "Light Mode (Auto)";
+            string langName = _arabicMode ? "Arabic (Auto from Windows Display)" : "English (Default / Windows Display)";
+            _logger.Info(string.Format("iBOGY {0} ({1}) ready on {2} (Build {3}) | Theme: {4} | UI: {5}", AppConfig.Version, AppConfig.Brand, _profile.OSTag, _profile.OSBuild, thName, langName));
+
+            await RefreshDetectedCountsAsync(true);
+
+            if (_resumeMobileDrivers)
+            {
+                _logger.Step("Auto-Resumed after Driver Signature reboot — clearing one-time scheduled task...");
+                await Task.Run(() => SystemTasks.ClearOneTimeMobileResumeTaskAsync(_logger));
+                SwitchTab(1);
+            }
+
+            SetUiBusy(true);
+            try
+            {
+                SetBilingualStatus("Scanning PC hardware and Windows integrity...", "جاري فحص مواصفات الجهاز وحالة النظام...");
+                await DiagnosticsService.CollectAndWriteProfileAsync(_profile, _logger);
+                if (!string.IsNullOrEmpty(_profile.DiagSummaryLine))
+                    _logger.Info(_profile.DiagSummaryLine);
+
+                if (_lblOs != null && !_lblOs.IsDisposed)
+                {
+                    _lblOs.Text = _arabicMode
+                        ? string.Format("{0}  |  مدير النظام", _profile.IsWin11 ? "ويندوز ١١" : "ويندوز ١٠")
+                        : string.Format("{0} (Build {1}) | Admin", _profile.OSTag, _profile.OSBuild);
+                }
+
+                if (_profile.IsLTSC)
+                {
+                    _chkSvcFix.Checked = true;
+                    _logger.Warn("Light / Enterprise Windows detected: Fix Stopped Services enabled automatically.");
+                }
+                if (_profile.IsLowSpec)
+                    _logger.Info("Low-spec hardware detected: Apps Only or Fix Lite Windows preset recommended.");
+
+                SetBilingualStatus("Checking core Windows support files...", "جاري التأكد من ملفات التشغيل الأساسية...");
+                await Task.Run(() => SystemTasks.ConfirmNetFx3Async(_logger));
+
+                await RefreshDriverSignatureBannerAsync(false);
+
+                if (!_profile.IsActivated)
+                    _logger.Warn("Windows activation status: Not Activated (use 'Windows Activation' button anytime to view genuine license options).");
+
+                SetBilingualStatus("Ready.", "البرنامج جاهز للتشغيل.");
+                _logger.Ok("iBOGY ready! Antivirus stays ON safely.");
+            }
+            finally
+            {
+                UpdateLiveBadge();
+                SetUiBusy(false);
+            }
+
+            // If resumed automatically after Disable Driver Signature reboot -> prompt to install Mobile Tech Drivers immediately!
+            if (_resumeMobileDrivers)
+            {
+                bool sigOff = (_lastSigStatus != null && _lastSigStatus.IsDisabledActive);
+                DialogResult goDrv = ShowMsg(
+                    sigOff
+                        ? "Welcome back! Driver Signature Enforcement is now DISABLED and ready.\r\n\r\nStart installing all Mobile Software Drivers now?"
+                        : "Welcome back! Driver Signature Enforcement still appears enabled (if Secure Boot is ON, make sure you pressed key 7 on Startup Settings).\r\n\r\nDo you still want to start installing Mobile Software Drivers now?",
+                    sigOff
+                        ? "أهلاً بعودتك! تم تعطيل التحقق من توقيع التعريفات بنجاح والجهاز جاهز الآن.\r\n\r\nهل نبدأ تثبيت جميع تعريفات صيانة الموبايل الآن؟"
+                        : "أهلاً بعودتك! يبدو أن توقيع التعريفات ما زال مفعّلاً (لو الإقلاع الآمن مفعّل تأكد من الضغط على الرقم ٧ في قائمة الإقلاع).\r\n\r\nهل ترغب في المتابعة وتثبيت تعريفات صيانة الموبايل الآن؟",
+                    "Auto-Resume Mobile Tech Drivers",
+                    "استكمال تثبيت تعريفات صيانة الموبايل",
+                    MessageBoxButtons.YesNo,
+                    sigOff ? MessageBoxIcon.Information : MessageBoxIcon.Warning);
+                if (goDrv == DialogResult.Yes)
+                {
+                    string drvDir = GetDriversDir();
+                    await RunManualAsync("Install Android & Mobile Tech Drivers", () => SystemTasks.InstallMobileDriversFolderAsync(drvDir, _config.MobileDriversPackUrl, _config.MobileDriversEftPackUrl, _config.MobileDriversFolderUrl, _logger));
+                }
+            }
+        }
+
+        private void MainForm_FormClosing(object sender, FormClosingEventArgs e)
+        {
+            if (_running)
+            {
+                e.Cancel = true;
+                ShowMsg(
+                    "A task is currently running. Please wait until it finishes.",
+                    "توجد عملية قيد التنفيذ حالياً، برجاء الانتظار حتى تنتهي.",
+                    "iBOGY", "تنبيه", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            }
+        }
+
+        public void SwitchTab(int tabIndex)
+        {
+            if (tabIndex < 0 || tabIndex > 1) tabIndex = 0;
+            _activeTab = tabIndex;
+            if (_pnlTabWin != null) _pnlTabWin.Visible = (tabIndex == 0);
+            if (_pnlTabMobile != null) _pnlTabMobile.Visible = (tabIndex == 1);
+            UpdateTabButtonsStyle();
+        }
+
+        private void UpdateTabButtonsStyle()
+        {
+            if (_btnTabWin == null || _btnTabMobile == null) return;
+            Button[] tabs = new Button[] { _btnTabWin, _btnTabMobile };
+            for (int i = 0; i < tabs.Length; i++)
+            {
+                bool active = (i == _activeTab);
+                tabs[i].BackColor = active ? cOrange : _cCard;
+                tabs[i].ForeColor = active ? Color.White : _cText;
+                tabs[i].Font = new Font("Segoe UI Semibold", active ? 9.2f : 8.8f, active ? FontStyle.Bold : FontStyle.Regular);
+                tabs[i].FlatAppearance.BorderSize = active ? 0 : 1;
+                tabs[i].FlatAppearance.BorderColor = _cBorder;
+            }
+        }
+
+        private async Task RefreshDriverSignatureBannerAsync(bool logResult)
+        {
+            try
+            {
+                _lastSigStatus = await SystemTasks.CheckDriverSignatureStatusAsync();
+                if (logResult && _lastSigStatus != null)
+                {
+                    SystemTasks.LogSamFwStyleDriverSigStatus(_lastSigStatus, _logger);
+                }
+            }
+            catch { }
+            RefreshDriverSignatureBannerText();
+        }
+
+        private void RefreshDriverSignatureBannerText()
+        {
+            if (_lblSigTitle == null || _lblSigDetail == null || _pnlSigBanner == null) return;
+            bool ar = _arabicMode;
+
+            _lblSigTitle.RightToLeft = ar ? RightToLeft.Yes : RightToLeft.No;
+            _lblSigTitle.TextAlign = ContentAlignment.MiddleLeft;
+            _lblSigDetail.RightToLeft = ar ? RightToLeft.Yes : RightToLeft.No;
+            _lblSigDetail.TextAlign = ContentAlignment.MiddleLeft;
+
+            if (_lastSigStatus == null)
+            {
+                _sigAccentColor = cOrange;
+                _lblSigTitle.ForeColor = cOrange;
+                _lblSigTitle.Text = ar ? "جاري فحص هل الويندوز يسمح بتثبيت تعريفات الموبايل حالياً..." : "Checking if Windows allows installing phone drivers right now...";
+                _lblSigDetail.Text = ar ? "اضغط فحص الحالة الآن للتأكد قبل تثبيت التعريفات" : "Click Check Status to see if a restart to the startup menu is needed first";
+            }
+            else
+            {
+                string detailEn = string.Format(
+                    "Unsigned Phone Drivers: {0}  |  Test Mode Watermark: {1}  |  Secure Boot: {2}",
+                    _lastSigStatus.IsDisabledActive ? "Allowed (Ready)" : "Blocked by Windows",
+                    _lastSigStatus.TestSigningOn ? "Visible (ON)" : "Hidden (OFF)",
+                    _lastSigStatus.SecureBootOn ? "ON" : "OFF");
+
+                string detailAr = string.Format(
+                    "تثبيت التعريفات غير الموقّعة: {0}  |  علامة وضع الاختبار: {1}  |  الإقلاع الآمن: {2}",
+                    _lastSigStatus.IsDisabledActive ? "مسموح الآن" : "موقوف افتراضياً",
+                    _lastSigStatus.TestSigningOn ? "ظاهرة" : "مخفية",
+                    _lastSigStatus.SecureBootOn ? "مفعّل" : "مغلق");
+
+                _lblSigDetail.Text = ar ? detailAr : detailEn;
+
+                if (_lastSigStatus.IsDisabledActive)
+                {
+                    _sigAccentColor = cGreen;
+                    _lblSigTitle.ForeColor = _darkMode ? Color.FromArgb(72, 224, 134) : cGreen;
+                    _lblSigTitle.Text = ar
+                        ? "الجهاز جاهز الآن — يمكنك تثبيت جميع تعريفات الموبايل فوراً بدون إعادة تشغيل!"
+                        : "Ready! Windows allows installing all phone drivers right now (no restart needed).";
+                }
+                else if (_lastSigStatus.BcdNoIntegrityOn && !_lastSigStatus.SecureBootOn)
+                {
+                    _sigAccentColor = cOrange;
+                    _lblSigTitle.ForeColor = cOrange;
+                    _lblSigTitle.Text = ar
+                        ? "الإعداد جاهز ولكن يلزم الدخول لشاشة الإقلاع الزرقاء (رقم ٧) لتفعيله — اضغط الزرار البرتقالي بالأسفل!"
+                        : "Almost ready — click the orange button below to restart into the blue startup menu (press key 7)!";
+                }
+                else
+                {
+                    _sigAccentColor = cRed;
+                    _lblSigTitle.ForeColor = _darkMode ? Color.FromArgb(255, 110, 102) : cRed;
+                    _lblSigTitle.Text = ar
+                        ? "حماية توقيع التعريفات شغالة — لو هتثبت تعريفات صيانة قديمة اضغط تعطيل التوقيع بالأسفل أولاً!"
+                        : "Windows driver check is ON — click Disable below first if you need to install older phone drivers!";
+                }
+            }
+
+            int bw = _pnlSigBanner.Width;
+            if (_btnRefreshSig != null)
+            {
+                _btnRefreshSig.Location = ar ? new Point(12, 13) : new Point(bw - 144, 13);
+                _lblSigTitle.Location = ar ? new Point(152, 6) : new Point(16, 6);
+                _lblSigTitle.Size = new Size(bw - 168, 22);
+                _lblSigDetail.Location = ar ? new Point(152, 30) : new Point(16, 30);
+                _lblSigDetail.Size = new Size(bw - 168, 18);
+            }
+            _pnlSigBanner.Invalidate();
+        }
+
+        private async Task AddCustomFolderInteractiveAsync()
+        {
+            if (_running) return;
+            using (FolderBrowserDialog fbd = new FolderBrowserDialog())
+            {
+                fbd.Description = T(
+                    "Select the folder of the trusted program you want Windows Security to allow safely:",
+                    "اختر مجلد البرنامج الآمن والموثوق الذي تريد السماح له في حماية الويندوز:");
+                fbd.ShowNewFolderButton = false;
+                if (fbd.ShowDialog(this) != DialogResult.OK || string.IsNullOrWhiteSpace(fbd.SelectedPath))
+                    return;
+
+                string chosen = fbd.SelectedPath;
+                Tuple<bool, string> res = null;
+                await RunManualAsync("Add Safe Program Folder Exclusion", async () =>
+                {
+                    res = await SystemTasks.AddCustomSafeFolderExclusionAsync(chosen, _logger);
+                });
+
+                if (res != null && res.Item1)
+                {
+                    ShowMsg(
+                        "Folder allowed safely in Windows Security!\r\n\r\n" + chosen + "\r\n\r\nYour antivirus stays ON and will no longer delete or block files inside this program folder.",
+                        "تم السماح لمجلد البرنامج بنجاح في حماية الويندوز!\r\n\r\n" + chosen + "\r\n\r\nمضاد الفيروسات سيبقى شغالاً بأمان ولن يحذف ملفات هذا البرنامج بعد الآن.",
+                        "Folder Allowed", "تمت الإضافة بنجاح", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                }
+                else if (res != null && res.Item2 == "UNSAFE")
+                {
+                    ShowMsg(
+                        "Unsafe folder blocked for your protection!\r\n\r\nYou cannot allow an entire drive (like C:\\ or D:\\), the Windows folder, or your whole Downloads/Desktop folder.\r\n\r\nPlease select ONLY the specific folder of that single program.",
+                        "تم رفض المسار لحماية جهازك!\r\n\r\nلا يُسمح باستثناء قرص كامل أو مجلد الويندوز أو سطح المكتب بالكامل.\r\n\r\nبرجاء اختيار المجلد الخاص بالبرنامج فقط.",
+                        "Unsafe Folder Blocked", "مسار غير آمن", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                }
+                else
+                {
+                    ShowMsg(
+                        "Could not add the exclusion automatically. Make sure Windows Defender is active, or click 'Manual Exclusion Steps' in the Mobile Technicians tab.",
+                        "تعذرت إضافة الاستثناء تلقائياً. تأكد من أن برنامج الحماية يعمل، أو اضغط «خطوات الاستثناء اليدوي» في تبويب فنيي الموبايل.",
+                        "Exclusion Warning", "تنبيه", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                }
+            }
+        }
+
+        private void UpdateFirewallBadge()
+        {
+            if (_lblFwLiveStatus == null || _lblFwLiveStatus.IsDisposed) return;
+            bool fwOn = SystemTasks.IsWindowsFirewallAllProfilesOn();
+            _lblFwLiveStatus.RightToLeft = _arabicMode ? RightToLeft.Yes : RightToLeft.No;
+            _lblFwLiveStatus.TextAlign = ContentAlignment.MiddleLeft;
+            if (fwOn)
+            {
+                _lblFwLiveStatus.ForeColor = _darkMode ? Color.FromArgb(72, 224, 134) : cGreen;
+                _lblFwLiveStatus.Text = _arabicMode ? "جدار الحماية: مفعّل بالكامل" : "Windows Firewall: ON (All Profiles)";
+            }
+            else
+            {
+                _lblFwLiveStatus.ForeColor = _darkMode ? Color.FromArgb(255, 110, 102) : cRed;
+                _lblFwLiveStatus.Text = _arabicMode ? "جدار الحماية: متوقف أو غير مكتمل!" : "Windows Firewall: OFF / Partial!";
+            }
+        }
+
+        private void UpdateLiveBadge()
+        {
+            UpdateFirewallBadge();
+            if (_lblLiveState == null || _lblLiveState.IsDisposed) return;
+            string eng = DiagnosticsService.GetLiveSecuritySummary();
+            if (!_arabicMode)
+            {
+                _lblLiveState.RightToLeft = RightToLeft.No;
+                _lblLiveState.TextAlign = ContentAlignment.MiddleRight;
+                _lblLiveState.Text = eng;
+            }
+            else
+            {
+                bool wuOn = eng.IndexOf("WinUpdate: ON", StringComparison.OrdinalIgnoreCase) >= 0;
+                bool defOn = eng.IndexOf("Defender: ON", StringComparison.OrdinalIgnoreCase) >= 0;
+                _lblLiveState.RightToLeft = RightToLeft.Yes;
+                _lblLiveState.TextAlign = ContentAlignment.MiddleLeft;
+                _lblLiveState.Text = string.Format("التحديثات: {0}  |  الحماية: {1}", wuOn ? "مفعّل" : "متوقف", defOn ? "مفعّل" : "متوقف");
+            }
+        }
+
+        private void SetUiBusy(bool busy)
+        {
+            _running = busy;
+            if (_pnlTabs != null) _pnlTabs.Enabled = !busy;
+            if (_pnlPresets != null) _pnlPresets.Enabled = !busy;
+            if (_pnlOpt != null) _pnlOpt.Enabled = !busy;
+            if (_pnlTabMobile != null) _pnlTabMobile.Enabled = !busy;
+            _btnStart.Enabled = !busy;
+            _btnExit.Enabled = !busy;
+            _btnLang.Enabled = !busy;
+        }
+
+        // =========================================================================
+        // THEME ENGINE (Auto-Detects Windows Theme: Light=White+Orange | Dark=Black+Orange)
+        // =========================================================================
+        private void ApplyTheme(bool dark)
+        {
+            _darkMode = dark;
+            if (dark)
+            {
+                _cBg       = Color.FromArgb(20, 21, 26);
+                _cHeader   = Color.FromArgb(23, 24, 29);
+                _cCard     = Color.FromArgb(30, 32, 39);
+                _cBorder   = Color.FromArgb(48, 51, 63);
+                _cText     = Color.FromArgb(240, 242, 246);
+                _cMuted    = Color.FromArgb(156, 163, 180);
+                _cLogBg    = Color.FromArgb(13, 14, 18);
+                _cSlateBtn = Color.FromArgb(52, 55, 68);
+            }
+            else
+            {
+                _cBg       = Color.FromArgb(246, 247, 250);
+                _cHeader   = Color.White;
+                _cCard     = Color.White;
+                _cBorder   = Color.FromArgb(224, 228, 236);
+                _cText     = Color.FromArgb(26, 29, 36);
+                _cMuted    = Color.FromArgb(95, 103, 120);
+                _cLogBg    = Color.FromArgb(252, 252, 254);
+                _cSlateBtn = Color.FromArgb(62, 68, 82);
+            }
+
+            BackColor = _cBg;
+            ForeColor = _cText;
+            BackgroundImage = dark ? _bgDark : _bgLight;
+            BackgroundImageLayout = ImageLayout.Stretch;
+
+            _pnlHeader.BackColor = _cHeader;
+            if (_pnlTabs != null) _pnlTabs.BackColor = Color.Transparent;
+            if (_pnlTabWin != null) _pnlTabWin.BackColor = Color.Transparent;
+            if (_pnlTabMobile != null) _pnlTabMobile.BackColor = Color.Transparent;
+            _pnlPresets.BackColor = _cCard;
+            _pnlOpt.BackColor = Color.Transparent;
+            if (_pnlSigBanner != null) { _pnlSigBanner.BackColor = _cCard; _pnlSigBanner.Invalidate(); }
+
+            if (_picLogo != null) _picLogo.Image = dark ? _logoDark : _logoLight;
+            _lblTagline.ForeColor = _cMuted;
+            _lblOs.ForeColor = _cText;
+            _lblLiveState.ForeColor = cOrange;
+            _lblPresetsTitle.ForeColor = cOrange;
+            _lblStatus.ForeColor = _cText;
+            _lblPercent.ForeColor = cOrange;
+            _lblFooter.ForeColor = _cMuted;
+            if (_lblSigDetail != null) _lblSigDetail.ForeColor = _cMuted;
+
+            _btnTheme.BackColor = dark ? Color.FromArgb(52, 55, 68) : Color.FromArgb(30, 32, 40);
+            _btnTheme.Text = _arabicMode ? (dark ? "الوضع النهاري" : "الوضع الليلي") : (dark ? "Light Mode" : "Dark Mode");
+
+            foreach (Panel c in _cards) { c.BackColor = _cCard; c.Invalidate(); }
+            foreach (Label t in _cardTitles) t.ForeColor = cOrange;
+            foreach (Label m in _mutedLabels) m.ForeColor = _cMuted;
+            foreach (Control tc in _textControls) tc.ForeColor = _cText;
+            foreach (Button sb in _slateButtons) sb.BackColor = _cSlateBtn;
+
+            _chkRenameC.ForeColor = dark ? Color.FromArgb(255, 178, 90) : Color.FromArgb(196, 78, 0);
+            _chkBetaUpload.ForeColor = dark ? Color.FromArgb(255, 178, 90) : Color.FromArgb(196, 78, 0);
+
+            _logBox.BackColor = _cLogBg;
+            _logBox.ForeColor = _cText;
+
+            UpdateTabButtonsStyle();
+            RefreshDriverSignatureBannerText();
+            UpdateFirewallBadge();
+
+            _pnlHeader.Invalidate();
+            _pnlPresets.Invalidate();
+            Invalidate();
+        }
+
+        // =========================================================================
+        // FULL LIVE BILINGUAL ENGINE (100% Pure English LTR <-> 100% Pure Arabic RTL)
+        // =========================================================================
+        private void ApplyLanguage(bool ar)
+        {
+            _arabicMode = ar;
+            _tip.ToolTipTitle = ar ? "شرح الخيار" : "iBOGY Info";
+
+            Text = ar
+                ? "مجموعة أدوات تظبيط الويندوز وصيانة الموبايل — الإصدار التجريبي"
+                : string.Format("iBOGY Optimizer & Mobile Tech Toolkit ({0}) - {1}", AppConfig.Version, AppConfig.Brand);
+
+            // Header controls (clean top bar — zero tooltip clutter on obvious header buttons!)
+            _lblTagline.RightToLeft = ar ? RightToLeft.Yes : RightToLeft.No;
+            _lblTagline.TextAlign = ContentAlignment.MiddleCenter;
+            _lblTagline.Text = ar
+                ? "تظبيط الويندوز والإنقاذ من الفيروسات وتعريفات الموبايل"
+                : "Windows Setup, Antivirus Rescue & Phone Drivers";
+
+            _btnLang.RightToLeft = ar ? RightToLeft.No : RightToLeft.Yes;
+            _btnLang.Text = ar ? "English" : "العربية";
+            _tip.SetToolTip(_btnLang, "");
+
+            _btnTheme.RightToLeft = ar ? RightToLeft.Yes : RightToLeft.No;
+            _btnTheme.Text = ar ? (_darkMode ? "الوضع النهاري" : "الوضع الليلي") : (_darkMode ? "Light Mode" : "Dark Mode");
+            _tip.SetToolTip(_btnTheme, "");
+
+            _btnDonate.RightToLeft = ar ? RightToLeft.Yes : RightToLeft.No;
+            _btnDonate.Text = ar ? "ادعم البرنامج" : "Donate";
+            _tip.SetToolTip(_btnDonate, "");
+
+            _lblOs.RightToLeft = ar ? RightToLeft.Yes : RightToLeft.No;
+            _lblOs.TextAlign = ar ? ContentAlignment.MiddleLeft : ContentAlignment.MiddleRight;
+            _lblOs.Text = ar
+                ? string.Format("{0}  |  مدير النظام", _profile.IsWin11 ? "ويندوز ١١" : "ويندوز ١٠")
+                : string.Format("{0} (Build {1}) | Admin", _profile.OSTag, _profile.OSBuild);
+            UpdateLiveBadge();
+
+            // 2-Tab Navigation Strip (RTL mirrors tab order right-to-left naturally!)
+            if (_btnTabWin != null && _btnTabMobile != null)
+            {
+                _btnTabWin.Location    = new Point(ar ? 497 : 0, 0);
+                _btnTabMobile.Location = new Point(ar ? 0 : 497, 0);
+            }
+
+            // Presets bar title
+            _lblPresetsTitle.RightToLeft = ar ? RightToLeft.Yes : RightToLeft.No;
+            _lblPresetsTitle.Text = ar ? "الأوضاع:" : "Presets:";
+
+            // Cards (flip accent bar side, title side, and '!' help button side cleanly!)
+            foreach (LangCardMeta cm in _langCards)
+            {
+                cm.Title.RightToLeft = ar ? RightToLeft.Yes : RightToLeft.No;
+                cm.Title.TextAlign = ContentAlignment.MiddleLeft; // WinForms mirrors MiddleLeft -> RIGHT in RTL!
+                cm.Title.Text = ar ? cm.ArTitle : cm.EnTitle;
+                cm.Title.Location = ar ? new Point(28, 5) : new Point(12, 5);
+                if (cm.InfoBtn != null)
+                {
+                    cm.InfoBtn.Location = ar ? new Point(6, 5) : new Point(cm.Card.Width - 24, 5);
+                    _tip.SetToolTip(cm.InfoBtn, ar ? cm.ArHelp : cm.EnHelp);
+                }
+                cm.Card.Invalidate();
+            }
+
+            // All registered bilingual controls (radios, checkboxes, buttons, labels)
+            foreach (LangCtrlMeta m in _langCtrls)
+            {
+                m.Ctrl.RightToLeft = ar ? RightToLeft.Yes : RightToLeft.No;
+                m.Ctrl.Text = ar ? m.ArText : m.EnText;
+
+                string tipTxt = (ar ? m.ArTip : m.EnTip) ?? "";
+                _tip.SetToolTip(m.Ctrl, tipTxt);
+
+                if (m.IsCardOption && m.ParentCard != null)
+                {
+                    int cw = m.ParentCard.Width;
+                    if (m.IsBetaCheck)
+                    {
+                        m.Ctrl.Location = ar ? new Point(32, m.Ctrl.Top) : new Point(12, m.Ctrl.Top);
+                        m.Ctrl.Size = new Size(cw - 44, m.Ctrl.Height);
+                    }
+                    else
+                    {
+                        m.Ctrl.Location = ar ? new Point(10, m.Ctrl.Top) : new Point(12 + m.Indent, m.Ctrl.Top);
+                        m.Ctrl.Size = new Size(cw - 22 - m.Indent, m.Ctrl.Height);
+                    }
+                }
+                else if (m.Ctrl is Label)
+                {
+                    ((Label)m.Ctrl).TextAlign = m.IsMultiline ? ContentAlignment.TopLeft : ContentAlignment.MiddleLeft;
+                }
+                m.Ctrl.Invalidate();
+            }
+
+            // Beta Privacy '!' icon placement (LEFT in Arabic, RIGHT in English)
+            if (_btnBetaInfo != null && _btnBetaInfo.Parent != null)
+            {
+                _btnBetaInfo.Location = ar ? new Point(8, 94) : new Point(_btnBetaInfo.Parent.Width - 28, 94);
+                _tip.SetToolTip(_btnBetaInfo, GetBetaPrivacyText(ar));
+            }
+
+            // Detected sources line + Driver Signature banner + Firewall badge
+            UpdateDetectedCount();
+            RefreshDriverSignatureBannerText();
+            UpdateFirewallBadge();
+
+            // Status bar text (always switches cleanly between English & Arabic even mid-check!)
+            if (_lblStatus != null)
+            {
+                _lblStatus.RightToLeft = ar ? RightToLeft.Yes : RightToLeft.No;
+                _lblStatus.TextAlign = ContentAlignment.MiddleLeft;
+                if (!_running)
+                {
+                    _lblStatus.Text = ar ? "البرنامج جاهز للتشغيل." : "Ready.";
+                }
+                else
+                {
+                    _lblStatus.Text = ar
+                        ? (!string.IsNullOrEmpty(_lastStatusAr) ? _lastStatusAr : "جاري التنفيذ...")
+                        : (!string.IsNullOrEmpty(_lastStatusEn) ? _lastStatusEn : "Working...");
+                }
+            }
+
+            // Footer
+            _lblFooter.RightToLeft = RightToLeft.No;
+            _lblFooter.TextAlign = ContentAlignment.MiddleLeft;
+            _lblFooter.Text = string.Format("iBOGY {0} ({1})  -  For Mobile Services & PC Setup   |   Log: {2}", AppConfig.Version, AppConfig.Brand, _logger.LogFile);
+        }
+
+        private static string GetBetaPrivacyText(bool ar)
+        {
+            if (ar)
+            {
+                return "شرح الخصوصية والأمان لتقارير النسخة التجريبية:\r\n\r\n" +
+                       "١) إيه اللي بيتبعت بالظبط؟\r\n" +
+                       "   • مجرد تقرير بخطوات البرنامج عشان لو حصلت معاك أي مشكلة نشوف سببها ونصلحها في التحديث الجاي.\r\n\r\n" +
+                       "٢) إيه اللي مستحيل يخرج من جهازك نهائياً؟\r\n" +
+                       "   • مستحيل يتبعت أي ملف شخصي أو صورة أو كلمة سر.\r\n" +
+                       "   • البرنامج بيمسح اسم جهازك واسم المستخدم وبيانات شبكتك تلقائياً قبل الإرسال.\r\n\r\n" +
+                       "٣) اختياري تماماً: تقدر تشيل علامة الصح في أي وقت قبل ما تبدأ.";
+            }
+            return "Beta Report Privacy & Safety:\r\n\r\n" +
+                   "1) What is sent?\r\n" +
+                   "   - Only a simple report of which steps worked or failed on your PC so we can fix any problems quickly.\r\n\r\n" +
+                   "2) What NEVER leaves your PC?\r\n" +
+                   "   - None of your personal files, documents, photos, or passwords are ever touched.\r\n" +
+                   "   - Your computer name, username, and home network details are automatically erased before sending.\r\n\r\n" +
+                   "3) Completely Optional: You can uncheck this box anytime before starting.";
+        }
+
+        // =========================================================================
+        // BILINGUAL UI FACTORY HELPERS
+        // =========================================================================
+        private Label NewLabel(Control parent, string text, int x, int y, Font font, Color color, bool autoSize, int w, int h)
+        {
+            Label l = new Label
+            {
+                Text = text,
+                UseMnemonic = false,
+                TextAlign = ContentAlignment.MiddleLeft,
+                Location = new Point(x, y),
+                Font = font,
+                ForeColor = color,
+                BackColor = Color.Transparent,
+                AutoSize = autoSize
+            };
+            if (!autoSize) l.Size = new Size(w, h);
+            parent.Controls.Add(l);
+            return l;
+        }
+
+        private Label NewBilingualMutedLabel(Control parent, string en, string ar, int x, int y, int w, int h, float fontPt)
+        {
+            Label l = NewLabel(parent, en, x, y, new Font("Segoe UI", fontPt), _cMuted, false, w, h);
+            _mutedLabels.Add(l);
+            _langCtrls.Add(new LangCtrlMeta { Ctrl = l, EnText = en, ArText = ar });
+            return l;
+        }
+
+        private Panel NewBilingualCard(Control parent, string enTitle, string arTitle, int x, int y, int w, int h, string enHelp, string arHelp)
+        {
+            Panel p = new Panel { Location = new Point(x, y), Size = new Size(w, h) };
+            p.Paint += (s, e) =>
+            {
+                using (Pen pen = new Pen(_cBorder, 1))
+                    e.Graphics.DrawRectangle(pen, 0, 0, p.Width - 1, p.Height - 1);
+                using (SolidBrush br = new SolidBrush(cOrange))
+                    e.Graphics.FillRectangle(br, _arabicMode ? (p.Width - 3) : 0, 0, 3, p.Height);
+            };
+            parent.Controls.Add(p);
+            _cards.Add(p);
+
+            Label tl = NewLabel(p, enTitle, 12, 5, new Font("Segoe UI Semibold", 9.1f), cOrange, false, w - 40, 20);
+            _cardTitles.Add(tl);
+
+            Button infoBtn = null;
+            if (!string.IsNullOrEmpty(enHelp) || !string.IsNullOrEmpty(arHelp))
+            {
+                infoBtn = new Button
+                {
+                    Text = "!",
+                    UseMnemonic = false,
+                    Location = new Point(w - 24, 5),
+                    Size = new Size(18, 18),
+                    FlatStyle = FlatStyle.Flat,
+                    BackColor = cOrange,
+                    ForeColor = Color.White,
+                    Font = new Font("Segoe UI Bold", 7.8f, FontStyle.Bold),
+                    Cursor = Cursors.Hand,
+                    TabStop = false
+                };
+                infoBtn.FlatAppearance.BorderSize = 0;
+                infoBtn.Click += (s, e) => ShowMsg(enHelp, arHelp, enTitle, arTitle, MessageBoxButtons.OK, MessageBoxIcon.Information);
+                p.Controls.Add(infoBtn);
+            }
+
+            _langCards.Add(new LangCardMeta
+            {
+                Card = p, Title = tl, InfoBtn = infoBtn,
+                EnTitle = enTitle, ArTitle = arTitle, EnHelp = enHelp, ArHelp = arHelp
+            });
+            return p;
+        }
+
+        private RadioButton NewBilingualRadio(Panel card, string en, string ar, int y, bool chk, string enTip, string arTip)
+        {
+            RadioButton r = new RadioButton
+            {
+                Text = en,
+                UseMnemonic = false,
+                CheckAlign = ContentAlignment.MiddleLeft,
+                TextAlign = ContentAlignment.MiddleLeft,
+                AutoSize = false,
+                Location = new Point(12, y),
+                Size = new Size(card.Width - 22, 20),
+                BackColor = Color.Transparent,
+                Checked = chk
+            };
+            card.Controls.Add(r);
+            _textControls.Add(r);
+            _langCtrls.Add(new LangCtrlMeta { Ctrl = r, ParentCard = card, EnText = en, ArText = ar, EnTip = enTip, ArTip = arTip, IsCardOption = true });
+            return r;
+        }
+
+        private CheckBox NewBilingualCheck(Panel card, string en, string ar, int y, int indent, bool chk, string enTip, string arTip, bool isBeta)
+        {
+            CheckBox c = new CheckBox
+            {
+                Text = en,
+                UseMnemonic = false,
+                CheckAlign = ContentAlignment.MiddleLeft,
+                TextAlign = ContentAlignment.MiddleLeft,
+                AutoSize = false,
+                Location = new Point(12 + indent, y),
+                Size = new Size(card.Width - 22 - indent, 19),
+                BackColor = Color.Transparent,
+                Checked = chk
+            };
+            card.Controls.Add(c);
+            _textControls.Add(c);
+            _langCtrls.Add(new LangCtrlMeta { Ctrl = c, ParentCard = card, EnText = en, ArText = ar, EnTip = enTip, ArTip = arTip, Indent = indent, IsCardOption = true, IsBetaCheck = isBeta });
+            return c;
+        }
+
+        private Button NewBilingualButton(Control parent, string en, string ar, int x, int y, int w, int h, Color back, float pt, bool isSlate, string enTip, string arTip)
+        {
+            Button b = new Button
+            {
+                Text = en,
+                UseMnemonic = false,
+                Location = new Point(x, y),
+                Size = new Size(w, h),
+                FlatStyle = FlatStyle.Flat,
+                BackColor = back,
+                ForeColor = Color.White,
+                Font = new Font("Segoe UI Semibold", pt),
+                Cursor = Cursors.Hand
+            };
+            b.FlatAppearance.BorderSize = 0;
+            if (!string.IsNullOrEmpty(enTip) || !string.IsNullOrEmpty(arTip))
+            {
+                if (w >= 85 && parent != _pnlTabs)
+                {
+                    b.Paint += (s, e) =>
+                    {
+                        e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
+                        int d = 11;
+                        int bx = _arabicMode ? 3 : (b.Width - d - 3);
+                        Rectangle cr = new Rectangle(bx, 2, d, d);
+                        using (SolidBrush br = new SolidBrush(Color.FromArgb(72, 255, 255, 255)))
+                            e.Graphics.FillEllipse(br, cr);
+                        using (Font f = new Font("Segoe UI", 6.8f, FontStyle.Bold))
+                        using (SolidBrush tb = new SolidBrush(Color.FromArgb(230, 255, 255, 255)))
+                        using (StringFormat sf = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center })
+                            e.Graphics.DrawString("!", f, tb, cr, sf);
+                    };
+                }
+            }
+            parent.Controls.Add(b);
+            if (isSlate) _slateButtons.Add(b);
+            _langCtrls.Add(new LangCtrlMeta { Ctrl = b, EnText = en, ArText = ar, EnTip = enTip, ArTip = arTip });
+            return b;
+        }
+
+        private Button NewRawButton(Control parent, string text, int x, int y, int w, int h, Color back, float pt, bool rtl)
+        {
+            Button b = new Button
+            {
+                Text = text,
+                UseMnemonic = false,
+                RightToLeft = rtl ? RightToLeft.Yes : RightToLeft.No,
+                Location = new Point(x, y),
+                Size = new Size(w, h),
+                FlatStyle = FlatStyle.Flat,
+                BackColor = back,
+                ForeColor = Color.White,
+                Font = new Font("Segoe UI Semibold", pt),
+                Cursor = Cursors.Hand
+            };
+            b.FlatAppearance.BorderSize = 0;
+            parent.Controls.Add(b);
+            return b;
+        }
+
+        private string DetectDefaultInstallDir()
+        {
+            string[] cands = new string[] { Path.Combine(_appDir, "Installers"), Path.Combine(_appDir, @"After Windows\Installers") };
+            foreach (string c in cands) { if (Directory.Exists(c)) return c; }
+            return Path.Combine(_appDir, "Installers");
+        }
+
+        private string GetDriversDir()
+        {
+            return Path.Combine(_appDir, "Drivers");
+        }
+
+        private Label NewBilingualBodyLabel(Control parent, string en, string ar, int x, int y, int w, int h, float fontPt)
+        {
+            Label l = NewLabel(parent, en, x, y, new Font("Segoe UI", fontPt), _cText, false, w, h);
+            l.TextAlign = ContentAlignment.TopLeft;
+            _textControls.Add(l);
+            _langCtrls.Add(new LangCtrlMeta { Ctrl = l, EnText = en, ArText = ar, IsMultiline = true });
+            return l;
+        }
+
+        private async Task RefreshDetectedCountsAsync(bool applyInitialDriverCheck)
+        {
+            string locDir = DetectDefaultInstallDir();
+            string drvDir = GetDriversDir();
+            _autoLocalDir = locDir;
+            Tuple<int, int> counts = await Task.Run(() =>
+            {
+                int dCnt = SystemTasks.CountMobileDriverFiles(drvDir);
+                int lCnt = 0;
+                try
+                {
+                    if (Directory.Exists(locDir) && Directory.GetFiles(locDir).Length > 0)
+                        lCnt = OnlinePackageManager.BuildLocalInstallPlan(locDir).Count;
+                }
+                catch { }
+                return Tuple.Create(dCnt, lCnt);
+            });
+            _cachedDrvFileCount = counts.Item1;
+            _cachedLocalPkgCount = counts.Item2;
+            if (applyInitialDriverCheck && _cachedDrvFileCount > 0 && _chkMobileDrv != null)
+                _chkMobileDrv.Checked = true;
+            UpdateDetectedCount();
+        }
+
+        private void UpdateDetectedCount()
+        {
+            if (string.IsNullOrEmpty(_autoLocalDir)) _autoLocalDir = DetectDefaultInstallDir();
+            int drvCnt = (_cachedDrvFileCount >= 0) ? _cachedDrvFileCount : 0;
+            bool hasCloudExtras = !string.IsNullOrWhiteSpace(_config.InstallersDriveFolderUrl) || !string.IsNullOrWhiteSpace(_config.ManifestUrl) || File.Exists(Path.Combine(_appDir, "manifest.json"));
+            bool hasOnlineDrv = !string.IsNullOrWhiteSpace(_config.MobileDriversPackUrl) || !string.IsNullOrWhiteSpace(_config.MobileDriversEftPackUrl);
+            bool hasLocal = (_cachedLocalPkgCount > 0) || (_cachedLocalPkgCount < 0 && Directory.Exists(_autoLocalDir) && Directory.GetFiles(_autoLocalDir).Length > 0);
+
+            _lblDetected.RightToLeft = _arabicMode ? RightToLeft.Yes : RightToLeft.No;
+            _lblDetected.TextAlign = ContentAlignment.MiddleLeft;
+            if (_arabicMode)
+            {
+                string drvText = drvCnt > 0 ? " — تعريفات محلية جاهزة" : (hasOnlineDrv ? " — تعريفات سحابية جاهزة" : "");
+                if (hasLocal)
+                {
+                    _lblDetected.Text = "حزم محلية والمصادر الرسمية جاهزة" + drvText;
+                    _lblDetected.ForeColor = cGreen;
+                }
+                else
+                {
+                    _lblDetected.Text = (hasCloudExtras ? "المصادر الرسمية والنسخ الاحتياطية جاهزة" : "المصادر الرسمية جاهزة للتثبيت") + drvText;
+                    _lblDetected.ForeColor = cOrange;
+                }
+            }
+            else
+            {
+                string drvText = drvCnt > 0 ? (" | Local Drivers: " + drvCnt) : (hasOnlineDrv ? " | Cloud Drivers Ready" : "");
+                if (hasLocal)
+                {
+                    int cnt = (_cachedLocalPkgCount > 0) ? _cachedLocalPkgCount : 1;
+                    _lblDetected.Text = string.Format("Ready: {0} local + Official & Cloud{1}", cnt, drvText);
+                    _lblDetected.ForeColor = cGreen;
+                }
+                else
+                {
+                    _lblDetected.Text = (hasCloudExtras ? "Online: Official Sources + Cloud Backup" : "Online: Official Sources Ready") + drvText;
+                    _lblDetected.ForeColor = cOrange;
+                }
+            }
+
+            if (_lblMobDrvSource != null)
+            {
+                _lblMobDrvSource.RightToLeft = _arabicMode ? RightToLeft.Yes : RightToLeft.No;
+                _lblMobDrvSource.TextAlign = ContentAlignment.MiddleLeft;
+                if (_arabicMode)
+                {
+                    _lblMobDrvSource.Text = drvCnt > 0
+                        ? "حالة التعريفات: مجلد التعريفات المحلي جاهز مع المصادر الرسمية"
+                        : (hasOnlineDrv ? "حالة التعريفات: الحزمة السحابية والمصادر الرسمية جاهزة للتنزيل" : "حالة التعريفات: المصادر الرسمية جاهزة للتنزيل");
+                }
+                else
+                {
+                    _lblMobDrvSource.Text = drvCnt > 0
+                        ? string.Format("Drivers Ready: {0} local file(s) + Official Online Sources", drvCnt)
+                        : (hasOnlineDrv ? "Drivers Ready: Official Online + Cloud Drivers Pack" : "Drivers Ready: Official Online Sources");
+                }
+                _lblMobDrvSource.ForeColor = drvCnt > 0 ? cGreen : cOrange;
+            }
+        }
+
+        // =========================================================================
+        // BUILD UI (1020 x 756 - 3 Dedicated Tabs + Default EN / Auto-AR + Light/Dark)
+        // =========================================================================
+        private void BuildUi()
+        {
+            ClientSize = new Size(1020, 756);
+            StartPosition = FormStartPosition.CenterScreen;
+            FormBorderStyle = FormBorderStyle.FixedSingle;
+            MaximizeBox = false;
+            Font = new Font("Segoe UI", 8.5f);
+
+            Rectangle wa = Screen.PrimaryScreen.WorkingArea;
+            if (wa.Height < 780) { AutoScroll = true; Height = Math.Max(560, wa.Height - 10); }
+
+            // ---- Header (1020 x 60) ----
+            _pnlHeader = new Panel { Location = new Point(0, 0), Size = new Size(1020, 60) };
+            _pnlHeader.Paint += (s, e) =>
+            {
+                using (SolidBrush br = new SolidBrush(cOrange))
+                    e.Graphics.FillRectangle(br, 0, _pnlHeader.Height - 3, _pnlHeader.Width, 3);
+            };
+            Controls.Add(_pnlHeader);
+
+            _picLogo = new PictureBox { Location = new Point(16, 7), Size = new Size(124, 46), SizeMode = PictureBoxSizeMode.Zoom, BackColor = Color.Transparent };
+            _pnlHeader.Controls.Add(_picLogo);
+
+            _lblTagline = NewLabel(_pnlHeader, "", 144, 20, new Font("Segoe UI Semibold", 8.4f), _cMuted, false, 330, 22);
+            _lblTagline.TextAlign = ContentAlignment.MiddleCenter;
+
+            _btnLang   = NewRawButton(_pnlHeader, "العربية",   480, 14, 76,  30, cTeal, 8.6f, true);
+            _btnTheme  = NewRawButton(_pnlHeader, "Dark Mode", 562, 14, 98,  30, Color.FromArgb(30, 32, 40), 8.3f, false);
+            _btnDonate = NewRawButton(_pnlHeader, "Donate",    666, 14, 112, 30, cOrange, 8.5f, false);
+
+            _lblOs = NewLabel(_pnlHeader, "", 784, 9, new Font("Segoe UI Semibold", 8.6f), _cText, false, 220, 20);
+            _lblLiveState = NewLabel(_pnlHeader, "", 784, 31, new Font("Segoe UI Semibold", 8.1f), cOrange, false, 220, 20);
+
+            _btnLang.Click += (s, e) => ApplyLanguage(!_arabicMode);
+            _btnTheme.Click += (s, e) => ApplyTheme(!_darkMode);
+            _btnDonate.Click += (s, e) => { using (DonateDialog dlg = new DonateDialog(_config, Icon, _darkMode, _arabicMode)) dlg.ShowDialog(this); };
+
+            // ---- 2-Tab Navigation Strip (y = 63, h = 30 — clean top tabs, zero tooltip clutter) ----
+            _pnlTabs = new Panel { Location = new Point(16, 63), Size = new Size(988, 30), BackColor = Color.Transparent };
+            Controls.Add(_pnlTabs);
+
+            _btnTabWin    = NewBilingualButton(_pnlTabs, "Windows Setup & Optimizer", "تظبيط الويندوز والبرامج", 0, 0, 491, 28, cOrange, 9.2f, false, "", "");
+            _btnTabMobile = NewBilingualButton(_pnlTabs, "Mobile Software Technicians", "فنيين صيانة الموبايل", 497, 0, 491, 28, Color.White, 9.2f, false, "", "");
+
+            _btnTabWin.Click    += (s, e) => SwitchTab(0);
+            _btnTabMobile.Click += async (s, e) => { SwitchTab(1); UpdateFirewallBadge(); await RefreshDriverSignatureBannerAsync(false); };
+
+            // ---- Tab 1 Container: Windows Setup & Optimizer (y = 96, h = 476) ----
+            _pnlTabWin = new Panel { Location = new Point(0, 96), Size = new Size(1020, 476), BackColor = Color.Transparent };
+            Controls.Add(_pnlTabWin);
+
+            // ---- Quick Presets Bar inside Tab 1 ----
+            _pnlPresets = new Panel { Location = new Point(16, 0), Size = new Size(988, 34) };
+            _pnlPresets.Paint += (s, e) => { using (Pen pen = new Pen(_cBorder, 1)) e.Graphics.DrawRectangle(pen, 0, 0, _pnlPresets.Width - 1, _pnlPresets.Height - 1); };
+            _pnlTabWin.Controls.Add(_pnlPresets);
+            _lblPresetsTitle = NewLabel(_pnlPresets, "Presets:", 10, 8, new Font("Segoe UI Semibold", 8.8f), cOrange, true, 0, 0);
+
+            Button btnPresetFull  = NewBilingualButton(_pnlPresets, "Full Setup", "الإعداد الكامل", 68, 4, 114, 26, cOrange, 8.2f, false, "", "");
+            Button btnPresetApps  = NewBilingualButton(_pnlPresets, "Apps Only", "البرامج فقط", 188, 4, 138, 26, cTeal, 8.2f, false, "", "");
+            Button btnPresetLtsc  = NewBilingualButton(_pnlPresets, "Fix Lite Windows", "إصلاح النسخ المعدلة", 332, 4, 144, 26, cPurple, 8.2f, false,
+                "Use this if you installed a light or modified Windows copy where some programs, printers, or updates fail to work.",
+                "استخدم هذا الوضع لو نسخة الويندوز عندك خفيفة أو معدّلة وفيها برامج أو خدمات مش راضية تشتغل.");
+            Button btnVirusRescue = NewBilingualButton(_pnlPresets, "Virus Rescue & Repair", "إنقاذ من الفيروسات", 482, 4, 174, 26, Color.FromArgb(202, 34, 34), 8.2f, false,
+                "Rescues a virus-damaged PC without reinstalling Windows:\r\n1) Turns Windows Security & Firewall back ON and scans your PC for viruses.\r\n2) Temporarily clears hidden antivirus exceptions (saving a backup so you can restore your safe games/apps later).\r\n3) Repairs damaged Windows files and essential program support files so your apps open normally again.",
+                "ينقذ جهازك من الفيروسات من غير ما تعمل ويندوز جديد:\r\n١) يشغّل حماية الويندوز وجدار الحماية من جديد ويعمل فحص للفيروسات.\r\n٢) يمسح أي استثناءات مخفية مؤقتاً عشان الفيروس ميستخباش (مع حفظ قائمة ببرامجك وألعابك عشان ترجّعها بضغطة واحدة بعد الفحص).\r\n٣) يصلّح ملفات الويندوز وملفات تشغيل البرامج التالفة عشان برامجك تفتح طبيعي.");
+            Button btnOpenLogTop  = NewBilingualButton(_pnlPresets, "Open Log", "فتح التقرير", 664, 4, 148, 26, Color.Gray, 8.2f, true, "", "");
+            Button btnUploadTop   = NewBilingualButton(_pnlPresets, "Send Error Report", "رفع التقرير", 820, 4, 156, 26, cOrangeDeep, 8.2f, false,
+                "Sends a simple report of any error that happened in iBOGY (no personal files, photos, or names are ever sent) so we can fix it.",
+                "إرسال تقرير بسيط بأي خطأ ظهر معاك في البرنامج (بدون أي ملفات شخصية أو صور أو أسماء نهائياً) عشان نصلّحه.");
+
+            // ---- Main 3-Column Workspace inside Tab 1 (y = 38, h = 438) ----
+            _pnlOpt = new Panel { Location = new Point(0, 38), Size = new Size(1020, 438), BackColor = Color.Transparent };
+            _pnlTabWin.Controls.Add(_pnlOpt);
+
+            // === COLUMN 1 (x = 16, w = 316, h = 438) ===
+            Panel cardWU = NewBilingualCard(_pnlOpt, "Windows Update", "تحديثات الويندوز", 16, 0, 316, 90, "", "");
+            _rbWUKeep = NewBilingualRadio(cardWU, "Keep Current",             "ترك الإعدادات الحالية كما هي", 25, false, "", "");
+            _rbWUOn   = NewBilingualRadio(cardWU, "Enable Updates & Drivers", "تشغيل التحديثات والتعريفات",  45, true,  "", "");
+            _rbWUOff  = NewBilingualRadio(cardWU, "Stop Automatic Updates",   "إيقاف التحديثات التلقائية",   65, false,
+                "Stops Windows from downloading large updates in the background or restarting your PC unexpectedly.",
+                "يمنع الويندوز من سحب الإنترنت في التحديثات التلقائية أو عمل إعادة تشغيل مفاجئة.");
+
+            Panel cardDef = NewBilingualCard(_pnlOpt, "Windows Antivirus Protection", "الحماية من الفيروسات", 16, 95, 316, 90,
+                "iBOGY is completely safe and keeps your built-in Windows antivirus ON to protect your files.\r\nIf your antivirus was turned off by a virus, iBOGY will offer to fix it and scan your PC first.",
+                "البرنامج آمن تماماً ويحافظ على تشغيل مضاد الفيروسات لحماية ملفاتك.\r\nولو الحماية كانت متوقفة بسبب فيروس، البرنامج هيعرض عليك يصلّحها ويفحص الجهاز أولاً.");
+            _rbDefKeep = NewBilingualRadio(cardDef, "Keep Current",               "ترك الحماية الحالية كما هي",  25, false, "", "");
+            _rbDefOn   = NewBilingualRadio(cardDef, "Keep Antivirus ON (Safe)",   "تشغيل وإصلاح الحماية (آمن)", 45, true,  "", "");
+            _rbDefOff  = NewBilingualRadio(cardDef, "Turn Off Temporarily",       "إيقاف الحماية مؤقتاً",        65, false,
+                "To turn Windows Antivirus off, Windows requires you to turn off 'Tamper Protection' inside Windows Security settings first.",
+                "لإيقاف الحماية مؤقتاً، يشترط الويندوز أن تقفل زر الحماية من العبث من داخل إعدادات أمان الويندوز أولاً.");
+
+            Panel cardNet = NewBilingualCard(_pnlOpt, "Internet Connection Type", "نوع توصيل الإنترنت", 16, 190, 316, 94, "", "");
+            _rbWifi = NewBilingualRadio(cardNet, "Wi-Fi Only",          "واي فاي فقط",               25, false, "", "");
+            _rbLan  = NewBilingualRadio(cardNet, "Cable Only",          "كابل إنترنت فقط",           47, false, "", "");
+            _rbBoth = NewBilingualRadio(cardNet, "Both Wi-Fi & Cable",  "واي فاي وكابل إنترنت معاً", 69, true,  "", "");
+
+            Panel cardReg = NewBilingualCard(_pnlOpt, "Egypt, Arabic & Clock", "مصر واللغة العربية والساعة", 16, 289, 316, 149,
+                "Sets your PC clock automatically to Cairo time (with seconds shown on the taskbar), adds English + Arabic keyboards, and fixes garbled Arabic letters in older files and programs.",
+                "يضبط الساعة والتاريخ تلقائياً على توقيت القاهرة مع إظهار الثواني، ويضيف الكيبورد العربي مع الإنجليزي، ويحل مشكلة ظهور الحروف العربية كرموز غريبة في البرامج والملفات القديمة.");
+            _chkEgypt     = NewBilingualCheck(cardReg, "Egypt Country, Cairo Clock & Ar/En Keyboard", "ضبط دولة مصر وتوقيت القاهرة والكيبورد العربي", 26, 0,  true, "", "", false);
+            _chkSysLocale = NewBilingualCheck(cardReg, "Fix Garbled Arabic in Older Programs",        "إصلاح الحروف العربية الغريبة في البرامج القديمة", 47, 14, true,
+                "Fixes unreadable symbols when opening older Arabic files or programs (takes effect after restarting your PC).",
+                "يحل مشكلة ظهور رموز وعلامات استفهام بدل الكلام العربي في بعض البرامج القديمة (يظهر مفعوله بعد إعادة التشغيل).", false);
+            _chkLangFod   = NewBilingualCheck(cardReg, "Download Missing Ar/En Language Files",       "تحميل ملفات دعم العربية والإنجليزية الناقصة", 68, 14, true,
+                "Downloads official Microsoft language files if your Windows copy is missing full Arabic or English typing support.",
+                "ينزّل ملفات دعم الكتابة والقراءة للعربي والإنجليزي من مايكروسوفت لو كانت ناقصة في نسختك.", false);
+
+            _chkBetaUpload = NewBilingualCheck(cardReg, "Send Anonymous Error Report (Beta)", "إرسال تقرير الأخطاء فقط لتطوير البرنامج", 94, 0, true, GetBetaPrivacyText(false), GetBetaPrivacyText(true), true);
+            _btnBetaInfo = new Button
+            {
+                Text = "!",
+                UseMnemonic = false,
+                Location = new Point(288, 94),
+                Size = new Size(19, 19),
+                FlatStyle = FlatStyle.Flat,
+                BackColor = cOrange,
+                ForeColor = Color.White,
+                Font = new Font("Segoe UI", 8.0f, FontStyle.Bold),
+                Cursor = Cursors.Hand,
+                TabStop = false
+            };
+            _btnBetaInfo.FlatAppearance.BorderSize = 0;
+            _btnBetaInfo.Click += (s, e) => ShowMsg(GetBetaPrivacyText(false), GetBetaPrivacyText(true), "Beta Report Privacy", "خصوصية تقرير النسخة التجريبية", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            cardReg.Controls.Add(_btnBetaInfo);
+
+            NewBilingualMutedLabel(cardReg,
+                _profile.IsWin11 ? "Win 11: Full Right-Click Menu + Seconds (Recent Files Kept)" : "Windows 10 detected",
+                _profile.IsWin11 ? "ويندوز ١١: قائمة كليك يمين الكاملة والثواني مع بقاء الملفات الأخيرة" : "تم التعرف على نسخة ويندوز ١٠",
+                8, 122, 298, 18, 7.2f);
+            _chkEgypt.CheckedChanged += (s, e) => { _chkSysLocale.Enabled = _chkEgypt.Checked; _chkLangFod.Enabled = _chkEgypt.Checked; };
+
+            // === COLUMN 2 (x = 342, w = 336, h = 438) ===
+            Panel cardTasks = NewBilingualCard(_pnlOpt, "Speed Up, Clean & Repair PC", "تنظيف وتسريع وإصلاح الجهاز", 342, 0, 336, 165,
+                "Everyday maintenance to make Windows faster and smoother:\r\n- Deletes junk temporary files that waste disk space.\r\n- Makes Chrome & internet browsing open websites faster without disconnects.\r\n- Hides annoying Start Menu ads (while keeping your Recent Files in Office & File Explorer untouched!).\r\n- Enables full speed power mode on desktop PCs.",
+                "صيانة شاملة لتخفيف وتسريع جهازك:\r\n• مسح الملفات المؤقتة الزيادة لتوفير مساحة على القرص.\r\n• تسريع فتح المواقع على جوجل كروم واستقرار الواي فاي وكابل النت.\r\n• إخفاء الإعلانات المزعجة في قائمة ابدأ (مع الحفاظ التام على آخر الملفات اللي فتحتها في الأوفيس والويندوز!).\r\n• تفعيل أعلى أداء للكمبيوتر المكتبي.");
+            _chkSvcFix  = NewBilingualCheck(cardTasks, "Fix Stopped Windows Services (Custom Win)",    "إصلاح خدمات الويندوز الموقوفة (للنسخ المعدلة)", 25, 0, _profile.IsLTSC,
+                "Turns essential Windows background services back ON if you use a modified Windows copy where apps or printers refuse to install.",
+                "يعيد تشغيل خدمات الويندوز الأساسية الموقوفة في النسخ المعدّلة عشان البرامج والتعريفات تتثبت بدون مشاكل.", false);
+            _chkRepair  = NewBilingualCheck(cardTasks, "Deep Windows File Repair (Slow: 10-30 min)",   "إصلاح ملفات الويندوز التالفة (بطيء: ١٠-٣٠ د)", 44, 0, false,
+                "Checks Windows system files and fixes corrupted ones. Takes 10 to 30 minutes — leave unchecked if your PC works fine!",
+                "يفحص ملفات الويندوز نفسها ويصلّح التالف منها. يستغرق من ١٠ إلى ٣٠ دقيقة — اتركه غير مفعّل لو جهازك يعمل بشكل طبيعي!", false);
+            _chkClean   = NewBilingualCheck(cardTasks, "Clean Junk Temp Files & Refresh Browser Net",  "تنظيف الملفات المؤقتة وتنشيط تصفح الإنترنت", 63, 0, true,
+                "Frees up space by deleting leftover temporary files and refreshes stuck website connections.",
+                "يحذف الملفات المؤقتة الزائدة لتوفير مساحة وينشّط اتصال المتصفح بالمواقع.", false);
+            _chkIPv6    = NewBilingualCheck(cardTasks, "Turn Off Unused Old Network Settings",         "إيقاف إعدادات الشبكة القديمة غير المستخدمة", 82, 0, true,
+                "Turns off unused background network settings that often slow down opening websites or downloads.",
+                "يغلق إعدادات شبكة قديمة غير مستخدمة تسبب أحياناً بطئاً في فتح بعض المواقع أو التحميل.", false);
+            _chkNet     = NewBilingualCheck(cardTasks, "Boost Wi-Fi & Cable Browsing Speed",           "تسريع استجابة الواي فاي وكابل الإنترنت",     101, 0, true,
+                "Stops Windows from weakening your Wi-Fi card to save power and speeds up loading web pages.",
+                "يمنع الويندوز من إضعاف إشارة الواي فاي لتوفير الطاقة ويسرّع فتح الصفحات والمواقع.", false);
+            _chkTweaks  = NewBilingualCheck(cardTasks, "Hide Start Menu Ads & Boost Desktop Speed",    "إخفاء إعلانات ابدأ وتفعيل أقصى سرعة للمكتبي", 120, 0, true,
+                "Hides ads in the Start menu (keeps your Recent Office/Explorer Files working!) and enables full performance on desktop PCs.",
+                "يخفي الاقتراحات المزعجة من قائمة ابدأ (مع بقاء الملفات الأخيرة في الأوفيس والويندوز شغالة!) ويفعّل أقصى سرعة للمكتبي.", false);
+            _chkRenameC = NewBilingualCheck(cardTasks, "Rename Main Drive (C:) to \"iBogy\"",          "تسمية القرص الرئيسي باسم المحل",             139, 0, false,
+                "Optional: changes the name of drive C: in 'This PC' to iBogy (unchecked by default).",
+                "اختياري: يغيّر اسم القرص الرئيسي داخل جهاز الكمبيوتر (غير مفعّل افتراضياً).", false);
+
+            Panel cardDebloat = NewBilingualCard(_pnlOpt, "Remove Extra Unused Apps", "حذف التطبيقات الزائدة", 342, 170, 336, 61,
+                "Makes your PC lighter by removing unused pre-installed apps (like news/weather ads and automatic OneDrive cloud sync).\r\nDoes NOT touch Paint, Calculator, Photos, Snipping Tool, Sound Recorder, or Phone Link!",
+                "يخفّف الويندوز بحذف التطبيقات الزائدة التي تعمل في الخلفية ومزامنة التخزين السحابي المزعجة.\r\nولا يلمس نهائياً: الرسام، الآلة الحاسبة، الصور، أداة تصوير الشاشة، مسجل الصوت، أو ربط الهاتف!");
+            _chkDebloat = NewBilingualCheck(cardDebloat, "Remove Unused Pre-installed Windows Apps", "حذف التطبيقات الزائدة من الويندوز", 25, 0, true, "", "", false);
+            NewBilingualMutedLabel(cardDebloat,
+                "Keeps Paint, Snipping Tool, Sound Recorder, Calculator & Photos safe",
+                "يحافظ تماماً على الرسام وتصوير الشاشة ومسجل الصوت والحاسبة والصور",
+                8, 44, 318, 14, 6.9f);
+
+            Panel cardInst = NewBilingualCard(_pnlOpt, "Essential Programs & Support Files", "البرامج الأساسية وملفات التشغيل", 342, 236, 336, 123,
+                "Installs everyday programs (like Google Chrome, WinRAR, 7-Zip, VLC Player) PLUS all official Microsoft support files needed so your programs, Office tools, and games open smoothly without 'missing file' errors.",
+                "يثبّت البرامج الأساسية اليومية بالإضافة إلى جميع ملفات وحزم مايكروسوفت الرسمية الضرورية حتى تفتح كل البرامج والألعاب بدون رسائل خطأ أو ملفات ناقصة.");
+            _chkInstall  = NewBilingualCheck(cardInst, "Install Essential Apps & Program Support Files", "تثبيت البرامج الأساسية وملفات تشغيل البرامج", 25, 0,  true, "", "", false);
+            _chkWinget   = NewBilingualCheck(cardInst, "Download Official Versions from Makers",        "التحميل المباشر من المواقع الرسمية للشركات",  44, 14, true, "", "", false);
+            _chkOnline   = NewBilingualCheck(cardInst, "Install Phone Video Playback Support",          "تثبيت داعم تشغيل فيديوهات الموبايل الحديثة",  63, 14, true,
+                "Allows Windows to play high-quality videos recorded on iPhones and modern Android phones.",
+                "يجعل الويندوز يشغّل الفيديوهات عالية الجودة المصوّرة بالموبايلات الحديثة والآيفون بدون مشاكل.", false);
+            _chkDevTools = NewBilingualCheck(cardInst, "Developer Tools (Python, Java, Node, .NET SDK)", "أدوات المبرمجين (بايثون، جافا، نود، حزم التطوير)", 82, 14, false,
+                "Optional (~500 MB download): installs programming tools (Python, Java JDK, Node.js LTS & .NET SDK). Leave unchecked for regular home or office PCs!",
+                "اختياري (حوالي ٥٠٠ ميجابايت تحميل): يثبّت أدوات البرمجة والتطوير فقط. اتركه غير مفعّل لأجهزة البيت أو المكتب العادية!", false);
+            _lblDetected = NewLabel(cardInst, "", 10, 104, new Font("Segoe UI", 7.4f), cOrange, false, 316, 15);
+            _chkInstall.CheckedChanged += (s, e) =>
+            {
+                _chkOnline.Enabled = _chkInstall.Checked;
+                _chkWinget.Enabled = _chkInstall.Checked;
+                _chkDevTools.Enabled = _chkInstall.Checked;
+            };
+
+            Panel cardMob = NewBilingualCard(_pnlOpt, "Mobile Software Technicians", "فنيين صيانة الموبايل", 342, 364, 336, 74, "", "");
+            _chkMobileDrv = NewBilingualCheck(cardMob, "Also Install Phone Repair Drivers", "تثبيت تعريفات صيانة الموبايل أيضاً", 25, 0, false,
+                "For phone repair shops only — leave unchecked if this is a normal home or office PC.",
+                "خاص بفنيين صيانة الموبايل فقط — اتركه غير مفعّل لو جهازك للاستخدام العادي أو المكتبي.", false);
+            Button btnGotoMobCard = NewBilingualButton(cardMob, "Open Mobile Technicians Tab", "فتح تبويب فنيين صيانة الموبايل", 12, 46, 312, 23, cTeal, 8.0f, false, "", "");
+            btnGotoMobCard.Click += async (s, e) => { SwitchTab(1); await RefreshDriverSignatureBannerAsync(false); };
+
+            // === COLUMN 3: QUICK ACTIONS (x = 688, w = 316, h = 438) ===
+            Panel cardMan = NewBilingualCard(_pnlOpt, "One-Click Quick Tools", "أدوات فورية بضغطة واحدة", 688, 0, 316, 438, "", "");
+            NewBilingualMutedLabel(cardMan, "Instant Controls (Run Immediately):", "تحكم فوري يعمل مباشرة بضغطة واحدة:", 12, 24, 292, 15, 7.8f);
+
+            Button btnManWuOn   = NewBilingualButton(cardMan, "Enable Update",        "تشغيل التحديثات",   14,  42, 140, 26, cGreen,  8.0f, false, "", "");
+            Button btnManWuOff  = NewBilingualButton(cardMan, "Disable Update",       "إيقاف التحديثات",   162, 42, 140, 26, cRed,    8.0f, false, "", "");
+            Button btnManDefOn  = NewBilingualButton(cardMan, "Enable Antivirus",     "تشغيل الحماية",     14,  72, 140, 26, cGreen,  8.0f, false, "", "");
+            Button btnManDefOff = NewBilingualButton(cardMan, "Disable Antivirus",    "إيقاف الحماية",     162, 72, 140, 26, cRed,    8.0f, false, "", "");
+            Button btnManEgypt  = NewBilingualButton(cardMan, "Egypt & Clock",        "ضبط مصر والساعة",   14, 102, 140, 26, cOrange, 7.9f, false, "", "");
+            Button btnManSync   = NewBilingualButton(cardMan, "Fix Clock Time",       "ضبط الوقت الآن",    162, 102, 140, 26, cOrange, 8.0f, false, "", "");
+            Button btnManDns    = NewBilingualButton(cardMan, "Refresh Internet",     "تنشيط الإنترنت",    14, 132, 140, 26, Color.Gray, 7.9f, true,
+                "Fixes websites failing to open in Chrome when Wi-Fi is connected.",
+                "يحل مشكلة عدم فتح المواقع في المتصفح رغم أن الواي فاي متصل.");
+            Button btnManExp    = NewBilingualButton(cardMan, "Refresh Taskbar",      "تنشيط سطح المكتب",  162, 132, 140, 26, Color.Gray, 7.9f, true,
+                "Refreshes your desktop and bottom taskbar immediately if they freeze, without restarting your PC.",
+                "ينشّط سطح المكتب وشريط المهام بالأسفل فوراً لو علّقوا بدون إعادة تشغيل الجهاز.");
+
+            NewBilingualMutedLabel(cardMan, "Repair, Store & Windows License:", "الإصلاح ومتجر التطبيقات والتفعيل:", 12, 164, 292, 15, 7.8f);
+            Button btnOpenWU     = NewBilingualButton(cardMan, "Open Win Update", "فتح التحديثات",   14, 182, 140, 26, cTeal,   8.0f, false, "", "");
+            Button btnOpenDev    = NewBilingualButton(cardMan, "Device Manager",  "إدارة الأجهزة",   162, 182, 140, 26, cTeal,  8.0f, false, "", "");
+            Button btnManSvcFix  = NewBilingualButton(cardMan, "Fix Services",    "إصلاح الخدمات",   14, 212, 140, 26, cPurple, 8.0f, false,
+                "Turns stopped Windows background services back ON so installers and printers work properly.",
+                "يعيد تشغيل خدمات الويندوز الموقوفة في النسخ المعدّلة حتى تعمل البرامج والتعريفات.");
+            Button btnManDebloat = NewBilingualButton(cardMan, "Remove Bloat",    "حذف الزوائد",     162, 212, 140, 26, cRed,   8.0f, false,
+                "Removes unused pre-installed bloat apps while keeping Paint, Calculator, Photos & Snipping Tool safe.",
+                "يحذف التطبيقات الزائدة مع الحفاظ التام على الرسام والحاسبة والصور وتصوير الشاشة.");
+            Button btnManSysRep  = NewBilingualButton(cardMan, "Deep Windows File Repair (Slow: 10-30 min)", "إصلاح ملفات الويندوز التالفة (قد يأخذ وقتاً طويلاً)", 14, 242, 288, 27, Color.FromArgb(190, 108, 0), 7.8f, false,
+                "Scans Windows itself and fixes damaged system files. Takes 10 to 30 minutes — run only if Windows has errors!",
+                "يفحص ملفات نظام الويندوز ويصلّح التالف منها. قد يستغرق ١٠ إلى ٣٠ دقيقة — شغّله فقط لو الويندوز به مشاكل!");
+            Button btnManStore   = NewBilingualButton(cardMan, "Install or Repair Microsoft Store", "تثبيت أو إصلاح متجر مايكروسوفت", 14, 273, 288, 27, Color.FromArgb(0, 120, 212), 8.2f, false,
+                "Fixes Microsoft Store when it won't open, or installs it cleanly if your Windows copy doesn't have it.",
+                "يصلّح متجر مايكروسوفت لو مش بيفتح معاك، أو يحمّله ويثبّته من جديد لو مش موجود في نسخة الويندوز عندك.");
+            Button btnManExcl    = NewBilingualButton(cardMan, "Saved Exclusions",  "أرشيف الاستثناءات", 14, 304, 140, 26, cOrangeDeep, 7.9f, false,
+                "View folders allowed in your antivirus, or restore your games and apps after running a Virus Scan.",
+                "عرض المجلدات المسموح لها في الحماية، أو استرجاع برامجك وألعابك بضغطة واحدة بعد انتهاء فحص الفيروسات.");
+            Button btnManWgUp    = NewBilingualButton(cardMan, "Update All Apps",   "تحديث البرامج",    162, 304, 140, 26, cPurple,     8.0f, false,
+                "Updates your installed programs (like Chrome, VLC, Zoom, etc.) to their newest versions automatically.",
+                "يحدّث البرامج المثبّتة على جهازك (مثل كروم ومشغل الفيديو وغيرها) لأحدث إصدار تلقائياً.");
+            Button btnOpenLogs   = NewBilingualButton(cardMan, "Open Logs Folder",  "مجلد التقارير",     14, 334, 140, 26, Color.Gray, 7.9f, true, "", "");
+            Button btnOpenAct    = NewBilingualButton(cardMan, "Windows Activation","تفعيل الويندوز الأصلي", 162, 334, 140, 26, Color.FromArgb(30, 158, 82), 7.8f, false,
+                "Check if your Windows copy is activated, or get an official permanent Windows license.",
+                "معرفة هل نسخة الويندوز مفعّلة أم لا، والحصول على تفعيل رسمي دائم للويندوز.");
+            Button btnGotoMobQuick = NewBilingualButton(cardMan, "Mobile Software Technicians Section", "قسم فنيين صيانة الموبايل", 14, 365, 288, 28, cOrangeDeep, 8.0f, false, "", "");
+            btnGotoMobQuick.Click += async (s, e) => { SwitchTab(1); await RefreshDriverSignatureBannerAsync(false); };
+
+            NewBilingualMutedLabel(cardMan,
+                "Safe with Antivirus ON  |  Click (!) on options for plain info",
+                "آمن تماماً مع تشغيل الحماية  |  الشرح متاح على الخيارات غير الواضحة",
+                12, 404, 294, 20, 7.2f);
+
+            // ---- Tab 2 Container: Mobile Software Technicians (y = 96, h = 476) ----
+            BuildMobileTechTab();
+
+            // ---- Bottom Action Bar + Progress + Log (y = 576 .. 754) ----
+            _btnStart = NewBilingualButton(this, "START NOW", "ابدأ التنفيذ الآن", 16, 578, 220, 32, cOrange, 9.5f, false, "", "");
+            _btnExit  = NewBilingualButton(this, "Exit", "خروج", 246, 578, 96, 32, Color.Gray, 9.2f, true, "", "");
+
+            _lblStatus  = NewLabel(this, "", 354, 584, new Font("Segoe UI Semibold", 8.9f), _cText, false, 582, 20);
+            _lblPercent = NewLabel(this, "0%", 940, 584, new Font("Segoe UI Semibold", 9.0f), cOrange, false, 64, 20);
+            _lblPercent.TextAlign = ContentAlignment.MiddleRight;
+
+            _progressBar = new ProgressBar { Location = new Point(16, 615), Size = new Size(988, 12), Minimum = 0, Maximum = 100, Style = ProgressBarStyle.Continuous };
+            Controls.Add(_progressBar);
+
+            _logBox = new RichTextBox { Location = new Point(16, 631), Size = new Size(988, 102), BorderStyle = BorderStyle.FixedSingle, ReadOnly = true, Font = new Font("Consolas", 8.5f), RightToLeft = RightToLeft.No };
+            Controls.Add(_logBox);
+
+            _lblFooter = NewLabel(this, "", 16, 736, new Font("Segoe UI", 7.9f), _cMuted, false, 988, 17);
+
+            // ---- Wire Presets ----
+            btnPresetFull.Click += (s, e) =>
+            {
+                _rbWUOn.Checked = true; _rbDefOn.Checked = true;
+                _chkEgypt.Checked = true; _chkSysLocale.Checked = true; _chkLangFod.Checked = true;
+                _chkSvcFix.Checked = _profile.IsLTSC; _chkRepair.Checked = false; _chkClean.Checked = true;
+                _chkIPv6.Checked = true; _chkNet.Checked = true; _chkTweaks.Checked = true;
+                _chkRenameC.Checked = false; _chkDebloat.Checked = true;
+                _chkInstall.Checked = true; _chkOnline.Checked = true; _chkWinget.Checked = true; _chkDevTools.Checked = false;
+                _logger.SetStatus(T("Full Setup selected - click START NOW.", "تم اختيار وضع الإعداد الكامل — اضغط ابدأ التنفيذ الآن."));
+                _logger.Info("Preset selected: Full Setup.");
+            };
+            btnPresetApps.Click += (s, e) =>
+            {
+                _rbWUKeep.Checked = true; _rbDefKeep.Checked = true;
+                _chkEgypt.Checked = false; _chkSvcFix.Checked = false; _chkRepair.Checked = false;
+                _chkClean.Checked = false; _chkIPv6.Checked = false; _chkNet.Checked = false;
+                _chkTweaks.Checked = false; _chkRenameC.Checked = false; _chkDebloat.Checked = false;
+                _chkInstall.Checked = true; _chkOnline.Checked = true; _chkWinget.Checked = true; _chkDevTools.Checked = false;
+                _logger.SetStatus(T("Apps Only selected - click START NOW.", "تم اختيار وضع البرامج فقط — اضغط ابدأ التنفيذ الآن."));
+                _logger.Info("Preset selected: Apps Only.");
+            };
+            btnPresetLtsc.Click += (s, e) =>
+            {
+                _rbWUOn.Checked = true; _rbDefOn.Checked = true;
+                _chkEgypt.Checked = true; _chkSysLocale.Checked = true; _chkLangFod.Checked = true;
+                _chkSvcFix.Checked = true; _chkRepair.Checked = false; _chkClean.Checked = true;
+                _chkIPv6.Checked = true; _chkNet.Checked = true; _chkTweaks.Checked = true;
+                _chkDebloat.Checked = false;
+                _chkInstall.Checked = true; _chkOnline.Checked = true; _chkWinget.Checked = true; _chkDevTools.Checked = false;
+                _logger.SetStatus(T("Fix Lite Windows selected - click START NOW.", "تم اختيار وضع إصلاح النسخ المعدلة — اضغط ابدأ التنفيذ الآن."));
+                _logger.Info("Preset selected: Fix Lite / Modified Windows.");
+            };
+            btnVirusRescue.Click += async (s, e) => await RunVirusRescueWorkflowAsync();
+            btnOpenLogTop.Click += (s, e) => { try { Process.Start("notepad.exe", "\"" + _logger.LogFile + "\""); } catch { } };
+            btnUploadTop.Click += async (s, e) =>
+            {
+                if (_running) return;
+                if (ShowMsg(
+                    "Send an anonymous error report (no personal files, photos, or names are ever sent) to help improve iBOGY?",
+                    "هل ترغب في إرسال تقرير بالأخطاء فقط (بدون أي ملفات شخصية أو صور أو أسماء) للمساعدة في تطوير البرنامج؟",
+                    "Send Error Report", "إرسال تقرير الأخطاء", MessageBoxButtons.YesNo, MessageBoxIcon.Question) == DialogResult.Yes)
+                    await RunManualAsync("Send Anonymous Error Report", () => LogUploadService.UploadBetaLogAsync(_config, _profile, _logger));
+            };
+
+            // ---- Wire Quick Actions ----
+            btnManWuOn.Click  += async (s, e) => { if (_running) return; _rbWUOn.Checked = true; await RunManualAsync("Enable Windows Update", () => SystemTasks.SetWindowsUpdateStateAsync(true, _logger)); };
+            btnManWuOff.Click += async (s, e) => { if (_running) return; _rbWUOff.Checked = true; await RunManualAsync("Disable Windows Update", () => SystemTasks.SetWindowsUpdateStateAsync(false, _logger)); };
+            btnManDefOn.Click += async (s, e) => { if (_running) return; _rbDefOn.Checked = true; await RunManualAsync("Enable Windows Defender", () => SystemTasks.SetDefenderStateAsync(true, _logger)); };
+            btnManDefOff.Click += async (s, e) => { if (_running) return; _rbDefOff.Checked = true; await RunManualAsync("Disable Windows Defender", () => SystemTasks.SetDefenderStateAsync(false, _logger)); };
+            btnManEgypt.Click += async (s, e) =>
+            {
+                if (_running) return;
+                bool sysLoc = _chkSysLocale.Checked;
+                bool fod = _chkLangFod.Checked;
+                await RunManualAsync("Egypt Region, Arabic (101) & Clock", () => SystemTasks.ApplyEgyptRegionLanguageClockAsync(sysLoc, fod, _logger));
+            };
+            btnManSync.Click  += async (s, e) => await RunManualAsync("Fix System Clock Time", () => SystemTasks.SyncTimeNowAsync(_logger));
+            btnManDns.Click   += async (s, e) => await RunManualAsync("Refresh Internet Connection", () => SystemTasks.FlushDnsAndWinsockAsync(_logger));
+            btnManExp.Click   += async (s, e) => await RunManualAsync("Refresh Desktop & Taskbar", () => Task.Run(() =>
+            {
+                foreach (Process p in Process.GetProcessesByName("explorer")) { try { p.Kill(); } catch { } }
+                System.Threading.Thread.Sleep(1000);
+                if (Process.GetProcessesByName("explorer").Length == 0) Process.Start("explorer.exe");
+                _logger.Ok("Windows Explorer restarted successfully.");
+            }));
+
+            btnOpenWU.Click   += (s, e) => { try { Process.Start(new ProcessStartInfo("ms-settings:windowsupdate") { UseShellExecute = true }); } catch { } };
+            btnOpenDev.Click  += (s, e) => { try { Process.Start(new ProcessStartInfo("devmgmt.msc") { UseShellExecute = true }); } catch { } };
+            btnOpenAct.Click  += (s, e) =>
+            {
+                using (ActivationDialog adlg = new ActivationDialog(_config, _profile.IsActivated, Icon, _darkMode, _arabicMode))
+                    adlg.ShowDialog(this);
+            };
+            btnManSvcFix.Click += async (s, e) => await RunManualAsync("Repair Stopped Windows Services", () => SystemTasks.RepairBrokenServicesAsync(_autoLocalDir, _profile, _logger));
+            btnManDebloat.Click += async (s, e) =>
+            {
+                if (ShowMsg(
+                    "Remove unused pre-installed bloat apps and automatic OneDrive cloud sync now?\r\n\r\nSafe tools that will NOT be touched:\r\n- Paint & Calculator\r\n- Photos\r\n- Snipping Tool\r\n- Sound Recorder\r\n- Phone Link",
+                    "هل تريد حذف التطبيقات الزائدة ومزامنة التخزين السحابي المزعجة الآن؟\r\n\r\nالأدوات المحمية التي لن يتم لمسها نهائياً:\r\n- الرسام والآلة الحاسبة\r\n- الصور\r\n- أداة تصوير الشاشة\r\n- مسجل الصوت\r\n- ربط الهاتف",
+                    "Confirm Remove Extra Apps", "تأكيد حذف التطبيقات الزائدة", MessageBoxButtons.YesNo, MessageBoxIcon.Warning) == DialogResult.Yes)
+                    await RunManualAsync("Remove Extra Unused Apps", () => SystemTasks.RemoveDebloatAppsAsync(_logger));
+            };
+            btnManSysRep.Click += async (s, e) =>
+            {
+                if (ShowMsg(
+                    "Deep Windows File Repair scans your Windows system files and fixes any damaged ones.\r\n\r\nNOTE: This check usually takes 10 to 30 minutes depending on your PC and internet speed.\r\n\r\nStart Deep Windows File Repair now?",
+                    "إصلاح ملفات الويندوز يقوم بفحص شامل لنظام الويندوز وإصلاح أي ملفات تالفة فيه.\r\n\r\nتنبيه مهم: هذه الخطوة قد تستغرق من ١٠ إلى ٣٠ دقيقة تقريباً حسب سرعة جهازك والإنترنت.\r\n\r\nهل ترغب في البدء الآن؟",
+                    "Deep Windows File Repair (10-30 min)", "إصلاح ملفات الويندوز التالفة",
+                    MessageBoxButtons.YesNo, MessageBoxIcon.Warning) == DialogResult.Yes)
+                {
+                    await RunManualAsync("Deep Windows File Repair", () => SystemTasks.RunSystemRepairAsync(_logger));
+                }
+            };
+            btnManStore.Click += async (s, e) =>
+            {
+                if (_running) return;
+                bool ok = false;
+                await RunManualAsync("Install or Repair Microsoft Store", async () =>
+                {
+                    ok = await SystemTasks.InstallOrRepairMicrosoftStoreAsync(_autoLocalDir, _config.InstallersDriveFolderUrl, _profile, _logger);
+                });
+                if (ok)
+                {
+                    if (ShowMsg(
+                        "Microsoft Store was repaired/installed successfully!\r\n\r\nWould you like to open Microsoft Store now?",
+                        "تم تثبيت وإصلاح متجر مايكروسوفت بنجاح!\r\n\r\nهل ترغب في فتح المتجر الآن؟",
+                        "Microsoft Store Ready", "متجر مايكروسوفت جاهز", MessageBoxButtons.YesNo, MessageBoxIcon.Information) == DialogResult.Yes)
+                        try { Process.Start(new ProcessStartInfo("ms-windows-store:") { UseShellExecute = true }); } catch { }
+                }
+            };
+            btnManExcl.Click += (s, e) =>
+            {
+                if (_running) return;
+                using (ExclusionsDialog dlg = new ExclusionsDialog(_logger, Icon, _darkMode, _arabicMode, true))
+                    dlg.ShowDialog(this);
+            };
+            btnManWgUp.Click += async (s, e) =>
+            {
+                if (ShowMsg(
+                    "Update your installed programs on this PC to their newest versions now?",
+                    "هل ترغب في تحديث البرامج المثبّتة على جهازك لأحدث إصدار الآن؟",
+                    "Update All Apps", "تحديث البرامج", MessageBoxButtons.YesNo, MessageBoxIcon.Question) == DialogResult.Yes)
+                    await RunManualAsync("Update All Installed Apps", () => SystemTasks.RunWingetUpgradeAllAsync(_logger));
+            };
+            btnOpenLogs.Click += (s, e) => { try { Process.Start("explorer.exe", "/select,\"" + _logger.LogFile + "\""); } catch { } };
+
+            _btnStart.Click += async (s, e) => await RunSelectedTasksAsync();
+            _btnExit.Click  += (s, e) => { if (!_running) Close(); };
+        }
+
+        // =========================================================================
+        // TAB 2: MOBILE SOFTWARE TECHNICIANS HUB (Plain Language, Zero Tool Names!)
+        // =========================================================================
+        private void BuildMobileTechTab()
+        {
+            _pnlTabMobile = new Panel { Location = new Point(0, 96), Size = new Size(1020, 476), BackColor = Color.Transparent, Visible = false };
+            Controls.Add(_pnlTabMobile);
+
+            // Top Live Driver Signature Status Banner (y = 0, h = 54)
+            _pnlSigBanner = new Panel { Location = new Point(16, 0), Size = new Size(988, 54) };
+            _pnlSigBanner.Paint += (s, e) =>
+            {
+                using (Pen pen = new Pen(_cBorder, 1)) e.Graphics.DrawRectangle(pen, 0, 0, _pnlSigBanner.Width - 1, _pnlSigBanner.Height - 1);
+                using (SolidBrush br = new SolidBrush(_sigAccentColor))
+                    e.Graphics.FillRectangle(br, _arabicMode ? (_pnlSigBanner.Width - 5) : 0, 0, 5, _pnlSigBanner.Height);
+            };
+            _pnlTabMobile.Controls.Add(_pnlSigBanner);
+
+            _lblSigTitle  = NewLabel(_pnlSigBanner, "", 16, 6,  new Font("Segoe UI Semibold", 9.6f), cOrange, false, 820, 22);
+            _lblSigDetail = NewLabel(_pnlSigBanner, "", 16, 30, new Font("Segoe UI", 8.0f), _cMuted, false, 820, 18);
+            _btnRefreshSig = NewBilingualButton(_pnlSigBanner, "Check Status", "فحص الحالة الآن", 844, 13, 132, 28, cTeal, 8.2f, false, "", "");
+            _btnRefreshSig.Click += async (s, e) => await RefreshDriverSignatureBannerAsync(true);
+
+            // CARD 1 (x = 16, y = 62, w = 316, h = 414): Driver Signature & Quick Tools
+            Panel cardSig = NewBilingualCard(_pnlTabMobile, "Phone Driver Signature & Tools", "توقيع التعريفات وأدوات سريعة", 16, 62, 316, 414,
+                "Why is this needed?\r\nSome older phone repair drivers do not have a Microsoft digital stamp, so Windows blocks them by default.\r\n\r\nClicking the orange button restarts your PC once into the blue startup menu (press number 7) so Windows allows them, and iBOGY reopens once automatically afterward.",
+                "ليه بنحتاج الخطوة دي؟\r\nبعض تعريفات صيانة الموبايل القديمة مش مختومة من مايكروسوفت، فالويندوز بيمنع تثبيتها افتراضياً.\r\n\r\nلما تضغط الزرار البرتقالي، الجهاز هيدخل شاشة الإقلاع الزرقاء (اضغط فيها رقم ٧) عشان يسمح بالتعريفات، وبعدها البرنامج هيفتح لوحده مرة واحدة لإكمال التثبيت.");
+
+            NewBilingualBodyLabel(cardSig,
+                "Windows blocks older unsigned phone drivers by default.\r\n\r\nClick the orange button below to restart into the blue startup menu (press number 7) so Windows allows them — iBOGY will reopen once automatically after Windows starts.",
+                "بيمنع الويندوز تثبيت بعض تعريفات صيانة الموبايل القديمة افتراضياً.\r\n\r\nاضغط الزرار البرتقالي بالأسفل للدخول لشاشة الإقلاع الزرقاء (واضغط رقم ٧)، وسيفتح البرنامج تلقائياً مرة واحدة بعد تشغيل الويندوز لإكمال التثبيت.",
+                12, 30, 292, 124, 8.1f);
+
+            Button btnTabDisSig = NewBilingualButton(cardSig, "Disable Driver Signature & Auto-Reopen", "تعطيل توقيع التعريفات والفتح التلقائي", 14, 160, 288, 36, cOrangeDeep, 8.3f, false,
+                "Prepares Windows, sets iBOGY to reopen once after restart, and takes you to the blue startup screen (press number 7).",
+                "يجهّز النظام ويضبط فتح البرنامج تلقائياً لمرة واحدة، ثم يحوّلك لشاشة الإقلاع الزرقاء للضغط على رقم ٧.");
+            Button btnTabF7 = NewBilingualButton(cardSig, "Reboot to Blue Startup Menu Only", "الدخول لشاشة الإقلاع الزرقاء فقط", 14, 202, 288, 34, cPurple, 8.3f, false,
+                "Restarts straight into the blue Windows startup menu ONLY without changing settings or auto-reopening iBOGY.",
+                "إعادة التشغيل للدخول إلى شاشة الإقلاع الزرقاء فقط بدون تعديل أي إعدادات أو فتح تلقائي للبرنامج.");
+            Button btnTabOffTest = NewBilingualButton(cardSig, "Restore Default Driver Protection", "إرجاع حماية التعريفات وإخفاء وضع الاختبار", 14, 242, 288, 32, cGreen, 8.2f, false,
+                "Turns normal Windows driver protection back ON and hides the 'Test Mode' corner text if visible.",
+                "يعيد حماية توقيع التعريفات لوضعها الطبيعي ويخفي الكتابة المائية لوضع الاختبار من أسفل الشاشة.");
+            Button btnTabKillAdb = NewBilingualButton(cardSig, "Fix Stuck Phone Port", "فك تعليقة منفذ الموبايل", 14, 280, 140, 32, cRed, 8.0f, false,
+                "Closes stuck background phone connection processes when your phone is plugged in but not detected.",
+                "يقفل اتصالات الموبايل المعلّقة في الخلفية لما توصل الموبايل بالكابل وميقراش معاك.");
+            Button btnTabDevMgr = NewBilingualButton(cardSig, "Device Manager", "إدارة الأجهزة", 162, 280, 140, 32, cTeal, 8.0f, false, "", "");
+
+            NewBilingualMutedLabel(cardSig, "Blue Startup Screen Steps:", "خطوات الشاشة الزرقاء بالترتيب:", 12, 326, 292, 16, 7.6f);
+            Label lblF7Path = NewLabel(cardSig, "Troubleshoot -> Advanced options\r\n-> Startup Settings -> Restart -> 7", 14, 346, new Font("Consolas", 7.8f, FontStyle.Bold), cOrange, false, 288, 42);
+            lblF7Path.RightToLeft = RightToLeft.No;
+            lblF7Path.TextAlign = ContentAlignment.MiddleCenter;
+
+            // CARD 2 (x = 342, y = 62, w = 336, h = 414): Phone USB Drivers & Cable Fix
+            Panel cardMobDrv = NewBilingualCard(_pnlTabMobile, "Phone USB Drivers & Cable Fix", "تعريفات الموبايل وإصلاح فصل الكابل", 342, 62, 336, 414,
+                "Checks if all major phone USB drivers are installed and working on your PC, and installs or fixes any missing ones.\r\nAlso fixes modified Windows copies where a phone disconnects on the USB cable during software repair.",
+                "يفحص هل تعريفات الموبايلات الأساسية مثبّتة وشغالة على جهازك أم ناقصة، ويثبّت الناقص بضغطة واحدة.\r\nكما يصلّح مشكلة نسخ الويندوز المعدّلة التي يفصل فيها الموبايل على الكابل أثناء السوفت وير.");
+
+            NewBilingualBodyLabel(cardMobDrv,
+                "Check which phone drivers are missing on your PC and install or repair them in one click:\r\n" +
+                "- Apple iPhone & iPad (iTunes support)\r\n" +
+                "- Samsung, Huawei, Xiaomi, Oppo & Motorola\r\n" +
+                "- MediaTek, Qualcomm, Spreadtrum & Android\r\n\r\n" +
+                "Also fixes phones disconnecting on the USB cable during repair!",
+                "افحص تعريفات الموبايل الناقصة على جهازك وثبّتها أو صلّحها بضغطة واحدة:\r\n" +
+                "• آيفون وآيباد وخدمات توصيل آبل\r\n" +
+                "• سامسونج وهواوي وشاومي وأوبو وموتورولا\r\n" +
+                "• ميدياتك وكوالكوم وسبريد وأندرويد\r\n\r\n" +
+                "مع حل مشكلة فصل وتوصيل الموبايل على الكابل وقت السوفت!",
+                12, 28, 312, 166, 7.85f);
+
+            _lblMobDrvSource = NewLabel(cardMobDrv, "", 12, 196, new Font("Segoe UI Semibold", 7.8f), cOrange, false, 312, 20);
+
+            Button btnTabCheckDrv = NewBilingualButton(cardMobDrv, "Check Phone Drivers & Fix Missing", "فحص حالة التعريفات وإصلاح الناقص", 14, 222, 308, 38, cGreen, 8.9f, false,
+                "Opens a clear list showing which phone drivers are installed and working, and lets you install or repair any missing ones.",
+                "يفتح قائمة واضحة توضّح أي تعريفات مثبّتة وشغالة وأيها ناقص لتثبيته أو إصلاحه بضغطة واحدة.");
+            Button btnTabInstallDrv = NewBilingualButton(cardMobDrv, "Install All Phone Drivers", "تثبيت جميع تعريفات الموبايل", 14, 266, 308, 38, cOrange, 8.8f, false,
+                "Installs the complete phone repair driver collection automatically.",
+                "يثبّت مجموعة تعريفات صيانة الموبايل الكاملة دفعة واحدة.");
+            Button btnTabFixUsb = NewBilingualButton(cardMobDrv, "Fix Phone Disconnecting on USB Cable", "إصلاح فصل الموبايل أثناء التوصيل بالكابل", 14, 310, 308, 36, cTeal, 8.4f, false,
+                "Fixes modified Windows copies where phones stop responding when switching modes on the same USB cable, and stops Windows from putting USB ports to sleep.",
+                "يحل مشكلة النسخ المعدّلة التي يفصل فيها الموبايل على الكابل أثناء تبديل وضعه، ويمنع الويندوز من إيقاف طاقة منافذ التوصيل.");
+            Button btnTabOpenDrvDir = NewBilingualButton(cardMobDrv, "Open Local Drivers Folder", "فتح مجلد التعريفات المحلي", 14, 352, 308, 32, Color.Gray, 8.2f, true, "", "");
+
+            // CARD 3 (x = 688, y = 62, w = 316, h = 414): Allow Safe Programs & Firewall
+            Panel cardMobExcl = NewBilingualCard(_pnlTabMobile, "Allow Safe Programs & Firewall", "السماح للبرامج الآمنة وجدار الحماية", 688, 62, 316, 414,
+                "Lets you keep Windows Antivirus ON safely without it deleting your trusted phone repair programs!\r\nAlso saves a permanent backup of any removed exclusions so you can restore your apps/games anytime after a Full Virus Scan.",
+                "يجعلك تترك مضاد الفيروسات شغالاً بأمان بدون أن يحذف ملفات برامج الصيانة الموثوقة لديك!\r\nكما يحفظ أرشيفاً دائماً لأي استثناءات حُذفت أثناء الإنقاذ لتسترجع برامجك وألعابك في أي وقت بعد الفحص الكامل.");
+
+            NewBilingualBodyLabel(cardMobExcl,
+                "Keep Windows Antivirus ON safely while working!\r\n\r\n" +
+                "Click the green button to automatically find phone service programs on your PC and prevent Windows Security from deleting their files.\r\n\r\n" +
+                "For any other trusted program folder, click Add Safe Program Folder below.",
+                "حافظ على مضاد الفيروسات شغالاً يحمي جهازك بأمان أثناء شغلك!\r\n\r\n" +
+                "اضغط الزرار الأخضر ليبحث البرنامج تلقائياً عن برامج الصيانة الموجودة على جهازك ويمنع الحماية من حذف ملفاتها.\r\n\r\n" +
+                "ولأي برنامج موثوق في مجلد خاص، أضف مجلده من الزرار البرتقالي.",
+                12, 28, 292, 138, 7.8f);
+
+            Button btnTabAutoExcl = NewBilingualButton(cardMobExcl, "Auto-Allow Installed Phone Programs", "السماح لبرامج الصيانة المثبتة تلقائياً", 14, 170, 288, 31, cGreen, 8.2f, false,
+                "Finds phone repair program folders installed on your drives and tells Windows Security not to delete them.",
+                "يبحث في أقراص جهازك عن مجلدات برامج صيانة الموبايل المثبّتة ويسمح لها بالعمل بأمان في الحماية.");
+            Button btnTabCustomExcl = NewBilingualButton(cardMobExcl, "Add Safe Program Folder...", "إضافة مجلد برنامج آمن يدوياً...", 14, 205, 288, 29, cOrange, 8.2f, false,
+                "Choose any folder of a program you trust so Windows Security stops blocking or deleting its files.",
+                "اختر مجلد أي برنامج تثق به حتى لا يقوم مضاد الفيروسات بحذف ملفاته أو إيقافه.");
+            Button btnTabExclMgr = NewBilingualButton(cardMobExcl, "Saved Removed Exclusions Archive", "أرشيف الاستثناءات المحذوفة والاسترجاع", 14, 238, 288, 30, cOrangeDeep, 8.1f, false,
+                "View allowed folders or restore your saved apps & games in one click after finishing a Full Virus Scan.",
+                "عرض المجلدات المسموح لها أو استرجاع برامجك وألعابك المحفوظة بضغطة واحدة بعد انتهاء الفحص الكامل.");
+            Button btnTabOpenGuide = NewBilingualButton(cardMobExcl, "Manual Exclusion Steps (Text)", "خطوات الاستثناء اليدوي (نص مختصر)", 14, 272, 288, 28, cPurple, 7.9f, false, "", "");
+
+            _lblFwLiveStatus = NewLabel(cardMobExcl, "", 14, 306, new Font("Segoe UI Semibold", 8.2f), cGreen, false, 288, 19);
+            Button btnTabFwOn = NewBilingualButton(cardMobExcl, "Enable Firewall", "تشغيل جدار الحماية", 14, 329, 140, 30, cGreen, 8.0f, false,
+                "Turns Windows Firewall protection ON (recommended for everyday browsing safety).",
+                "يشغّل جدار حماية الشبكة في الويندوز (موصى به لحماية جهازك أثناء التصفح).");
+            Button btnTabFwOff = NewBilingualButton(cardMobExcl, "Disable Firewall", "إيقاف جدار الحماية", 162, 329, 140, 30, cRed, 8.0f, false,
+                "Temporarily turns Windows Firewall OFF if a repair box or local network tool cannot connect. Turn it back ON when done!",
+                "يوقف جدار الحماية مؤقتاً فقط لو كان يمنع اتصال جهاز صيانة على الشبكة — أعد تشغيله فور الانتهاء!");
+
+            NewBilingualMutedLabel(cardMobExcl,
+                "Removed exclusions stay saved after Full Scan & restarts — restore anytime!",
+                "الاستثناءات المحذوفة تبقى محفوظة بعد الفحص الكامل وإعادة التشغيل للاسترجاع لاحقاً.",
+                12, 365, 292, 38, 7.2f);
+
+            // Wire Tab 2 Events
+            btnTabDisSig.Click     += async (s, e) => await RunDisableDriverSignatureFlowAsync();
+            btnTabF7.Click         += async (s, e) => await RunRebootToF7OnlyAsync();
+            btnTabOffTest.Click    += async (s, e) =>
+            {
+                if (_running) return;
+                bool ok = false;
+                await RunManualAsync("Restore Default Driver Protection", async () => { ok = await SystemTasks.TurnOffTestModeAsync(_logger); });
+                await RefreshDriverSignatureBannerAsync(false);
+                if (ok)
+                {
+                    await SafeRestartHelper.ShowCompletionDialogAsync(
+                        this, Icon, _darkMode, _arabicMode,
+                        "Default Driver Protection Restored",
+                        "تمت استعادة حماية التعريفات وإخفاء وضع الاختبار",
+                        "Normal Windows driver protection is back ON and the Test Mode watermark has been turned OFF!\r\nThis will take effect the next time you restart Windows.",
+                        "تمت استعادة حماية التعريفات للوضع الطبيعي وإخفاء علامة وضع الاختبار بنجاح!\r\nسيظهر التعديل تلقائياً في المرة القادمة التي تعيد فيها تشغيل الجهاز.",
+                        true, _logger);
+                }
+            };
+            btnTabKillAdb.Click    += async (s, e) => await RunManualAsync("Fix Stuck Phone Connection", () => SystemTasks.KillAdbAndFastbootAsync(_logger));
+            btnTabDevMgr.Click     += (s, e) => { try { Process.Start(new ProcessStartInfo("devmgmt.msc") { UseShellExecute = true }); } catch { } };
+            btnTabCheckDrv.Click   += (s, e) =>
+            {
+                if (_running) return;
+                using (MobileDriversHealthDialog hdlg = new MobileDriversHealthDialog(GetDriversDir(), _config, _logger, Icon, _darkMode, _arabicMode))
+                    hdlg.ShowDialog(this);
+            };
+            btnTabInstallDrv.Click += async (s, e) => await RunInstallMobileDriversFlowAsync();
+            btnTabFixUsb.Click     += async (s, e) =>
+            {
+                if (_running) return;
+                int fixes = 0;
+                await RunManualAsync("Fix Phone USB Cable Reconnect Services", async () =>
+                {
+                    fixes = await SystemTasks.RepairMobileUsbReEnumerationServicesAsync(_logger);
+                });
+                ShowMsg(
+                    string.Format("Phone USB cable connection repair finished ({0} fix(es) applied)!\r\n\r\n" +
+                        "All Windows USB plug-and-play services and iPhone/Android connection services have been verified, and USB port sleep has been turned off.\r\n\r\n" +
+                        "If you are using a modified Windows copy, restart your PC once when convenient so all repaired services load cleanly.", fixes),
+                    string.Format("تم إصلاح خدمات توصيل كابل الموبايل بنجاح (تم تطبيق {0} إصلاح)!\r\n\r\n" +
+                        "تم فحص وتشغيل جميع خدمات التعرف التلقائي على الموبايل والآيفون وإلغاء فصل الطاقة التلقائي عن منافذ التوصيل.\r\n\r\n" +
+                        "إذا كانت نسخة الويندوز لديك معدّلة، يُفضّل إعادة تشغيل الجهاز مرة واحدة في الوقت المناسب لك لتثبيت الإصلاح.", fixes),
+                    "USB Cable Fix Complete", "تم إصلاح توصيل الكابل", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            };
+            btnTabOpenDrvDir.Click += (s, e) =>
+            {
+                string d = GetDriversDir();
+                try { Directory.CreateDirectory(d); Process.Start("explorer.exe", "\"" + d + "\""); } catch { }
+            };
+            btnTabAutoExcl.Click   += async (s, e) =>
+            {
+                if (_running) return;
+                SystemTasks.MobileToolsExcludeResult res = null;
+                await RunManualAsync("Auto-Allow Installed Phone Programs", async () =>
+                {
+                    res = await SystemTasks.ExcludeKnownMobileToolsAsync(_logger);
+                });
+                if (res != null)
+                {
+                    if (res.AddedPaths.Count == 0 && res.AlreadyExcludedPaths.Count == 0)
+                    {
+                        ShowMsg(
+                            "No installed phone service program folders were found in standard locations.\r\n\r\nIf your program is saved in a custom folder (for example on Desktop or another drive), click 'Add Safe Program Folder...' to select it directly.",
+                            "لم يتم العثور على مجلدات برامج صيانة في الأماكن المعتادة.\r\n\r\nلو البرنامج محفوظ في مجلد خاص على جهازك، اضغط على «إضافة مجلد برنامج آمن يدوياً» واختر مجلده مباشرة.",
+                            "Scan Complete", "نتيجة الفحص", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                    }
+                    else
+                    {
+                        StringBuilder enList = new StringBuilder();
+                        enList.AppendLine(string.Format("Done! Newly Allowed: {0} | Already Allowed: {1}", res.AddedPaths.Count, res.AlreadyExcludedPaths.Count));
+                        enList.AppendLine();
+                        foreach (string p in res.AddedPaths) enList.AppendLine("  + " + p);
+                        foreach (string p in res.AlreadyExcludedPaths) enList.AppendLine("  = " + p);
+                        enList.AppendLine();
+                        enList.AppendLine("Your antivirus stays ON safely! For any other program folder, click 'Add Safe Program Folder...'.");
+
+                        StringBuilder arList = new StringBuilder();
+                        arList.AppendLine(string.Format("تم بنجاح! مضاف جديد: {0}  |  مسموح له مسبقاً: {1}", res.AddedPaths.Count, res.AlreadyExcludedPaths.Count));
+                        arList.AppendLine();
+                        foreach (string p in res.AddedPaths) arList.AppendLine("  • " + p);
+                        foreach (string p in res.AlreadyExcludedPaths) arList.AppendLine("  • " + p);
+                        arList.AppendLine();
+                        arList.AppendLine("مضاد الفيروسات ما زال شغالاً بأمان! ولأي مجلد برنامج آخر اضغط «إضافة مجلد برنامج آمن يدوياً».");
+
+                        ShowMsg(enList.ToString(), arList.ToString(), "Programs Allowed Safely", "تم السماح للبرامج بأمان", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                    }
+                }
+            };
+            btnTabCustomExcl.Click += async (s, e) => await AddCustomFolderInteractiveAsync();
+            btnTabExclMgr.Click    += (s, e) =>
+            {
+                if (_running) return;
+                using (ExclusionsDialog dlg = new ExclusionsDialog(_logger, Icon, _darkMode, _arabicMode, true))
+                    dlg.ShowDialog(this);
+            };
+            btnTabOpenGuide.Click  += (s, e) => ShowMobileManualExclusionTextDialog();
+            btnTabFwOn.Click       += async (s, e) =>
+            {
+                if (_running) return;
+                bool ok = false;
+                await RunManualAsync("Enable Windows Firewall", async () =>
+                {
+                    ok = await SystemTasks.SetWindowsFirewallStateAsync(true, _logger);
+                });
+                UpdateFirewallBadge();
+                if (ok)
+                {
+                    ShowMsg(
+                        "Windows Firewall is now ON and protecting your network!",
+                        "تم تشغيل جدار حماية الويندوز بنجاح!",
+                        "Windows Firewall ON", "تم تشغيل جدار الحماية", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                }
+            };
+            btnTabFwOff.Click      += async (s, e) =>
+            {
+                if (_running) return;
+                if (ShowMsg(
+                    "Temporarily turn OFF Windows Firewall?\r\n\r\nOnly turn it off if a local service program cannot connect, and click 'Enable Firewall' again when finished!",
+                    "هل تريد إيقاف جدار حماية الويندوز مؤقتاً؟\r\n\r\nاستخدم هذا الخيار فقط عند الحاجة، ولا تنسَ إعادة تشغيله بعد الانتهاء!",
+                    "Confirm Turn Off Firewall", "تأكيد إيقاف جدار الحماية", MessageBoxButtons.YesNo, MessageBoxIcon.Warning) != DialogResult.Yes)
+                    return;
+
+                bool ok = false;
+                await RunManualAsync("Disable Windows Firewall", async () =>
+                {
+                    ok = await SystemTasks.SetWindowsFirewallStateAsync(false, _logger);
+                });
+                UpdateFirewallBadge();
+                if (ok)
+                {
+                    ShowMsg(
+                        "Windows Firewall has been turned OFF temporarily.\r\nRemember to click 'Enable Firewall' once you finish.",
+                        "تم إيقاف جدار الحماية مؤقتاً.\r\nلا تنسَ الضغط على «تشغيل جدار الحماية» بعد الانتهاء.",
+                        "Windows Firewall OFF", "تم إيقاف جدار الحماية", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                }
+            };
+        }
+
+        // =========================================================================
+        // COMPACT WRITTEN-ONLY MANUAL EXCLUSION INSTRUCTIONS (Mobile Technicians Only)
+        // =========================================================================
+        private void ShowMobileManualExclusionTextDialog()
+        {
+            bool ar = _arabicMode;
+            using (Form dlg = new Form())
+            {
+                dlg.Text = ar ? "خطوات الاستثناء اليدوي لفنيين الصيانة" : "Manual Exclusion Steps (Mobile Technicians)";
+                dlg.ClientSize = new Size(540, 368);
+                dlg.StartPosition = FormStartPosition.CenterParent;
+                dlg.FormBorderStyle = FormBorderStyle.FixedDialog;
+                dlg.MaximizeBox = false;
+                dlg.MinimizeBox = false;
+                dlg.BackColor = _cBg;
+                dlg.ForeColor = _cText;
+                dlg.Font = new Font("Segoe UI", 8.4f);
+                if (Icon != null) dlg.Icon = Icon;
+
+                Panel hdr = new Panel { Location = new Point(0, 0), Size = new Size(540, 50), BackColor = _cHeader };
+                hdr.Paint += (s, e) => { using (SolidBrush br = new SolidBrush(cOrange)) e.Graphics.FillRectangle(br, 0, hdr.Height - 3, hdr.Width, 3); };
+                dlg.Controls.Add(hdr);
+
+                hdr.Controls.Add(new Label
+                {
+                    Text = ar ? "طريقة إضافة مجلد برنامج صيانة يدوياً في حماية الويندوز" : "How to Allow a Phone Service Folder Manually",
+                    UseMnemonic = false,
+                    RightToLeft = ar ? RightToLeft.Yes : RightToLeft.No,
+                    TextAlign = ContentAlignment.MiddleLeft,
+                    Location = new Point(14, 6),
+                    Size = new Size(512, 21),
+                    Font = new Font("Segoe UI Semibold", 9.8f),
+                    ForeColor = cOrange
+                });
+                hdr.Controls.Add(new Label
+                {
+                    Text = ar ? "لفنيين الصيانة فقط — يعمل على ويندوز ١١ وويندوز ١٠ مع بقاء الحماية شغالة"
+                              : "For mobile technicians — works on Windows 11 & Windows 10 with Antivirus ON",
+                    UseMnemonic = false,
+                    RightToLeft = ar ? RightToLeft.Yes : RightToLeft.No,
+                    TextAlign = ContentAlignment.MiddleLeft,
+                    Location = new Point(14, 28),
+                    Size = new Size(512, 16),
+                    Font = new Font("Segoe UI", 7.8f),
+                    ForeColor = _cMuted
+                });
+
+                Panel card = new Panel { Location = new Point(14, 58), Size = new Size(512, 254), BackColor = _cCard };
+                card.Paint += (s, e) =>
+                {
+                    using (Pen p = new Pen(_cBorder, 1)) e.Graphics.DrawRectangle(p, 0, 0, card.Width - 1, card.Height - 1);
+                    using (SolidBrush br = new SolidBrush(cOrange)) e.Graphics.FillRectangle(br, ar ? (card.Width - 3) : 0, 0, 3, card.Height);
+                };
+                dlg.Controls.Add(card);
+
+                string stepsText = ar
+                    ? "١) افتح «أمن الويندوز» (أو اضغط الزرار بالأسفل) ثم ادخل على «الحماية من الفيروسات والتهديدات».\r\n" +
+                      "   (في ويندوز ١٠: الإعدادات ← التحديث والأمان ← أمن الويندوز ← الحماية من الفيروسات).\r\n\r\n" +
+                      "٢) أسفل «إعدادات الحماية من الفيروسات والتهديدات» اضغط على «إدارة الإعدادات».\r\n\r\n" +
+                      "٣) انزل لأسفل الصفحة حتى قسم «الاستثناءات» واضغط «إضافة أو إزالة الاستثناءات» ثم «نعم».\r\n\r\n" +
+                      "٤) اضغط «إضافة استثناء» بالأعلى ثم اختر «مجلد» من القائمة.\r\n\r\n" +
+                      "٥) حدد مجلد برنامج الصيانة الموثوق فقط ثم اضغط «تحديد المجلد».\r\n\r\n" +
+                      "تنبيه أمان: لا تستثنِ أبداً قرصاً كاملاً أو مجلد التنزيلات أو سطح المكتب بالكامل."
+                    : "1) Open Windows Security (or click the button below), then click 'Virus & threat protection'.\r\n" +
+                      "   (Windows 10: Settings -> Update & Security -> Windows Security -> Virus & threat protection).\r\n\r\n" +
+                      "2) Under 'Virus & threat protection settings', click 'Manage settings'.\r\n\r\n" +
+                      "3) Scroll down to 'Exclusions', click 'Add or remove exclusions', and approve Yes.\r\n\r\n" +
+                      "4) Click '+ Add an exclusion' at the top and choose 'Folder'.\r\n\r\n" +
+                      "5) Select ONLY your trusted phone repair program folder and click 'Select Folder'.\r\n\r\n" +
+                      "Safety note: Never exclude an entire drive (C:\\ or D:\\), Desktop, or Downloads.";
+
+                card.Controls.Add(new Label
+                {
+                    Text = stepsText,
+                    UseMnemonic = false,
+                    RightToLeft = ar ? RightToLeft.Yes : RightToLeft.No,
+                    TextAlign = ContentAlignment.TopLeft,
+                    Location = new Point(ar ? 10 : 14, 10),
+                    Size = new Size(488, 234),
+                    Font = new Font("Segoe UI", 8.2f),
+                    ForeColor = _cText
+                });
+
+                Button bSec = NewRawButton(dlg, ar ? "فتح إعدادات حماية الويندوز" : "Open Windows Security", ar ? 136 : 14, 322, 390, 32, cTeal, 8.6f, ar);
+                Button bCls = NewRawButton(dlg, ar ? "إغلاق" : "Close", ar ? 14 : 414, 322, 112, 32, cOrange, 8.8f, ar);
+                bSec.Click += (s, e) =>
+                {
+                    try { Process.Start(new ProcessStartInfo("windowsdefender://threatsettings") { UseShellExecute = true }); }
+                    catch
+                    {
+                        try { Process.Start(new ProcessStartInfo("windowsdefender://threat") { UseShellExecute = true }); }
+                        catch { try { Process.Start(new ProcessStartInfo("ms-settings:windowsdefender") { UseShellExecute = true }); } catch { } }
+                    }
+                };
+                bCls.Click += (s, e) => dlg.Close();
+                dlg.CancelButton = bCls;
+                dlg.ShowDialog(this);
+            }
+        }
+
+        // =========================================================================
+        // MOBILE TECH SMART FLOWS (SamFw Live Check + Safe Restart + Auto-Resume)
+        // =========================================================================
+        private async Task RunRebootToF7OnlyAsync()
+        {
+            if (_running) return;
+            await SafeRestartHelper.RequestSafeRestartAsync(
+                this, Icon, _darkMode, _arabicMode,
+                true,
+                "Restarting directly into the blue Windows startup menu ONLY (choose Troubleshoot -> Advanced options -> Startup Settings -> Restart -> Press number 7). No settings will be modified and iBOGY will not auto-reopen.",
+                "إعادة التشغيل للتحويل مباشرة إلى شاشة الإقلاع الزرقاء فقط (للدخول واختيار الرقم ٧). لن يتم تعديل أي إعدادات أو جدولة فتح تلقائي للبرنامج.",
+                null,
+                _logger);
+        }
+
+        private async Task RunDisableDriverSignatureFlowAsync()
+        {
+            if (_running) return;
+            await RefreshDriverSignatureBannerAsync(true);
+
+            // Live smart check: if ALREADY disabled, don't make the user restart!
+            if (_lastSigStatus != null && _lastSigStatus.IsDisabledActive)
+            {
+                ShowMsg(
+                    "Windows ALREADY allows installing all phone drivers right now!\r\n\r\nYou do NOT need to restart — click 'Install All Phone Drivers' right now.",
+                    "الويندوز يسمح بالفعل بتثبيت جميع تعريفات الموبايل حالياً!\r\n\r\nلا تحتاج لإعادة تشغيل الجهاز — يمكنك الضغط مباشرة على تثبيت جميع تعريفات الموبايل الآن.",
+                    "Already Ready (No Restart Needed)", "الجهاز جاهز بالفعل", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                return;
+            }
+
+            // Step 1: Prepare Windows settings
+            await RunManualAsync("Prepare Driver Signature Settings", async () =>
+            {
+                await SystemTasks.DisableDriverSignatureEnforcementAsync(_logger);
+            });
+            await RefreshDriverSignatureBannerAsync(false);
+
+            // Step 2: Reboot into the blue Windows startup screen + register ONE-TIME Auto-Reopen
+            string enReason = "Restarting into the blue Windows startup screen so you can press number 7 to allow older phone drivers cleanly (without any desktop watermark). iBOGY will reopen automatically ONCE right after Windows starts to install your drivers.";
+            string arReason = "سيتم التحويل الآن إلى شاشة الإقلاع الزرقاء للضغط على رقم ٧ للسماح بتثبيت تعريفات الموبايل القديمة بدون أي كتابة على الشاشة. سيفتح البرنامج تلقائياً مرة واحدة فور تشغيل الويندوز لإكمال التثبيت.";
+
+            await SafeRestartHelper.RequestSafeRestartAsync(
+                this, Icon, _darkMode, _arabicMode,
+                true,
+                enReason,
+                arReason,
+                () => SystemTasks.RegisterOneTimeMobileResumeTaskAsync(Application.ExecutablePath, _logger),
+                _logger);
+        }
+
+        private async Task RunInstallMobileDriversFlowAsync()
+        {
+            if (_running) return;
+            await RefreshDriverSignatureBannerAsync(false);
+
+            // SamFw-style live check: if ALREADY disabled, skip the reboot dialog and install straight away!
+            if (_lastSigStatus == null || !_lastSigStatus.IsDisabledActive)
+            {
+                DialogResult prep = ShowMobileDriverPrepDialog(false);
+                if (prep == DialogResult.Retry)
+                {
+                    await RunDisableDriverSignatureFlowAsync();
+                    return;
+                }
+                if (prep != DialogResult.Yes) return;
+            }
+            else
+            {
+                _logger.Ok("Live check: Windows already allows unsigned phone drivers — starting driver install directly!");
+            }
+
+            string drvDir = GetDriversDir();
+            bool uploadBeta = (_chkBetaUpload != null && _chkBetaUpload.Checked);
+            await RunManualAsync("Install Android & Mobile Tech Drivers", async () =>
+            {
+                await SystemTasks.InstallMobileDriversFolderAsync(drvDir, _config.MobileDriversPackUrl, _config.MobileDriversEftPackUrl, _config.MobileDriversFolderUrl, _logger);
+                if (uploadBeta)
+                    await LogUploadService.UploadBetaLogAsync(_config, _profile, _logger);
+            });
+            await RefreshDriverSignatureBannerAsync(false);
+        }
+
+        // =========================================================================
+        // FIRST-STEP DEFENDER HEALTH WARNING & USER CHOICE DIALOG (EN / AR)
+        // =========================================================================
+        private DialogResult ShowDefenderStartupChoiceDialog()
+        {
+            bool ar = _arabicMode;
+            using (Form dlg = new Form())
+            {
+                dlg.Text = ar ? "تنبيه مهم حول حماية الجهاز" : "Important Security Warning - Windows Defender";
+                dlg.ClientSize = new Size(572, 344);
+                dlg.StartPosition = FormStartPosition.CenterParent;
+                dlg.FormBorderStyle = FormBorderStyle.FixedDialog;
+                dlg.MaximizeBox = false;
+                dlg.MinimizeBox = false;
+                dlg.BackColor = _cBg;
+                dlg.ForeColor = _cText;
+                dlg.Font = new Font("Segoe UI", 9.2f);
+                if (Icon != null) dlg.Icon = Icon;
+
+                Panel hdr = new Panel { Location = new Point(0, 0), Size = new Size(572, 56), BackColor = _cHeader };
+                hdr.Paint += (s, e) => { using (SolidBrush br = new SolidBrush(cRed)) e.Graphics.FillRectangle(br, 0, hdr.Height - 3, hdr.Width, 3); };
+                dlg.Controls.Add(hdr);
+                hdr.Controls.Add(new Label
+                {
+                    Text = ar ? "تنبيه: برنامج الحماية الأساسي للويندوز متوقف أو تالف حالياً!"
+                              : "Warning: Windows Defender Antivirus is currently OFF or damaged!",
+                    UseMnemonic = false,
+                    RightToLeft = ar ? RightToLeft.Yes : RightToLeft.No,
+                    TextAlign = ContentAlignment.MiddleLeft,
+                    Location = new Point(16, 7),
+                    Size = new Size(538, 24),
+                    Font = new Font("Segoe UI Semibold", 11.0f),
+                    ForeColor = Color.FromArgb(230, 68, 60)
+                });
+                hdr.Controls.Add(new Label
+                {
+                    Text = ar ? "برجاء اختيار الطريقة المناسبة لك قبل بدء تنفيذ أي خطوة على الجهاز"
+                              : "Please choose how you would like to proceed before starting setup",
+                    UseMnemonic = false,
+                    RightToLeft = ar ? RightToLeft.Yes : RightToLeft.No,
+                    TextAlign = ContentAlignment.MiddleLeft,
+                    Location = new Point(16, 32),
+                    Size = new Size(538, 18),
+                    Font = new Font("Segoe UI", 8.5f),
+                    ForeColor = _cMuted
+                });
+
+                Panel box = new Panel { Location = new Point(16, 66), Size = new Size(540, 174), BackColor = _cCard };
+                box.Paint += (s, e) =>
+                {
+                    using (Pen p = new Pen(_cBorder, 1)) e.Graphics.DrawRectangle(p, 0, 0, box.Width - 1, box.Height - 1);
+                    using (SolidBrush br = new SolidBrush(cRed)) e.Graphics.FillRectangle(br, ar ? (box.Width - 4) : 0, 0, 4, box.Height);
+                };
+                dlg.Controls.Add(box);
+
+                string body = ar
+                    ? "اكتشف البرنامج في الفحص الأولي أن مضاد الفيروسات الأساسي في الويندوز متوقف أو غير سليم.\r\n\r\n" +
+                      "١) الخيار الآمن والموصى به:\r\n" +
+                      "   نصلّح ونشغّل برنامج الحماية أولاً، ونمسح أي استثناءات خبيثة، ونعمل فحص سريع للجهاز للتأكد من سلامته، وبعدها نكمّل باقي الخطوات بأمان تام.\r\n\r\n" +
+                      "٢) المتابعة والحماية متوقفة (اختيار غير آمن):\r\n" +
+                      "   استكمال باقي الخطوات كما هي مع ترك جهازك بدون حماية على مسؤوليتك الشخصية."
+                    : "The initial health check detected that Windows Defender is currently stopped, disabled, or damaged.\r\n\r\n" +
+                      "1) Recommended Safe Option:\r\n" +
+                      "   Repair & enable Windows Defender first, remove all suspicious exclusions, run a Quick Scan to verify system safety, then continue all selected steps.\r\n\r\n" +
+                      "2) Continue with Antivirus OFF (Unsafe Option):\r\n" +
+                      "   Proceed with setup while leaving Windows Defender turned off at your own risk.";
+
+                box.Controls.Add(new Label
+                {
+                    Text = body,
+                    UseMnemonic = false,
+                    RightToLeft = ar ? RightToLeft.Yes : RightToLeft.No,
+                    TextAlign = ContentAlignment.TopLeft,
+                    Location = new Point(ar ? 12 : 16, 10),
+                    Size = new Size(512, 156),
+                    Font = new Font("Segoe UI", 8.9f),
+                    ForeColor = _cText
+                });
+
+                Button bRepair = NewRawButton(dlg, ar ? "إصلاح الحماية وعمل فحص سريع ثم المتابعة (موصى به)" : "Repair Defender + Quick Scan & Continue (Recommended)", 16, 252, 540, 36, cGreen, 9.1f, ar);
+                Button bUnsafe = NewRawButton(dlg, ar ? "المتابعة والحماية متوقفة (اختيار غير آمن)" : "Continue with Defender OFF (Unsafe)", ar ? 142 : 16, 296, 414, 34, cRed, 8.9f, ar);
+                Button bCancel = NewRawButton(dlg, ar ? "إلغاء" : "Cancel", ar ? 16 : 440, 296, 116, 34, _cSlateBtn, 9.0f, ar);
+
+                bRepair.Click += (s, e) => { dlg.DialogResult = DialogResult.Yes; dlg.Close(); };
+                bUnsafe.Click += (s, e) => { dlg.DialogResult = DialogResult.No; dlg.Close(); };
+                bCancel.Click += (s, e) => { dlg.DialogResult = DialogResult.Cancel; dlg.Close(); };
+
+                return dlg.ShowDialog(this);
+            }
+        }
+
+        // =========================================================================
+        // MOBILE DRIVERS CONFIRMATION & DRIVER SIGNATURE GUIDE DIALOG (EN / AR)
+        // =========================================================================
+        private DialogResult ShowMobileDriverPrepDialog(bool signatureOnly)
+        {
+            bool ar = _arabicMode;
+            bool secBoot = SystemTasks.IsSecureBootEnabled();
+            using (Form dlg = new Form())
+            {
+                dlg.Text = ar ? "إعداد وتعطيل توقيع تعريفات صيانة الموبايل" : "Mobile Tech Driver Signature Setup";
+                dlg.ClientSize = new Size(592, 466);
+                dlg.StartPosition = FormStartPosition.CenterParent;
+                dlg.FormBorderStyle = FormBorderStyle.FixedDialog;
+                dlg.MaximizeBox = false;
+                dlg.MinimizeBox = false;
+                dlg.BackColor = _cBg;
+                dlg.ForeColor = _cText;
+                dlg.Font = new Font("Segoe UI", 9.0f);
+                if (Icon != null) dlg.Icon = Icon;
+
+                Panel hdr = new Panel { Location = new Point(0, 0), Size = new Size(592, 56), BackColor = _cHeader };
+                hdr.Paint += (s, e) => { using (SolidBrush br = new SolidBrush(cOrange)) e.Graphics.FillRectangle(br, 0, hdr.Height - 3, hdr.Width, 3); };
+                dlg.Controls.Add(hdr);
+                hdr.Controls.Add(new Label
+                {
+                    Text = ar ? (signatureOnly ? "تعطيل التحقق من توقيع التعريفات" : "تأكيد تثبيت تعريفات صيانة الموبايل")
+                              : (signatureOnly ? "Disable Driver Signature Enforcement" : "Confirm Mobile Tech Drivers Installation"),
+                    UseMnemonic = false,
+                    RightToLeft = ar ? RightToLeft.Yes : RightToLeft.No,
+                    TextAlign = ContentAlignment.MiddleLeft,
+                    Location = new Point(16, 6),
+                    Size = new Size(558, 24),
+                    Font = new Font("Segoe UI Semibold", 11.2f),
+                    ForeColor = cOrange
+                });
+                hdr.Controls.Add(new Label
+                {
+                    Text = ar
+                        ? "يفضّل الدخول لشاشة الإقلاع الزرقاء (اضغط رقم ٧) أولاً لضمان قبول كل التعريفات القديمة"
+                        : "Tip: Restart to the blue startup screen (press key 7) first so Windows accepts all older phone drivers",
+                    UseMnemonic = false,
+                    RightToLeft = ar ? RightToLeft.Yes : RightToLeft.No,
+                    TextAlign = ContentAlignment.MiddleLeft,
+                    Location = new Point(16, 31),
+                    Size = new Size(558, 18),
+                    Font = new Font("Segoe UI Semibold", 8.3f),
+                    ForeColor = secBoot ? Color.FromArgb(225, 68, 58) : cGreen
+                });
+
+                Panel box = new Panel { Location = new Point(16, 66), Size = new Size(560, 336), BackColor = _cCard };
+                box.Paint += (s, e) =>
+                {
+                    using (Pen p = new Pen(_cBorder, 1)) e.Graphics.DrawRectangle(p, 0, 0, box.Width - 1, box.Height - 1);
+                    using (SolidBrush br = new SolidBrush(cOrange)) e.Graphics.FillRectangle(br, ar ? (box.Width - 4) : 0, 0, 4, box.Height);
+                };
+                dlg.Controls.Add(box);
+
+                string part1 = ar
+                    ? "١) ماذا سيفعل البرنامج الآن إذا ضغطت البدء المباشر؟\r\n" +
+                      "   • تثبيت جميع تعريفات الموبايل الرسمية الموقّعة (آيفون وسامسونج وهواوي وموتورولا وأندرويد وكوالكوم الحديث).\r\n" +
+                      (signatureOnly ? "" :
+                      "   • تثبيت تعريفات هواوي ثم إزالة برنامج هواوي تلقائياً مع الاحتفاظ بالتعريفات فقط.\r\n" +
+                      "   • محاولة تثبيت تعريفات الصيانة القديمة (بعضها قد يحتاج الشاشة الزرقاء أولاً).")
+                    : "1) What happens if you start installing right now?\r\n" +
+                      "   - Installs all official signed phone drivers (iPhone/iTunes, Samsung, Huawei, Motorola, Android & modern Qualcomm).\r\n" +
+                      (signatureOnly ? "" :
+                      "   - Installs Huawei USB drivers, then removes the extra Huawei desktop app automatically.\r\n" +
+                      "   - Attempts older phone drivers (some older drivers require the blue startup screen first).");
+
+                box.Controls.Add(new Label
+                {
+                    Text = part1,
+                    UseMnemonic = false,
+                    RightToLeft = ar ? RightToLeft.Yes : RightToLeft.No,
+                    TextAlign = ContentAlignment.TopLeft,
+                    Location = new Point(ar ? 12 : 16, 12),
+                    Size = new Size(532, 136),
+                    Font = new Font("Segoe UI", 8.8f),
+                    ForeColor = _cText
+                });
+
+                int cmdY = 152;
+                box.Controls.Add(new Label
+                {
+                    Text = ar
+                        ? "٢) لتثبيت كل التعريفات القديمة والحديثة معاً بدون أي رفض من الويندوز:\r\n" +
+                          "   • اضغط الزرار البنفسجي بالأسفل للدخول لشاشة الإقلاع الزرقاء.\r\n" +
+                          "   • اتبع الخطوات التالية على الشاشة واضغط رقم ٧ في لوحة المفاتيح:"
+                        : "2) To make sure Windows accepts EVERY old & new phone driver:\r\n" +
+                          "   - Click the purple button below to restart into the blue startup screen.\r\n" +
+                          "   - Follow the steps below and press number 7 on your keyboard:",
+                    UseMnemonic = false,
+                    RightToLeft = ar ? RightToLeft.Yes : RightToLeft.No,
+                    TextAlign = ContentAlignment.TopLeft,
+                    Location = new Point(ar ? 12 : 16, cmdY),
+                    Size = new Size(532, 74),
+                    Font = new Font("Segoe UI", 8.8f),
+                    ForeColor = _cText
+                });
+
+                box.Controls.Add(new Label
+                {
+                    Text = "Troubleshoot -> Advanced options -> Startup Settings -> Restart -> 7",
+                    UseMnemonic = false,
+                    RightToLeft = RightToLeft.No,
+                    TextAlign = ContentAlignment.MiddleCenter,
+                    Location = new Point(14, cmdY + 84),
+                    Size = new Size(528, 28),
+                    Font = new Font("Consolas", 8.6f, FontStyle.Bold),
+                    ForeColor = _darkMode ? Color.FromArgb(196, 164, 255) : cPurple,
+                    BackColor = _cLogBg
+                });
+
+                box.Controls.Add(new Label
+                {
+                    Text = ar ? "بعد فتح الويندوز سيفتح البرنامج تلقائياً مرة واحدة لتثبيت كل التعريفات."
+                              : "Once Windows starts back up, iBOGY will reopen automatically ONCE to install all drivers.",
+                    UseMnemonic = false,
+                    RightToLeft = ar ? RightToLeft.Yes : RightToLeft.No,
+                    TextAlign = ContentAlignment.MiddleLeft,
+                    Location = new Point(ar ? 12 : 16, cmdY + 124),
+                    Size = new Size(532, 24),
+                    Font = new Font("Segoe UI Semibold", 8.5f),
+                    ForeColor = _cMuted
+                });
+
+                Button bGo = NewRawButton(dlg, ar ? "ابدأ التثبيت المباشر الآن" : "Install Now Directly", ar ? 360 : 16, 414, 216, 36, cOrange, 9.0f, ar);
+                Button bF7 = NewRawButton(dlg, ar ? "ادخل الشاشة الزرقاء (رقم ٧) أولاً" : "Restart to Blue Screen (Key 7)", ar ? 136 : 240, 414, 216, 36, cPurple, 8.7f, ar);
+                Button bNo = NewRawButton(dlg, ar ? "إلغاء" : "Cancel", ar ? 16 : 466, 414, 110, 36, _cSlateBtn, 9.0f, ar);
+                bGo.Click += (s, e) => { dlg.DialogResult = DialogResult.Yes; dlg.Close(); };
+                bF7.Click += (s, e) => { dlg.DialogResult = DialogResult.Retry; dlg.Close(); };
+                bNo.Click += (s, e) => { dlg.DialogResult = DialogResult.Cancel; dlg.Close(); };
+
+                return dlg.ShowDialog(this);
+            }
+        }
+
+        private async Task RunManualAsync(string title, Func<Task> work)
+        {
+            if (_running) return;
+            SetUiBusy(true);
+            try
+            {
+                _logger.SetProgressRange(0, 100);
+                _logger.SetProgress(10);
+                _logger.SetStatus(T("Running: " + title + " ...", "جاري تنفيذ المهمة..."));
+                _logger.Step(">>> Manual Action: " + title);
+                await Task.Run(work);
+                _logger.SetProgress(100);
+                _logger.SetStatus(T("Completed: " + title, "تم تنفيذ المهمة بنجاح!"));
+            }
+            catch (Exception ex) { _logger.Error("Error: " + ex.Message); }
+            finally { UpdateLiveBadge(); SetUiBusy(false); }
+        }
+
+        private async Task RunSelectedTasksAsync()
+        {
+            if (_running) return;
+
+            SetupOptions opt = new SetupOptions();
+            opt.WUMode = _rbWUKeep.Checked ? "Keep" : (_rbWUOn.Checked ? "Enable" : "Disable");
+            opt.DefMode = _rbDefKeep.Checked ? "Keep" : (_rbDefOn.Checked ? "Enable" : "Disable");
+            opt.ConnMode = _rbWifi.Checked ? 1 : (_rbLan.Checked ? 2 : 3);
+            opt.ConnText = _rbWifi.Checked ? "Wi-Fi only" : (_rbLan.Checked ? "LAN only" : "Wi-Fi + LAN");
+            opt.EgyptSetup = _chkEgypt.Checked;
+            opt.SetNonUnicode = _chkEgypt.Checked && _chkSysLocale.Checked;
+            opt.InstallLangFod = _chkEgypt.Checked && _chkLangFod.Checked;
+            opt.RepairServices = _chkSvcFix.Checked;
+            opt.SystemTweaks = _chkTweaks.Checked;
+            opt.RenameCDrive = _chkRenameC.Checked;
+            opt.Debloat = _chkDebloat.Checked;
+            opt.InstallMobileDrivers = _chkMobileDrv.Checked;
+            opt.Repair = _chkRepair.Checked;
+            opt.Clean = _chkClean.Checked;
+            opt.IPv6 = _chkIPv6.Checked;
+            opt.Net = _chkNet.Checked;
+            opt.Install = _chkInstall.Checked;
+            opt.Local = _chkInstall.Checked && Directory.Exists(_autoLocalDir) && Directory.GetFiles(_autoLocalDir).Length > 0;
+            opt.OnlineManifest = _chkInstall.Checked && _chkOnline.Checked;
+            opt.Winget = _chkInstall.Checked && _chkWinget.Checked;
+            opt.InstallDevTools = _chkInstall.Checked && _chkDevTools.Checked;
+            opt.UploadBetaLog = _chkBetaUpload.Checked;
+            opt.InstallDir = _autoLocalDir;
+            opt.DriversDir = GetDriversDir();
+            opt.ManifestUrl = _config.ManifestUrl;
+
+            // ---- STEP 0 (VERY FIRST CHECK): Check if Windows Defender is stopped / broken & ask user! ----
+            bool runDefenderRepairAndScanFirst = false;
+            if (opt.DefMode != "Disable")
+            {
+                SetUiBusy(true);
+                SystemTasks.DefenderHealthStatus defHealth;
+                try
+                {
+                    _logger.SetStatus(T("Checking Windows Defender health...", "جاري فحص حالة برنامج الحماية الأساسي للويندوز..."));
+                    defHealth = await SystemTasks.CheckWindowsDefenderHealthAsync();
+                }
+                finally
+                {
+                    SetUiBusy(false);
+                }
+
+                if (!defHealth.IsHealthy)
+                {
+                    _logger.Warn("Pre-start Defender check: NOT active (" + defHealth.Detail + "). Prompting user...");
+                    DialogResult defChoice = ShowDefenderStartupChoiceDialog();
+                    if (defChoice == DialogResult.Cancel)
+                    {
+                        _logger.SetStatus(T("Cancelled.", "تم إلغاء التنفيذ."));
+                        return;
+                    }
+                    if (defChoice == DialogResult.Yes)
+                    {
+                        runDefenderRepairAndScanFirst = true;
+                        opt.DefMode = "Enable";
+                        _rbDefOn.Checked = true;
+                        _logger.Info("User chose SAFE path: Repair Windows Defender + Quick Scan FIRST, then continue setup.");
+                    }
+                    else
+                    {
+                        opt.DefMode = "Keep";
+                        _rbDefKeep.Checked = true;
+                        _logger.Warn("User chose UNSAFE path: Continue with Windows Defender disabled.");
+                    }
+                }
+                else
+                {
+                    _logger.Ok("Pre-start Defender check: Healthy and Real-Time Protection is ON.");
+                }
+            }
+
+            string enSummary, arSummary;
+            {
+                StringBuilder sEn = new StringBuilder();
+                sEn.AppendLine("Review your selected options before starting:");
+                sEn.AppendLine();
+                if (runDefenderRepairAndScanFirst) sEn.AppendLine("First Step       : Repair Windows Defender + Quick Scan");
+                sEn.AppendLine("Windows OS       : " + _profile.OSTag + " (Build " + _profile.OSBuild + ")");
+                sEn.AppendLine("Fix Services     : " + (opt.RepairServices ? "Yes (Custom / Lite Win)" : "No"));
+                sEn.AppendLine("Egypt & Clock    : " + (opt.EgyptSetup ? "Yes" : "No"));
+                sEn.AppendLine("Rename C: Drive  : " + (opt.RenameCDrive ? "Yes (iBogy)" : "No"));
+                sEn.AppendLine("Remove Debloat   : " + (opt.Debloat ? "Yes" : "No"));
+                sEn.AppendLine("Mobile Drivers   : " + (opt.InstallMobileDrivers ? "Yes" : "No"));
+                sEn.AppendLine("Windows Update   : " + opt.WUMode);
+                sEn.AppendLine("Windows Defender : " + (runDefenderRepairAndScanFirst ? "Repair + Scan -> Enable" : opt.DefMode));
+                sEn.AppendLine("Network Mode     : " + opt.ConnText);
+                sEn.AppendLine("Install Programs : " + (opt.Install ? "Yes" : "No"));
+                sEn.AppendLine("Developer Tools  : " + (opt.InstallDevTools ? "Yes (Python / Java / Node / .NET SDK)" : "No"));
+                sEn.AppendLine("Upload Beta Log  : " + (opt.UploadBetaLog ? "Yes (Anonymous)" : "No (Local only)"));
+                sEn.AppendLine();
+                sEn.AppendLine("Start execution now?");
+                enSummary = sEn.ToString();
+
+                string wuAr  = opt.WUMode == "Keep" ? "بدون تغيير" : (opt.WUMode == "Enable" ? "تشغيل" : "إيقاف");
+                string defAr = runDefenderRepairAndScanFirst ? "إصلاح وفحص سريع أولاً ثم تشغيل" : (opt.DefMode == "Keep" ? "بدون تغيير" : (opt.DefMode == "Enable" ? "تشغيل" : "إيقاف"));
+                string netAr = opt.ConnMode == 1 ? "واي فاي فقط" : (opt.ConnMode == 2 ? "كابل إنترنت فقط" : "واي فاي وكابل معاً");
+                StringBuilder sAr = new StringBuilder();
+                sAr.AppendLine("مراجعة اختياراتك قبل بدء التنفيذ:");
+                sAr.AppendLine();
+                if (runDefenderRepairAndScanFirst) sAr.AppendLine("الخطوة الأولى: إصلاح برنامج الحماية وعمل فحص سريع للجهاز");
+                sAr.AppendLine("إصلاح الخدمات للنسخ المعدلة: " + (opt.RepairServices ? "نعم" : "لا"));
+                sAr.AppendLine("مصر واللغة العربية والساعة: " + (opt.EgyptSetup ? "نعم" : "لا"));
+                sAr.AppendLine("تغيير اسم القرص الرئيسي: " + (opt.RenameCDrive ? "نعم" : "لا"));
+                sAr.AppendLine("حذف البرامج الزائدة: " + (opt.Debloat ? "نعم" : "لا"));
+                sAr.AppendLine("تعريفات صيانة الموبايل: " + (opt.InstallMobileDrivers ? "نعم" : "لا"));
+                sAr.AppendLine("تحديثات الويندوز: " + wuAr);
+                sAr.AppendLine("برنامج الحماية: " + defAr);
+                sAr.AppendLine("نوع الشبكة: " + netAr);
+                sAr.AppendLine("تثبيت البرامج وحزم التشغيل: " + (opt.Install ? "نعم" : "لا"));
+                sAr.AppendLine("أدوات المبرمجين والتطوير: " + (opt.InstallDevTools ? "نعم" : "لا"));
+                sAr.AppendLine("إرسال التقرير التجريبي: " + (opt.UploadBetaLog ? "نعم بموافقتك" : "لا محلي فقط"));
+                sAr.AppendLine();
+                sAr.AppendLine("هل نبدأ التنفيذ الآن؟");
+                arSummary = sAr.ToString();
+            }
+
+            if (ShowMsg(enSummary, arSummary, "Confirm Start - iBOGY", "تأكيد بدء التشغيل", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes)
+                return;
+
+            if (opt.InstallMobileDrivers)
+            {
+                SystemTasks.DriverSigStatus sigChk = await SystemTasks.CheckDriverSignatureStatusAsync();
+                if (!sigChk.IsDisabledActive)
+                {
+                    DialogResult prep = ShowMobileDriverPrepDialog(false);
+                    if (prep == DialogResult.Retry)
+                    {
+                        await RunDisableDriverSignatureFlowAsync();
+                        return;
+                    }
+                    if (prep != DialogResult.Yes) return;
+                }
+                else
+                {
+                    _logger.Ok("Live check: Windows already allows unsigned phone drivers — proceeding directly!");
+                }
+            }
+
+            bool needPolicy = (opt.WUMode != "Keep" || opt.DefMode != "Keep");
+            bool needRestore = (opt.RepairServices || opt.Debloat || opt.Repair || opt.IPv6 || opt.Net || needPolicy || runDefenderRepairAndScanFirst);
+            bool abortedByHeavyVirus = false;
+            int firstStepExclTotal = 0;
+
+            List<Tuple<string, double, bool, Func<Task>>> tasks = new List<Tuple<string, double, bool, Func<Task>>>
+            {
+                Tuple.Create<string, double, bool, Func<Task>>("Repair Windows Antivirus & Quick Scan", 14, runDefenderRepairAndScanFirst, async () =>
+                {
+                    SystemTasks.VirusScanReport sr = await Task.Run(() => SystemTasks.ForceRestoreUpdateDefenderAndQuickScanAsync(_logger));
+                    firstStepExclTotal = sr.ExclusionsSnapshot.Count;
+                    // Only alert on REAL active malware / IFEO hijacks (never false-alarm on cleared exclusions alone when threats == 0!)
+                    bool heavy = sr.SevereMalwareFound
+                        || sr.ThreatsDetected >= 5
+                        || sr.IfeoHijacksCleaned >= 2
+                        || (sr.ThreatsDetected >= 2 && sr.IfeoHijacksCleaned >= 1);
+                    if (heavy)
+                    {
+                        DialogResult rH = ShowMsg(
+                            string.Format("CRITICAL WARNING: Heavy malware infection detected on this PC!\r\n(Threats detected: {0} | Hijacks removed: {1})\r\n\r\nBest recommendation: back up important files and clean-install Windows, OR continue trying to repair the system.\r\n\r\nContinue with remaining setup steps now?", sr.ThreatsDetected, sr.IfeoHijacksCleaned),
+                            string.Format("تحذير خطير: الجهاز مصاب بفيروسات بدرجة كبيرة جداً!\r\n(عدد التهديدات: {0}  |  مفاتيح تخريب محذوفة: {1})\r\n\r\nالأفضل والأضمن عمل نسخة ويندوز جديدة نظيفة بعد نقل ملفاتك المهمة، أو يمكنك الاستمرار في محاولة التنظيف والإصلاح.\r\n\r\nهل تريد الاستمرار في باقي خطوات الإصلاح الآن؟", sr.ThreatsDetected, sr.IfeoHijacksCleaned),
+                            "Heavy Malware Alert", "تحذير إصابة فيروسات شديدة", MessageBoxButtons.YesNo, MessageBoxIcon.Error);
+                        if (rH != DialogResult.Yes) abortedByHeavyVirus = true;
+                    }
+                }),
+                Tuple.Create<string, double, bool, Func<Task>>("Creating system restore point", 3, needRestore, () => Task.Run(() => SystemTasks.CreateRestorePointAsync(_logger))),
+                Tuple.Create<string, double, bool, Func<Task>>("Repairing stopped Windows services", 6, opt.RepairServices, () => Task.Run(() => SystemTasks.RepairBrokenServicesAsync(opt.InstallDir, _profile, _logger))),
+                Tuple.Create<string, double, bool, Func<Task>>("Windows 11 right-click menu & clock seconds", 3, _profile.IsWin11, () => SystemTasks.ApplyWin11MandatoryTweaksAsync(_profile, _logger)),
+                Tuple.Create<string, double, bool, Func<Task>>("Egypt Country, Arabic Keyboard & Cairo Clock", 10, opt.EgyptSetup, () => Task.Run(() => SystemTasks.ApplyEgyptRegionLanguageClockAsync(opt.SetNonUnicode, opt.InstallLangFod, _logger))),
+                Tuple.Create<string, double, bool, Func<Task>>("Hiding Start Menu ads & boosting desktop speed", 3, opt.SystemTweaks, () => Task.Run(() => SystemTasks.ApplyDesktopPowerAndStartTweaksAsync(_profile, _logger))),
+                Tuple.Create<string, double, bool, Func<Task>>("Renaming Main Drive (C:) to iBogy", 2, opt.RenameCDrive, () => Task.Run(() => SystemTasks.RenameSystemDriveAsync(_logger))),
+                Tuple.Create<string, double, bool, Func<Task>>("Removing extra unused Windows apps", 8, opt.Debloat, () => Task.Run(() => SystemTasks.RemoveDebloatAppsAsync(_logger))),
+                Tuple.Create<string, double, bool, Func<Task>>("Deep Windows system file repair", 20, opt.Repair, () => Task.Run(() => SystemTasks.RunSystemRepairAsync(_logger))),
+                Tuple.Create<string, double, bool, Func<Task>>("Cleaning junk temporary files & refreshing browser net", 6, opt.Clean, () => Task.Run(() => SystemTasks.RunCacheCleanupAsync(_logger))),
+                Tuple.Create<string, double, bool, Func<Task>>("Turning off unused old network settings", 4, opt.IPv6, () => Task.Run(() => SystemTasks.DisableIPv6Async(_logger))),
+                Tuple.Create<string, double, bool, Func<Task>>("Boosting Wi-Fi & Cable internet speed", 7, opt.Net, () => Task.Run(() => SystemTasks.RunNetworkTuningAsync(opt.ConnMode, opt.ConnText, _logger))),
+                Tuple.Create<string, double, bool, Func<Task>>("Installing local programs", 12, opt.Local, () => Task.Run(() => SystemTasks.RunLocalInstallsAsync(opt.InstallDir, opt.InstallDevTools, _logger))),
+                Tuple.Create<string, double, bool, Func<Task>>("Installing phone video playback support & extras", 10, opt.OnlineManifest, () => Task.Run(() => SystemTasks.RunOnlineManifestInstallsAsync(opt.ManifestUrl, _config.InstallersDriveFolderUrl, _appDir, opt.InstallDir, _logger))),
+                Tuple.Create<string, double, bool, Func<Task>>("Installing essential apps & program support files", 14, opt.Winget, () => Task.Run(() => SystemTasks.RunWingetSdkInstallsAsync(opt.InstallDir, _config.InstallersDriveFolderUrl, _profile, opt.InstallDevTools, _logger))),
+                Tuple.Create<string, double, bool, Func<Task>>("Installing phone USB drivers", 8, opt.InstallMobileDrivers, () => Task.Run(() => SystemTasks.InstallMobileDriversFolderAsync(opt.DriversDir, _config.MobileDriversPackUrl, _config.MobileDriversEftPackUrl, _config.MobileDriversFolderUrl, _logger))),
+                Tuple.Create<string, double, bool, Func<Task>>("Applying Windows Update & Antivirus settings", 4, needPolicy, () => Task.Run(() => SystemTasks.ApplyUpdateAndDefenderPolicyAsync(opt, _logger)))
+            };
+
+            List<Tuple<string, double, bool, Func<Task>>> active = tasks.FindAll(t => t.Item3);
+            if (active.Count == 0) { _logger.Warn("No tasks selected."); return; }
+
+            double totalWeight = 0;
+            foreach (Tuple<string, double, bool, Func<Task>> t in active) totalWeight += t.Item2;
+
+            _logger.ClearResults();
+            SetUiBusy(true);
+            try
+            {
+                double doneWeight = 0;
+                for (int i = 0; i < active.Count; i++)
+                {
+                    if (abortedByHeavyVirus)
+                    {
+                        _logger.Warn("Setup stopped by user choice after heavy malware alert.");
+                        break;
+                    }
+                    Tuple<string, double, bool, Func<Task>> t = active[i];
+                    _logger.SetProgressRange((doneWeight / totalWeight) * 100.0, (t.Item2 / totalWeight) * 100.0);
+                    _logger.SetStatus(string.Format("[{0}/{1}] {2} ...", i + 1, active.Count, t.Item1));
+                    _logger.Step(string.Format("[{0}/{1}] {2}", i + 1, active.Count, t.Item1));
+                    try { await t.Item4(); }
+                    catch (Exception ex) { _logger.Error("Error in '" + t.Item1 + "': " + ex.Message); _logger.AddResult(t.Item1, "FAIL", ex.Message); }
+                    doneWeight += t.Item2;
+                    _logger.SetProgress((int)Math.Round((doneWeight / totalWeight) * 100.0));
+                }
+
+                _logger.Step("================ SUMMARY ================");
+                int cOk = 0, cWarn = 0, cFail = 0, cSkip = 0;
+                foreach (TaskResult r in _logger.Results)
+                {
+                    string lvl = r.Status == "OK" ? "OK" : (r.Status == "WARN" ? "WARN" : (r.Status == "FAIL" ? "ERROR" : "INFO"));
+                    if (r.Status == "OK") cOk++; else if (r.Status == "WARN") cWarn++; else if (r.Status == "FAIL") cFail++; else cSkip++;
+                    _logger.Log(string.Format("{0,-4} {1}{2}", r.Status, r.Task, string.IsNullOrEmpty(r.Detail) ? "" : (" - " + r.Detail)), lvl);
+                }
+                _logger.Step(string.Format("Totals -> OK: {0} | WARN: {1} | FAIL: {2} | SKIP: {3}", cOk, cWarn, cFail, cSkip));
+                _logger.Info("Full diagnostics log: " + _logger.LogFile);
+
+                if (opt.UploadBetaLog)
+                    await LogUploadService.UploadBetaLogAsync(_config, _profile, _logger);
+
+                _logger.SetProgress(100);
+                _logger.SetStatus(T("All selected tasks completed successfully!", "انتهت جميع المهام المختارة بنجاح!"));
+
+                if (!abortedByHeavyVirus && firstStepExclTotal > 0)
+                {
+                    if (ShowMsg(
+                        string.Format("{0} Windows Defender exclusion(s) were processed during the scan.\r\n\r\nAll removed items stay PERMANENTLY SAVED inside 'Saved & Exclusions -> Saved Removed Archive' so you can leave them removed while running a Full Scan and restore trusted apps anytime later.\r\n\r\nOpen the Saved Exclusions Archive now?", firstStepExclTotal),
+                        string.Format("تم التعامل مع {0} استثناء في برنامج الحماية أثناء الفحص.\r\n\r\nكل ما تم حذفه محفوظ بشكل دائم في خانة «أرشيف الاستثناءات» حتى تتمكن من تركها محذوفة وعمل فحص كامل للجهاز أولاً ثم استرجاع الموثوق منها في أي وقت لاحقاً.\r\n\r\nهل ترغب في فتح أرشيف الاستثناءات المحذوفة الآن؟", firstStepExclTotal),
+                        "Saved Exclusions Archive", "أرشيف الاستثناءات المحذوفة", MessageBoxButtons.YesNo, MessageBoxIcon.Information) == DialogResult.Yes)
+                    {
+                        using (ExclusionsDialog edlg = new ExclusionsDialog(_logger, Icon, _darkMode, _arabicMode, true))
+                            edlg.ShowDialog(this);
+                    }
+                }
+
+                if (!abortedByHeavyVirus)
+                {
+                    bool restartHelpful = (opt.Clean || opt.IPv6 || opt.SetNonUnicode || opt.RepairServices || opt.Repair || runDefenderRepairAndScanFirst);
+                    string enDone = string.Format("All selected tasks completed successfully!\r\n\r\nOK: {0}  |  WARN: {1}  |  FAIL: {2}  |  SKIP: {3}", cOk, cWarn, cFail, cSkip);
+                    string arDone = string.Format("تم الانتهاء من جميع المهام المختارة بنجاح!\r\n\r\nالناجح: {0}   |   تحذيرات: {1}   |   أخطاء: {2}   |   تم تخطيه: {3}", cOk, cWarn, cFail, cSkip);
+                    await SafeRestartHelper.ShowCompletionDialogAsync(
+                        this, Icon, _darkMode, _arabicMode,
+                        "Setup Completed - iBOGY", "اكتمل التنفيذ بنجاح",
+                        enDone, arDone, restartHelpful, _logger);
+                }
+            }
+            finally
+            {
+                UpdateLiveBadge();
+                SetUiBusy(false);
+            }
+        }
+
+        // =========================================================================
+        // DEDICATED VIRUS RESCUE & WINDOWS DLL REPAIR WORKFLOW (EN / AR)
+        // =========================================================================
+        private async Task RunVirusRescueWorkflowAsync()
+        {
+            if (_running) return;
+
+            string enIntro =
+                "Virus Rescue & Windows Repair (without reinstalling Windows):\r\n\r\n" +
+                "1) Turns Windows Update, Antivirus & Firewall back ON and removes all antivirus folder exceptions so viruses have nowhere to hide (permanently saving your apps/games list so you can restore them later).\r\n" +
+                "2) Updates virus definitions and runs a Quick Virus Scan (warns you right away if your PC is heavily infected).\r\n" +
+                "3) Cleans junk temporary files and checks/repairs damaged Windows system files.\r\n" +
+                "4) Reinstalls all official Microsoft & program support files so your apps and games open normally again.\r\n\r\n" +
+                "Start Virus Rescue mode now?";
+
+            string arIntro =
+                "إنقاذ وإصلاح الويندوز من الفيروسات (بدون عمل ويندوز جديد):\r\n\r\n" +
+                "١) يعيد تشغيل التحديثات ومضاد الفيروسات وجدار الحماية، ويمسح أي استثناءات مخفية حتى لا يختبئ أي فيروس (مع حفظ قائمة ببرامجك وألعابك لاسترجاعها في أي وقت بعد الفحص الكامل).\r\n" +
+                "٢) يحدّث قاعدة الفيروسات ويعمل فحصاً سريعاً للجهاز، وينبّهك فوراً لو الإصابة كبيرة.\r\n" +
+                "٣) ينظّف الملفات المؤقتة ويفحص ويصلّح ملفات نظام الويندوز التالفة.\r\n" +
+                "٤) يعيد تثبيت وإصلاح جميع ملفات تشغيل البرامج والألعاب الأساسية حتى تفتح برامجك بشكل طبيعي.\r\n\r\n" +
+                "هل نبدأ وضع إنقاذ الفيروسات الآن؟";
+
+            if (ShowMsg(enIntro, arIntro, "Virus Rescue & Repair - iBOGY", "إنقاذ الويندوز من الفيروسات", MessageBoxButtons.YesNo, MessageBoxIcon.Warning) != DialogResult.Yes)
+                return;
+
+            _rbWUOn.Checked = true;
+            _rbDefOn.Checked = true;
+
+            _logger.ClearResults();
+            SetUiBusy(true);
+            bool abortedByUser = false;
+            int exclTotalSnapshot = 0, exclDangerRemoved = 0, exclAppsRemoved = 0, exclNotRemoved = 0;
+            try
+            {
+                _logger.Step("================ VIRUS RESCUE & REPAIR STARTED ================");
+
+                _logger.SetProgressRange(0, 30);
+                _logger.Step("[1/4] Force-enabling Windows Update, repairing Defender, clearing ALL exclusions & running Quick Scan");
+                SystemTasks.VirusScanReport scanRep = await Task.Run(() => SystemTasks.ForceRestoreUpdateDefenderAndQuickScanAsync(_logger, true));
+                exclTotalSnapshot = scanRep.ExclusionsSnapshot.Count;
+                exclDangerRemoved = scanRep.SuspiciousExclusionsCleaned;
+                exclAppsRemoved = scanRep.UserExclusionsRemoved;
+                exclNotRemoved = scanRep.ExclusionsNotRemoved;
+                UpdateLiveBadge();
+
+                if (scanRep.DefenderBinariesMissing)
+                {
+                    DialogResult rMiss = ShowMsg(
+                        "Important Notice: Windows Defender engine binaries are completely stripped from this custom Windows ISO.\r\n\r\nWithout an antivirus engine, stubborn malware cannot be auto-removed. We recommend backing up your files and clean-installing stock Windows, or continuing now to repair system files & runtime DLLs only.\r\n\r\nContinue with system & DLL repair now?",
+                        "تنبيه مهم: ملفات محرك الحماية ممسوحة نهائياً من نسخة الويندوز المعدلة هذه.\r\n\r\nبدون برنامج حماية لن يتمكن النظام من حذف الفيروسات العنيدة تلقائياً.\r\nننصح بنقل ملفاتك المهمة وتثبيت نسخة ويندوز أصلية نظيفة، أو يمكنك المتابعة الآن لإصلاح ملفات النظام وحزم التشغيل فقط.\r\n\r\nهل ترغب في المتابعة لإصلاح ملفات النظام وحزم التشغيل الآن؟",
+                        "Defender Binaries Missing", "ملفات الحماية غير موجودة", MessageBoxButtons.YesNo, MessageBoxIcon.Warning);
+                    if (rMiss != DialogResult.Yes)
+                    {
+                        abortedByUser = true;
+                        _logger.Warn("Virus Rescue aborted by user choice.");
+                        return;
+                    }
+                }
+
+                // Only trigger heavy-infection alert on REAL malware threats or IFEO system hijacks (never on removed user exclusions when threats == 0!)
+                bool heavyInfection = scanRep.SevereMalwareFound
+                    || scanRep.ThreatsDetected >= 5
+                    || scanRep.IfeoHijacksCleaned >= 2
+                    || (scanRep.ThreatsDetected >= 2 && scanRep.IfeoHijacksCleaned >= 1);
+
+                if (heavyInfection)
+                {
+                    string enHeavy = string.Format(
+                        "CRITICAL WARNING: Heavy malware infection detected!\r\n(Threats: {0} | Hijacks removed: {1} | Exclusions removed: {2})\r\n\r\nYou have two options:\r\n1) Safest option: back up important files and clean-install Windows.\r\n2) Continue repair: takes longer to clean and repair system files & runtime DLLs.\r\n\r\nContinue repair now?",
+                        scanRep.ThreatsDetected, scanRep.IfeoHijacksCleaned, scanRep.SuspiciousExclusionsCleaned);
+                    string arHeavy = string.Format(
+                        "تحذير خطير: الجهاز مصاب بفيروسات بدرجة كبيرة جداً!\r\n(عدد التهديدات: {0}  |  مفاتيح تخريب محذوفة: {1}  |  استثناءات محذوفة: {2})\r\n\r\nأمامك اختياران الآن:\r\n١) الأفضل والأضمن تماماً: عمل نسخة ويندوز جديدة نظيفة بعد نقل ملفاتك المهمة.\r\n٢) الاستمرار في الإصلاح: سيستغرق وقتاً أطول لإكمال التنظيف وإصلاح ملفات النظام والمكتبات.\r\n\r\nهل تريد الاستمرار في محاولة الإصلاح الآن؟",
+                        scanRep.ThreatsDetected, scanRep.IfeoHijacksCleaned, scanRep.SuspiciousExclusionsCleaned);
+
+                    _logger.Warn("Heavy malware infection alert shown to user.");
+                    DialogResult rHeavy = ShowMsg(enHeavy, arHeavy, "Heavy Malware Alert!", "إنذار: إصابة فيروسات شديدة!", MessageBoxButtons.YesNo, MessageBoxIcon.Error);
+                    if (rHeavy != DialogResult.Yes)
+                    {
+                        abortedByUser = true;
+                        _logger.Warn("User chose to stop repair for a clean Windows install.");
+                        return;
+                    }
+                    _logger.Info("User chose to continue system and runtime repair.");
+                }
+
+                _logger.SetProgressRange(30, 10);
+                _logger.Step("[2/4] Repairing stopped Windows services & cleaning junk temporary files");
+                await Task.Run(() => SystemTasks.RepairBrokenServicesAsync(_autoLocalDir, _profile, _logger));
+                await Task.Run(() => SystemTasks.RunCacheCleanupAsync(_logger));
+
+                _logger.SetProgressRange(40, 30);
+                _logger.Step("[3/4] Checking & repairing damaged Windows system files");
+                await Task.Run(() => SystemTasks.RunSmartSystemRepairAsync(_logger));
+
+                _logger.SetProgressRange(70, 30);
+                _logger.Step("[4/4] Reinstalling & repairing essential program support files");
+                await Task.Run(() => SystemTasks.RepairAndReinstallCoreSdksAndRuntimesAsync(_autoLocalDir, _profile, _logger));
+
+                _logger.Step("================ VIRUS RESCUE SUMMARY ================");
+                int cOk = 0, cWarn = 0, cFail = 0, cSkip = 0;
+                foreach (TaskResult r in _logger.Results)
+                {
+                    string lvl = r.Status == "OK" ? "OK" : (r.Status == "WARN" ? "WARN" : (r.Status == "FAIL" ? "ERROR" : "INFO"));
+                    if (r.Status == "OK") cOk++; else if (r.Status == "WARN") cWarn++; else if (r.Status == "FAIL") cFail++; else cSkip++;
+                    _logger.Log(string.Format("{0,-4} {1}{2}", r.Status, r.Task, string.IsNullOrEmpty(r.Detail) ? "" : (" - " + r.Detail)), lvl);
+                }
+                _logger.Step(string.Format("Totals -> OK: {0} | WARN: {1} | FAIL: {2} | SKIP: {3}", cOk, cWarn, cFail, cSkip));
+                _logger.Ok("Virus Rescue finished! Please run a Full Scan and keep Windows Defender enabled.");
+
+                if (_chkBetaUpload.Checked)
+                    await LogUploadService.UploadBetaLogAsync(_config, _profile, _logger);
+
+                _logger.SetProgress(100);
+                _logger.SetStatus(T("Virus Rescue & DLL Repair completed successfully!", "تم إنقاذ الويندوز وإصلاح ملفات النظام وحزم التشغيل بنجاح!"));
+            }
+            finally
+            {
+                UpdateLiveBadge();
+                SetUiBusy(false);
+            }
+
+            if (abortedByUser) return;
+
+            if (exclTotalSnapshot > 0)
+            {
+                if (ShowMsg(
+                    string.Format("All Windows Defender exclusions were removed during Virus Rescue for a clean zero-blind-spot scan:\r\n" +
+                        "- Dangerous exclusions removed: {0}\r\n" +
+                        "- App / Game / Tool exclusions removed (permanently saved): {1}\r\n" +
+                        "{2}\r\n" +
+                        "GOOD NEWS: Everything removed is PERMANENTLY SAVED in 'Saved & Exclusions -> Saved Removed Archive' (even if you close iBOGY or restart Windows!).\r\n\r\n" +
+                        "Tip: You can click 'No' right now to keep them removed while you run a Full Scan in Windows Security, then come back anytime later to restore your trusted apps/games in 1 click!\r\n\r\n" +
+                        "Open the Saved Removed Exclusions Archive now?",
+                        exclDangerRemoved, exclAppsRemoved, exclNotRemoved > 0 ? ("- Could not remove (locked): " + exclNotRemoved + "\r\n") : ""),
+                    string.Format("تم حذف جميع استثناءات برنامج الحماية أثناء وضع الإنقاذ لضمان فحص الجهاز بالكامل بدون ثغرات:\r\n" +
+                        "• استثناءات ضارة تم حذفها: {0}\r\n" +
+                        "• استثناءات برامج وألعاب تم حذفها (محفوظة بشكل دائم): {1}\r\n" +
+                        "{2}\r\n" +
+                        "كل ما تم حذفه محفوظ بشكل دائم داخل خانة «أرشيف الاستثناءات المحذوفة» حتى لو أغلقت البرنامج أو أعدت تشغيل الجهاز!\r\n\r\n" +
+                        "نصيحة: يمكنك الضغط على لا الآن لتركها محذوفة أثناء عمل الفحص الكامل من إعدادات الحماية، وبعد انتهاء الفحص افتح «أرشيف الاستثناءات» في أي وقت لاسترجاع برامجك وألعابك الموثوقة بضغطة واحدة!\r\n\r\n" +
+                        "هل تريد فتح أرشيف الاستثناءات المحذوفة الآن؟",
+                        exclDangerRemoved, exclAppsRemoved, exclNotRemoved > 0 ? ("• لم يمكن حذفها: " + exclNotRemoved + "\r\n") : ""),
+                    "Saved Removed Exclusions Archive", "أرشيف الاستثناءات المحذوفة المحفوظة", MessageBoxButtons.YesNo, MessageBoxIcon.Information) == DialogResult.Yes)
+                {
+                    using (ExclusionsDialog edlg = new ExclusionsDialog(_logger, Icon, _darkMode, _arabicMode, true))
+                        edlg.ShowDialog(this);
+                }
+            }
+
+            string enAdvice =
+                "System cleanup, file repair, and runtime DLL restoration completed!\r\n\r\n" +
+                "Important advice so malware does not return:\r\n" +
+                "1) Run a Full Scan of all drives now in Windows Security.\r\n" +
+                "2) Never disable Windows Defender again.\r\n" +
+                "3) Restart your PC to finalize all repairs.\r\n\r\n" +
+                "Open Windows Security now to start a Full Scan?";
+
+            string arAdvice =
+                "الحمد لله! تم تنظيف النظام وإصلاح ملفات الويندوز وحزم التشغيل بنجاح.\r\n\r\n" +
+                "نصيحة مهمة جداً حتى لا يعود الفيروس مرة أخرى:\r\n" +
+                "١) قم بعمل فحص كامل للجهاز كله الآن من إعدادات الحماية حتى يتم حذف أي ملف مخفي في باقي الأقراص.\r\n" +
+                "٢) لا تقم بإيقاف برنامج الحماية الأساسي لأي سبب مرة أخرى.\r\n" +
+                "٣) قم بإعادة تشغيل الجهاز لتثبيت جميع الإصلاحات.\r\n\r\n" +
+                "هل ترغب في فتح صفحة الحماية الآن لبدء الفحص الكامل فوراً؟";
+
+            if (ShowMsg(enAdvice, arAdvice, "Important: Run a Full Scan", "نصيحة مهمة: قم بعمل فحص كامل", MessageBoxButtons.YesNo, MessageBoxIcon.Information) == DialogResult.Yes)
+            {
+                try { Process.Start(new ProcessStartInfo("windowsdefender://threat") { UseShellExecute = true }); }
+                catch { try { Process.Start(new ProcessStartInfo("ms-settings:windowsdefender") { UseShellExecute = true }); } catch { } }
+            }
+
+            await SafeRestartHelper.ShowCompletionDialogAsync(
+                this, Icon, _darkMode, _arabicMode,
+                "Virus Rescue & Repair Completed",
+                "اكتمل إنقاذ وإصلاح الويندوز بنجاح",
+                "System cleanup, file repair, and runtime DLL restoration are complete!\r\nPlease keep Windows Defender ON and run a Full Scan from Windows Security.",
+                "تم تنظيف النظام وإصلاح ملفات الويندوز وحزم التشغيل بنجاح!\r\nحافظ على تشغيل برنامج الحماية وقم بعمل فحص كامل من إعدادات الحماية.",
+                true, _logger);
+        }
+    }
+}
