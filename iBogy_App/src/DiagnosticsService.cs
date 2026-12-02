@@ -559,7 +559,7 @@ namespace iBogy
                 string testSign = "OFF";
                 try
                 {
-                    Tuple<bool, bool> bcdFlags = await NativeHelpers.ReadBcdBootFlagsAsync();
+                    Tuple<bool, bool, bool> bcdFlags = await NativeHelpers.ReadBcdBootFlagsAsync();
                     if (bcdFlags.Item2) testSign = "ON";
                 }
                 catch { }

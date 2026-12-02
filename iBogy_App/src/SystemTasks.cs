@@ -482,7 +482,10 @@ namespace iBogy
             logger.Ok(string.Format("Core services check done: {0} repaired, {1} already healthy, {2} protected.", repaired, alreadyOk, warnCnt));
             logger.AddResult("Repair core services (LTSC/Modded)", (warnCnt > 0 && repaired == 0) ? "WARN" : "OK", string.Format("Repaired: {0}, Already OK: {1}", repaired, alreadyOk));
 
-            logger.SetSubProgress(0.85);
+            logger.SetSubProgress(0.82);
+            await EnsureTestModeOffAsync(logger);
+
+            logger.SetSubProgress(0.88);
             if (string.IsNullOrEmpty(NativeHelpers.GetWingetPath()))
                 await BootstrapWingetIfMissingAsync(installDir, sp, logger);
             logger.SetSubProgress(1.0);
@@ -1023,6 +1026,7 @@ Write-Output ('SUMMARY:' + $rA + ',' + $rP)
         // =========================================================================
         public static async Task RunSystemRepairAsync(AppLogger logger)
         {
+            await EnsureTestModeOffAsync(logger);
             WinUpdateTempSnapshot wuSnap = await EnsureWinUpdateTempAvailableAsync();
             try
             {
@@ -1057,6 +1061,7 @@ Write-Output ('SUMMARY:' + $rA + ',' + $rP)
         // Smart fast repair for Virus Rescue: runs SFC first (~1-2 min); only runs slow DISM (10-30 min) if SFC actually detects unfixable corruption!
         public static async Task RunSmartSystemRepairAsync(AppLogger logger)
         {
+            await EnsureTestModeOffAsync(logger);
             WinUpdateTempSnapshot wuSnap = await EnsureWinUpdateTempAvailableAsync();
             long sfcCode = -1;
             try
@@ -2388,13 +2393,26 @@ if ($p) { Write-Output ('CUR:' + $p.Version) } else { Write-Output 'NONE' }
 
         public class DriverSigStatus
         {
-            public bool IsDisabledActive = false;         // True right now in running kernel (F7 or active bcdedit) -> NO reboot needed!
-            public bool BootedWithF7OrNoIntegrity = false; // SamFw Line 1: DISABLE_INTEGRITY_CHECKS (Pass / Fail)
-            public bool BcdNoIntegrityOn = false;          // SamFw Line 2: No integrity checks (Pass / Not set)
-            public bool TestSigningOn = false;             // SamFw Line 3: Test signing (Yes / Not set)
+            public bool IsDisabledActive = false;               // True right now in running kernel (F7 or active bcdedit) -> unsigned drivers allowed
+            public bool BootedWithF7OrNoIntegrity = false;      // SamFw Line 1: DISABLE_INTEGRITY_CHECKS (Pass / Fail)
+            public bool BcdNoIntegrityOn = false;               // SamFw Line 2: No integrity checks (Pass / Not set)
+            public bool BcdLoadOptionsDisableIntegrity = false; // BCD loadoptions DISABLE_INTEGRITY_CHECKS
+            public bool TestSigningOn = false;                  // SamFw Line 3: Test signing (Live OR BCD)
+            public bool LiveTestSigningOn = false;              // Active right now in running kernel SystemStartOptions
+            public bool BcdTestSigningOn = false;               // Stored in BCD store
             public bool SecureBootOn = false;
-            public bool MemoryIntegrityHvciOn = false;     // Core Isolation HVCI (can block unsigned MTK/Checkm8 drivers)
+            public bool MemoryIntegrityHvciOn = false;          // Core Isolation HVCI (can block unsigned MTK/Checkm8 drivers)
             public string RawStartOptions = "";
+
+            public bool IsCleanlyDisabledNow
+            {
+                get { return BootedWithF7OrNoIntegrity && !TestSigningOn; }
+            }
+
+            public bool IsBcdConfiguredCleanly
+            {
+                get { return BcdNoIntegrityOn && BcdLoadOptionsDisableIntegrity && !BcdTestSigningOn && !SecureBootOn; }
+            }
         }
 
         public static bool IsSecureBootEnabled()
@@ -2434,7 +2452,10 @@ if ($p) { Write-Output ('CUR:' + $p.Version) } else { Write-Output 'NONE' }
                     if (upper.Contains("DISABLE_INTEGRITY_CHECKS"))
                         st.BootedWithF7OrNoIntegrity = true;
                     if (upper.Contains("TESTSIGNING"))
+                    {
+                        st.LiveTestSigningOn = true;
                         st.TestSigningOn = true;
+                    }
                 }
             }
             catch { }
@@ -2442,14 +2463,15 @@ if ($p) { Write-Output ('CUR:' + $p.Version) } else { Write-Output 'NONE' }
             // 2) Check BCD store (100% language-independent: works on Arabic, English, French, German, etc. Windows!)
             try
             {
-                Tuple<bool, bool> bcdFlags = await NativeHelpers.ReadBcdBootFlagsAsync();
+                Tuple<bool, bool, bool> bcdFlags = await NativeHelpers.ReadBcdBootFlagsAsync();
                 if (bcdFlags.Item1) st.BcdNoIntegrityOn = true;
-                if (bcdFlags.Item2) st.TestSigningOn = true;
+                if (bcdFlags.Item2) { st.BcdTestSigningOn = true; st.TestSigningOn = true; }
+                if (bcdFlags.Item3) st.BcdLoadOptionsDisableIntegrity = true;
             }
             catch { }
 
             // Active right now in running session? (Either booted via F7 / DISABLE_INTEGRITY_CHECKS, OR running in TESTSIGNING)
-            st.IsDisabledActive = st.BootedWithF7OrNoIntegrity || (st.TestSigningOn && !st.SecureBootOn);
+            st.IsDisabledActive = st.BootedWithF7OrNoIntegrity || (st.LiveTestSigningOn && !st.SecureBootOn);
             return st;
         }
 
@@ -2458,8 +2480,9 @@ if ($p) { Write-Output ('CUR:' + $p.Version) } else { Write-Output 'NONE' }
             if (st == null || logger == null) return;
             logger.Info("----- Driver Signature Enforcement Status (SamFw Check) -----");
             logger.Log("  DISABLE_INTEGRITY_CHECKS : " + (st.BootedWithF7OrNoIntegrity ? "Pass" : "Fail"), st.BootedWithF7OrNoIntegrity ? "OK" : "WARN");
-            logger.Log("  No integrity checks      : " + (st.BcdNoIntegrityOn ? "Pass" : "Not set"), st.BcdNoIntegrityOn ? "OK" : "INFO");
-            logger.Log("  Test signing             : " + (st.TestSigningOn ? "Yes (On)" : "Not set"), st.TestSigningOn ? "WARN" : "INFO");
+            logger.Log("  No integrity checks (BCD): " + (st.BcdNoIntegrityOn ? "Pass (ON)" : "Not set"), st.BcdNoIntegrityOn ? "OK" : "INFO");
+            logger.Log("  LoadOptions (BCD)        : " + (st.BcdLoadOptionsDisableIntegrity ? "DISABLE_INTEGRITY_CHECKS" : "Not set"), st.BcdLoadOptionsDisableIntegrity ? "OK" : "INFO");
+            logger.Log("  Test signing             : " + (st.TestSigningOn ? "Yes (ON)" : "OFF"), st.TestSigningOn ? "WARN" : "OK");
             logger.Log("  UEFI Secure Boot         : " + (st.SecureBootOn ? "Enabled" : "Disabled"), st.SecureBootOn ? "WARN" : "OK");
             if (st.MemoryIntegrityHvciOn)
                 logger.Warn("  Memory Integrity (HVCI)  : Enabled (turn OFF in Windows Security -> Core Isolation if unsigned MTK/iPhone drivers fail)");
@@ -2941,9 +2964,58 @@ Write-Output ('USB_PWR_FIXED:' + $cnt)
             return Tuple.Create(ok, ok ? "OK" : "ERROR");
         }
 
+        /// <summary>
+        /// Ensures Windows Test Mode (TESTSIGNING) is OFF without disturbing clean mobile driver integrity settings.
+        /// Called automatically during Windows Services Repair and Windows System File Repair!
+        /// </summary>
+        public static async Task<bool> EnsureTestModeOffAsync(AppLogger logger)
+        {
+            try
+            {
+                DriverSigStatus st = await CheckDriverSignatureStatusAsync();
+                if (st.SecureBootOn && !st.TestSigningOn)
+                {
+                    if (logger != null) logger.Ok("Windows Test Mode verified OFF (Secure Boot active).");
+                    return true;
+                }
+
+                string bcd = NativeHelpers.ResolveSystemTool("bcdedit.exe");
+                ProcResult r = await NativeHelpers.RunProcessAsync(bcd, "/set TESTSIGNING OFF", 15, null, null, true);
+                if (r.ExitCode == 0)
+                {
+                    if (logger != null)
+                    {
+                        if (st.TestSigningOn)
+                        {
+                            logger.Ok("Disabled Windows Test Mode (bcdedit /set TESTSIGNING OFF — takes effect on next restart).");
+                            logger.AddResult("Disable Windows Test Mode", "OK", "TESTSIGNING OFF (restart applies)");
+                        }
+                        else
+                        {
+                            logger.Ok("Windows Test Mode verified OFF (bcdedit /set TESTSIGNING OFF).");
+                        }
+                    }
+                    return true;
+                }
+
+                if (st.TestSigningOn && logger != null)
+                {
+                    logger.Warn("Could not turn OFF Test Mode (exit " + r.ExitCode + "): " + r.CombinedOutput);
+                    logger.AddResult("Disable Windows Test Mode", "WARN", "bcdedit exit " + r.ExitCode);
+                }
+                return !st.TestSigningOn;
+            }
+            catch (Exception ex)
+            {
+                if (logger != null) logger.Warn("Test Mode check note: " + ex.Message);
+                return false;
+            }
+        }
+
         public static async Task<bool> DisableDriverSignatureEnforcementAsync(AppLogger logger)
         {
-            logger.SetStatus("Configuring Driver Signature Enforcement (nointegritychecks=ON, testsigning=OFF) ...");
+            logger.SetStatus("Configuring Driver Signature Enforcement (nointegritychecks=ON, loadoptions=DISABLE_INTEGRITY_CHECKS, TESTSIGNING=OFF) ...");
+            string bcd = NativeHelpers.ResolveSystemTool("bcdedit.exe");
 
             // 1) Set complementary Windows Driver Signing policy keys (ignore unsigned warnings where applicable)
             try
@@ -2957,39 +3029,59 @@ Write-Output ('USB_PWR_FIXED:' + $cnt)
 
             if (IsSecureBootEnabled())
             {
+                // Still make sure Test Mode isn't left ON if somehow flagged
+                try { await NativeHelpers.RunProcessAsync(bcd, "/set TESTSIGNING OFF", 15, null, null, true); } catch { }
                 logger.Warn("UEFI Secure Boot is ON! Windows blocks permanent bcdedit /set nointegritychecks while Secure Boot is enabled.");
-                logger.Info("Manual F7 Guide: Hold Shift + Restart -> Troubleshoot -> Advanced options -> Startup Settings -> Restart -> Press F7.");
+                logger.Info("Manual F7 Guide: Hold Shift + Restart -> Troubleshoot -> Advanced options -> Startup Settings -> Restart -> Press 7.");
                 logger.AddResult("Disable Driver Signature", "WARN", "Secure Boot ON - use Advanced Startup F7");
                 return false;
             }
 
-            // 2) Apply exact requested bcdedit commands: nointegritychecks ON + testsigning OFF (keeps Test Mode watermark OFF!)
-            ProcResult r1 = await NativeHelpers.RunProcessAsync("bcdedit.exe", "/set nointegritychecks on", 15, null, null, true);
-            ProcResult r2 = await NativeHelpers.RunProcessAsync("bcdedit.exe", "/set testsigning off", 15, null, null, true);
-            if (r1.ExitCode == 0 && r2.ExitCode == 0)
+            // 2) Apply the exact 3 bcdedit commands: disable driver signature cleanly while keeping Test Mode OFF!
+            ProcResult r1 = await NativeHelpers.RunProcessAsync(bcd, "/set nointegritychecks ON", 15, null, null, true);
+            ProcResult r2 = await NativeHelpers.RunProcessAsync(bcd, "/set loadoptions DISABLE_INTEGRITY_CHECKS", 15, null, null, true);
+            ProcResult r3 = await NativeHelpers.RunProcessAsync(bcd, "/set TESTSIGNING OFF", 15, null, null, true);
+
+            if (r1.ExitCode == 0 && r2.ExitCode == 0 && r3.ExitCode == 0)
             {
-                logger.Ok("Applied: bcdedit /set nointegritychecks on + bcdedit /set testsigning off (Test Mode kept OFF; restart applies).");
-                logger.AddResult("Disable Driver Signature", "OK", "nointegritychecks=ON, testsigning=OFF");
+                logger.Ok("Applied exact 3 BCD commands: nointegritychecks ON + loadoptions DISABLE_INTEGRITY_CHECKS + TESTSIGNING OFF (Test Mode kept OFF; restart applies).");
+                logger.AddResult("Disable Driver Signature", "OK", "nointegritychecks=ON, loadoptions=DISABLE_INTEGRITY_CHECKS, TESTSIGNING=OFF");
                 return true;
             }
-            logger.Warn(string.Format("bcdedit returned: nointegritychecks={0}, testsigning={1}. {2}", r1.ExitCode, r2.ExitCode, r1.CombinedOutput));
+
+            logger.Warn(string.Format("bcdedit returned: nointegritychecks={0}, loadoptions={1}, TESTSIGNING={2}. {3} {4}",
+                r1.ExitCode, r2.ExitCode, r3.ExitCode, r1.CombinedOutput, r2.CombinedOutput));
             logger.AddResult("Disable Driver Signature", "WARN", "bcdedit blocked (use Advanced Startup F7)");
             return false;
         }
 
         public static async Task<bool> TurnOffTestModeAsync(AppLogger logger)
         {
-            logger.SetStatus("Turning OFF Test Mode & re-enabling Driver Signature Enforcement ...");
-            ProcResult r1 = await NativeHelpers.RunProcessAsync("bcdedit.exe", "/set testsigning off", 15, null, null, true);
-            ProcResult r2 = await NativeHelpers.RunProcessAsync("bcdedit.exe", "/set nointegritychecks off", 15, null, null, true);
+            logger.SetStatus("Turning OFF Test Mode & restoring default Windows Driver Signature Enforcement ...");
+            string bcd = NativeHelpers.ResolveSystemTool("bcdedit.exe");
+
+            ProcResult r1 = await NativeHelpers.RunProcessAsync(bcd, "/set TESTSIGNING OFF", 15, null, null, true);
+            ProcResult r2 = await NativeHelpers.RunProcessAsync(bcd, "/set nointegritychecks OFF", 15, null, null, true);
+            ProcResult r3 = await NativeHelpers.RunProcessAsync(bcd, "/deletevalue loadoptions", 15, null, null, true);
+
+            // Also clean up Driver Signing policy overrides back to stock Windows defaults
+            try
+            {
+                NativeHelpers.RemoveRegValue(@"HKLM:\SOFTWARE\Policies\Microsoft\Windows NT\Driver Signing", "BehaviorOnFailedVerify");
+                NativeHelpers.RemoveRegValue(@"HKCU:\Software\Policies\Microsoft\Windows NT\Driver Signing", "BehaviorOnFailedVerify");
+                NativeHelpers.RemoveRegValue(@"HKLM:\SOFTWARE\Microsoft\Driver Signing", "Policy");
+            }
+            catch { }
+
             if (r1.ExitCode == 0 && r2.ExitCode == 0)
             {
-                logger.Ok("Test Mode turned OFF & Driver Signature Enforcement restored (restart required to clear desktop watermark).");
-                logger.AddResult("Turn OFF Test Mode", "OK", "testsigning=OFF, nointegritychecks=OFF (restart required)");
+                logger.Ok("Test Mode turned OFF & default Driver Signature Enforcement restored (loadoptions cleaned=" + (r3.ExitCode == 0 ? "Yes" : "Already clean") + "; restart applies).");
+                logger.AddResult("Restore Default Driver Protection", "OK", "TESTSIGNING=OFF, nointegritychecks=OFF, loadoptions cleared (restart applies)");
                 return true;
             }
-            logger.Warn(string.Format("Turn OFF Test Mode returned: testsigning={0}, nointegritychecks={1}. {2}", r1.ExitCode, r2.ExitCode, r1.CombinedOutput));
-            logger.AddResult("Turn OFF Test Mode", "WARN", "Check BIOS Secure Boot / Admin rights");
+            logger.Warn(string.Format("Restore Default Driver Protection returned: TESTSIGNING={0}, nointegritychecks={1}, deletevalue loadoptions={2}. {3}",
+                r1.ExitCode, r2.ExitCode, r3.ExitCode, r1.CombinedOutput));
+            logger.AddResult("Restore Default Driver Protection", "WARN", "Check BIOS Secure Boot / Admin rights");
             return false;
         }
 
@@ -3331,13 +3423,15 @@ Write-Output ('USB_PWR_FIXED:' + $cnt)
             // Step 0: SamFw-style live check + ensure USB Mode-Switch / PnP services are healthy (fixes modded Windows Preloader->BROM->DA & iPhone exploits!)
             DriverSigStatus sigSt = await CheckDriverSignatureStatusAsync();
             LogSamFwStyleDriverSigStatus(sigSt, logger);
-            if (sigSt.IsDisabledActive)
+            if (sigSt.IsCleanlyDisabledNow)
             {
-                logger.Ok("Driver Signature Check (SamFw-style): ALREADY DISABLED for this session — ready for unsigned mobile drivers!");
-                logger.AddResult("Driver Signature Status", "OK", "Already Disabled (Ready)");
+                logger.Ok("Driver Signature Check (SamFw-style): ALREADY DISABLED cleanly (Test Mode OFF) — ready for unsigned mobile drivers!");
+                logger.AddResult("Driver Signature Status", "OK", "Already Disabled (Test Mode OFF)");
             }
             else
             {
+                if (sigSt.TestSigningOn)
+                    logger.Info("Test Mode is currently ON — replacing with clean Driver Signature commands (TESTSIGNING OFF + loadoptions DISABLE_INTEGRITY_CHECKS)...");
                 await DisableDriverSignatureEnforcementAsync(logger);
             }
             await RepairMobileUsbReEnumerationServicesAsync(logger);

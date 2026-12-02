@@ -66,6 +66,11 @@ namespace iBogy
             try
             {
                 if (exeName.IndexOf('\\') >= 0 || exeName.IndexOf('/') >= 0) return exeName;
+                if (Environment.Is64BitOperatingSystem && !Environment.Is64BitProcess)
+                {
+                    string sysnative = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "Sysnative", exeName);
+                    if (File.Exists(sysnative)) return sysnative;
+                }
                 string full = Path.Combine(Environment.SystemDirectory, exeName);
                 if (File.Exists(full)) return full;
             }
@@ -355,20 +360,40 @@ namespace iBogy
             return false;
         }
 
+        private static bool TryReadBcdStringElementFromRegistry(string objectGuid, string elementHex, out string value)
+        {
+            value = "";
+            try
+            {
+                if (string.IsNullOrWhiteSpace(objectGuid)) return false;
+                string g = objectGuid.Trim();
+                if (!g.StartsWith("{")) g = "{" + g + "}";
+                object raw = GetRegValue(@"HKLM:\BCD00000000\Objects\" + g + @"\Elements\" + elementHex, "Element");
+                if (raw != null)
+                {
+                    value = raw.ToString().Trim();
+                    return true;
+                }
+            }
+            catch { }
+            return false;
+        }
+
         /// <summary>
-        /// 100% language-independent check for BCD nointegritychecks (0x16000048) & testsigning (0x16000049).
+        /// 100% language-independent check for BCD nointegritychecks (0x16000048), testsigning (0x16000049) & loadoptions (0x12000030).
         /// Works identically on English, Arabic, French, German, Russian, Turkish, etc. Windows!
         /// </summary>
-        public static async Task<Tuple<bool, bool>> ReadBcdBootFlagsAsync()
+        public static async Task<Tuple<bool, bool, bool>> ReadBcdBootFlagsAsync()
         {
             bool noIntegrity = false;
             bool testSigning = false;
+            bool loadOptDisableIntegrity = false;
             try
             {
                 ProcResult r = await RunProcessAsync(ResolveSystemTool("bcdedit.exe"), "/enum {current}", 12, null, null, true);
                 string txt = r.StdOut ?? "";
 
-                // 1) Try exact binary element read from live mounted HKLM:\BCD00000000 using current loader GUID (never localized!)
+                // 1) Try exact binary/string element read from live mounted HKLM:\BCD00000000 using current loader GUID (never localized!)
                 string guid = null;
                 Match gm = Regex.Match(txt, @"\{[0-9a-fA-F]{8}-(?:[0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12}\}");
                 if (gm.Success) guid = gm.Value;
@@ -383,8 +408,15 @@ namespace iBogy
                 if (!string.IsNullOrEmpty(guid))
                 {
                     bool v1, v2;
+                    string lo;
                     if (TryReadBcdBoolElementFromRegistry(guid, "16000048", out v1)) { noIntegrity = v1; regFoundAny = true; }
                     if (TryReadBcdBoolElementFromRegistry(guid, "16000049", out v2)) { testSigning = v2; regFoundAny = true; }
+                    if (TryReadBcdStringElementFromRegistry(guid, "12000030", out lo))
+                    {
+                        if (lo.IndexOf("DISABLE_INTEGRITY_CHECKS", StringComparison.OrdinalIgnoreCase) >= 0)
+                            loadOptDisableIntegrity = true;
+                        regFoundAny = true;
+                    }
                 }
 
                 // 2) Locale-safe bcdedit text fallback (matches key name + non-negative localized value like Yes/نعم/Oui/Ja/Да/Evet)
@@ -394,10 +426,13 @@ namespace iBogy
                     if (mNi.Success && IsBcdBooleanEnabledValue(mNi.Groups[1].Value)) noIntegrity = true;
                     Match mTs = Regex.Match(txt, @"(?im)^\s*testsigning\s+(\S+)");
                     if (mTs.Success && IsBcdBooleanEnabledValue(mTs.Groups[1].Value)) testSigning = true;
+                    Match mLo = Regex.Match(txt, @"(?im)^\s*loadoptions\s+(.+)$");
+                    if (mLo.Success && mLo.Groups[1].Value.IndexOf("DISABLE_INTEGRITY_CHECKS", StringComparison.OrdinalIgnoreCase) >= 0)
+                        loadOptDisableIntegrity = true;
                 }
             }
             catch { }
-            return Tuple.Create(noIntegrity, testSigning);
+            return Tuple.Create(noIntegrity, testSigning, loadOptDisableIntegrity);
         }
 
         private static Encoding GetBestOutputEncoding(string file)

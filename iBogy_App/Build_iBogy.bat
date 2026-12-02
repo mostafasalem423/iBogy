@@ -41,12 +41,14 @@ echo ========================================================
     "%~dp0src\ProcessRunner.cs" ^
     "%~dp0src\DiagnosticsService.cs" ^
     "%~dp0src\LogUploadService.cs" ^
+    "%~dp0src\UpdateService.cs" ^
     "%~dp0src\OnlinePackageManager.cs" ^
     "%~dp0src\SystemTasks.cs" ^
     "%~dp0src\DonateDialog.cs" ^
     "%~dp0src\ExclusionsDialog.cs" ^
     "%~dp0src\ActivationDialog.cs" ^
     "%~dp0src\SafeRestartDialog.cs" ^
+    "%~dp0src\UpdateDialog.cs" ^
     "%~dp0src\MobileDriversHealthDialog.cs" ^
     "%~dp0src\MainForm.cs" ^
     "%~dp0src\Program.cs"

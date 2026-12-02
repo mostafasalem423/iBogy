@@ -35,8 +35,11 @@ namespace iBogy
         private readonly SystemProfile _profile;
         private readonly AppLogger _logger;
         private readonly bool _resumeMobileDrivers;
+        private readonly string _updatedFromVersion;
         private readonly ToolTip _tip;
         private bool _running = false;
+        private bool _checkingUpdate = false;
+        private UpdateCheckResult _latestUpdateInfo;
 
         private Panel _pnlHeader, _pnlTabs, _pnlTabWin, _pnlTabMobile, _pnlPresets, _pnlOpt;
         private Button _btnTabWin, _btnTabMobile;
@@ -51,7 +54,7 @@ namespace iBogy
 
         private PictureBox _picLogo;
         private Label _lblTagline, _lblOs, _lblLiveState, _lblPresetsTitle, _lblDetected, _lblStatus, _lblPercent, _lblFooter, _lblF7Path;
-        private Button _btnLang, _btnTheme, _btnDonate, _btnStart, _btnExit, _btnBetaInfo;
+        private Button _btnLang, _btnTheme, _btnUpdate, _btnDonate, _btnStart, _btnExit, _btnBetaInfo;
         private Button _btnPresetFull, _btnPresetApps, _btnPresetLtsc, _btnVirusRescue, _btnOpenLogTop, _btnUploadTop;
         private ProgressBar _progressBar;
         private RichTextBox _logBox;
@@ -103,17 +106,23 @@ namespace iBogy
         private string _lastStatusAr = "البرنامج جاهز للتشغيل.";
 
         public MainForm(string appDir, AppConfig config, SystemProfile profile, AppLogger logger)
-            : this(appDir, config, profile, logger, false)
+            : this(appDir, config, profile, logger, false, "")
         {
         }
 
         public MainForm(string appDir, AppConfig config, SystemProfile profile, AppLogger logger, bool resumeMobileDrivers)
+            : this(appDir, config, profile, logger, resumeMobileDrivers, "")
+        {
+        }
+
+        public MainForm(string appDir, AppConfig config, SystemProfile profile, AppLogger logger, bool resumeMobileDrivers, string updatedFromVersion)
         {
             _appDir = appDir;
             _config = config;
             _profile = profile;
             _logger = logger;
             _resumeMobileDrivers = resumeMobileDrivers;
+            _updatedFromVersion = updatedFromVersion ?? "";
             _sigAccentColor = cOrange;
 
             _tip = new ToolTip();
@@ -324,6 +333,8 @@ namespace iBogy
             string thName = _darkMode ? "Dark Mode (Auto)" : "Light Mode (Auto)";
             string langName = _arabicMode ? "Arabic (Auto from Windows Display)" : "English (Default / Windows Display)";
             _logger.Info(string.Format("iBOGY {0} ({1}) ready on {2} (Build {3}) | Theme: {4} | UI: {5}", AppConfig.Version, AppConfig.Brand, _profile.OSTag, _profile.OSBuild, thName, langName));
+            if (!string.IsNullOrWhiteSpace(_updatedFromVersion))
+                _logger.Ok(string.Format("Successfully self-updated iBOGY from v{0} to v{1}!", _updatedFromVersion, AppConfig.Version));
 
             await RefreshDetectedCountsAsync(true);
 
@@ -376,6 +387,12 @@ namespace iBogy
             {
                 UpdateLiveBadge();
                 SetUiBusy(false);
+            }
+
+            // Background non-blocking GitHub update check (silent on offline / already up to date)
+            if (!_resumeMobileDrivers)
+            {
+                var _ = CheckForUpdateInteractiveAsync(false);
             }
 
             // If resumed automatically after Disable Driver Signature reboot -> prompt to install Mobile Tech Drivers immediately!
@@ -484,21 +501,29 @@ namespace iBogy
 
                 _lblSigDetail.Text = ar ? detailAr : detailEn;
 
-                if (_lastSigStatus.IsDisabledActive)
+                if (_lastSigStatus.IsCleanlyDisabledNow)
                 {
                     _sigAccentColor = cGreen;
                     _lblSigTitle.ForeColor = _darkMode ? Color.FromArgb(72, 224, 134) : cGreen;
                     _lblSigTitle.Text = ar
-                        ? "الجهاز جاهز الآن — يمكنك تثبيت جميع تعريفات الموبايل فوراً بدون إعادة تشغيل!"
-                        : "Ready! Windows allows installing all phone drivers right now (no restart needed).";
+                        ? "الجهاز جاهز الآن (ووضع الاختبار مغلق) — يمكنك تثبيت جميع تعريفات الموبايل فوراً!"
+                        : "Ready! Unsigned phone drivers are allowed right now (Test Mode is OFF).";
                 }
-                else if (_lastSigStatus.BcdNoIntegrityOn && !_lastSigStatus.SecureBootOn)
+                else if (_lastSigStatus.TestSigningOn)
                 {
                     _sigAccentColor = cOrange;
                     _lblSigTitle.ForeColor = cOrange;
                     _lblSigTitle.Text = ar
-                        ? "الإعداد جاهز ولكن يلزم الدخول لشاشة الإقلاع الزرقاء (رقم ٧) لتفعيله — اضغط الزرار البرتقالي بالأسفل!"
-                        : "Almost ready — click the orange button below to restart into the blue startup menu (press key 7)!";
+                        ? "تنبيه: وضع الاختبار (Test Mode) مفعّل حالياً! اضغط «تعطيل توقيع التعريفات» لإيقافه مع بقاء التعريفات شغالة."
+                        : "Notice: Test Mode is currently ON! Click 'Disable Driver Signature' to turn Test Mode OFF cleanly.";
+                }
+                else if (_lastSigStatus.IsBcdConfiguredCleanly)
+                {
+                    _sigAccentColor = cOrange;
+                    _lblSigTitle.ForeColor = cOrange;
+                    _lblSigTitle.Text = ar
+                        ? "تم تطبيق أوامر تعطيل التوقيع وإيقاف وضع الاختبار — أعد تشغيل الجهاز مرة واحدة للتفعيل!"
+                        : "Driver Signature commands applied (Test Mode OFF) — restart Windows once to activate!";
                 }
                 else
                 {
@@ -604,6 +629,97 @@ namespace iBogy
             }
         }
 
+        private void UpdateUpdateButtonStyle()
+        {
+            if (_btnUpdate == null || _btnUpdate.IsDisposed) return;
+            bool hasUpd = (_latestUpdateInfo != null && _latestUpdateInfo.IsUpdateAvailable);
+            _btnUpdate.RightToLeft = _arabicMode ? RightToLeft.Yes : RightToLeft.No;
+            if (_checkingUpdate)
+            {
+                _btnUpdate.BackColor = _cSlateBtn;
+                _btnUpdate.Text = _arabicMode ? "جاري الفحص..." : "Checking...";
+            }
+            else if (hasUpd)
+            {
+                _btnUpdate.BackColor = cGreen;
+                _btnUpdate.Text = _arabicMode ? "تحديث جديد!" : "Update Now!";
+            }
+            else
+            {
+                _btnUpdate.BackColor = _darkMode ? Color.FromArgb(46, 54, 72) : Color.FromArgb(52, 62, 82);
+                _btnUpdate.Text = _arabicMode ? "فحص التحديث" : "Check Update";
+            }
+        }
+
+        private void OpenUpdateDialog(UpdateCheckResult info)
+        {
+            if (info == null || IsDisposed) return;
+            bool launched = false;
+            using (UpdateDialog dlg = new UpdateDialog(info, _logger, Icon, _darkMode, _arabicMode))
+            {
+                dlg.ShowDialog(this);
+                launched = dlg.SelfUpdateLaunched;
+            }
+            if (launched)
+            {
+                _running = false;
+                Application.Exit();
+            }
+        }
+
+        private async Task CheckForUpdateInteractiveAsync(bool userInitiated)
+        {
+            if (_checkingUpdate) return;
+            if (userInitiated && _latestUpdateInfo != null && _latestUpdateInfo.IsUpdateAvailable)
+            {
+                OpenUpdateDialog(_latestUpdateInfo);
+                return;
+            }
+
+            _checkingUpdate = true;
+            UpdateUpdateButtonStyle();
+            try
+            {
+                UpdateCheckResult res = await UpdateService.CheckForUpdateAsync(_config, _logger);
+                if (IsDisposed) return;
+                if (res.Success)
+                    _latestUpdateInfo = res;
+
+                _checkingUpdate = false;
+                UpdateUpdateButtonStyle();
+
+                if (res.Success && res.IsUpdateAvailable)
+                {
+                    if (!_running)
+                    {
+                        OpenUpdateDialog(res);
+                    }
+                }
+                else if (userInitiated)
+                {
+                    if (res.Success)
+                    {
+                        ShowMsg(
+                            string.Format("You are already running the latest version of iBOGY (v{0})!", AppConfig.Version),
+                            string.Format("أنت تستخدم بالفعل أحدث إصدار من iBOGY (v{0})!", AppConfig.Version),
+                            "Up to Date", "البرنامج محدث لأحدث إصدار", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                    }
+                    else
+                    {
+                        ShowMsg(
+                            "Could not check for updates right now (check your internet connection and try again).\r\n\r\nDetails: " + res.ErrorMessage,
+                            "تعذّر فحص التحديثات حالياً (تأكد من الاتصال بالإنترنت وحاول مرة أخرى).\r\n\r\nالتفاصيل: " + res.ErrorMessage,
+                            "Update Check", "فحص التحديثات", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                    }
+                }
+            }
+            catch
+            {
+                _checkingUpdate = false;
+                if (!IsDisposed) UpdateUpdateButtonStyle();
+            }
+        }
+
         private void SetUiBusy(bool busy)
         {
             _running = busy;
@@ -614,6 +730,7 @@ namespace iBogy
             _btnStart.Enabled = !busy;
             _btnExit.Enabled = !busy;
             _btnLang.Enabled = !busy;
+            if (_btnUpdate != null) _btnUpdate.Enabled = !busy;
         }
 
         // =========================================================================
@@ -670,6 +787,7 @@ namespace iBogy
 
             _btnTheme.BackColor = dark ? Color.FromArgb(52, 55, 68) : Color.FromArgb(30, 32, 40);
             _btnTheme.Text = _arabicMode ? (dark ? "الوضع النهاري" : "الوضع الليلي") : (dark ? "Light Mode" : "Dark Mode");
+            UpdateUpdateButtonStyle();
 
             foreach (Panel c in _cards) { c.BackColor = _cCard; c.Invalidate(); }
             foreach (Label t in _cardTitles) t.ForeColor = cOrange;
@@ -718,6 +836,9 @@ namespace iBogy
             _btnTheme.RightToLeft = ar ? RightToLeft.Yes : RightToLeft.No;
             _btnTheme.Text = ar ? (_darkMode ? "الوضع النهاري" : "الوضع الليلي") : (_darkMode ? "Light Mode" : "Dark Mode");
             _tip.SetToolTip(_btnTheme, "");
+
+            UpdateUpdateButtonStyle();
+            if (_btnUpdate != null) _tip.SetToolTip(_btnUpdate, "");
 
             _btnDonate.RightToLeft = ar ? RightToLeft.Yes : RightToLeft.No;
             _btnDonate.Text = ar ? "ادعم البرنامج" : "Donate";
@@ -1187,21 +1308,23 @@ namespace iBogy
             };
             Controls.Add(_pnlHeader);
 
-            _picLogo = new PictureBox { Location = new Point(16, 7), Size = new Size(124, 46), SizeMode = PictureBoxSizeMode.Zoom, BackColor = Color.Transparent };
+            _picLogo = new PictureBox { Location = new Point(16, 7), Size = new Size(120, 46), SizeMode = PictureBoxSizeMode.Zoom, BackColor = Color.Transparent };
             _pnlHeader.Controls.Add(_picLogo);
 
-            _lblTagline = NewLabel(_pnlHeader, "", 144, 20, new Font("Segoe UI Semibold", 8.4f), _cMuted, false, 330, 22);
+            _lblTagline = NewLabel(_pnlHeader, "", 140, 20, new Font("Segoe UI Semibold", 8.0f), _cMuted, false, 268, 22);
             _lblTagline.TextAlign = ContentAlignment.MiddleCenter;
 
-            _btnLang   = NewRawButton(_pnlHeader, "العربية",   480, 14, 76,  30, cTeal, 8.6f, true);
-            _btnTheme  = NewRawButton(_pnlHeader, "Dark Mode", 562, 14, 98,  30, Color.FromArgb(30, 32, 40), 8.3f, false);
-            _btnDonate = NewRawButton(_pnlHeader, "Donate",    666, 14, 112, 30, cOrange, 8.5f, false);
+            _btnLang   = NewRawButton(_pnlHeader, "العربية",      412, 14, 68, 30, cTeal, 8.5f, true);
+            _btnTheme  = NewRawButton(_pnlHeader, "Dark Mode",    486, 14, 88, 30, Color.FromArgb(30, 32, 40), 8.2f, false);
+            _btnUpdate = NewRawButton(_pnlHeader, "Check Update", 580, 14, 94, 30, Color.FromArgb(46, 54, 72), 8.1f, false);
+            _btnDonate = NewRawButton(_pnlHeader, "Donate",       680, 14, 94, 30, cOrange, 8.4f, false);
 
-            _lblOs = NewLabel(_pnlHeader, "", 784, 9, new Font("Segoe UI Semibold", 8.6f), _cText, false, 220, 20);
-            _lblLiveState = NewLabel(_pnlHeader, "", 784, 31, new Font("Segoe UI Semibold", 8.1f), cOrange, false, 220, 20);
+            _lblOs = NewLabel(_pnlHeader, "", 780, 9, new Font("Segoe UI Semibold", 8.6f), _cText, false, 224, 20);
+            _lblLiveState = NewLabel(_pnlHeader, "", 780, 31, new Font("Segoe UI Semibold", 8.1f), cOrange, false, 224, 20);
 
-            _btnLang.Click += (s, e) => ApplyLanguage(!_arabicMode);
-            _btnTheme.Click += (s, e) => ApplyTheme(!_darkMode);
+            _btnLang.Click   += (s, e) => ApplyLanguage(!_arabicMode);
+            _btnTheme.Click  += (s, e) => ApplyTheme(!_darkMode);
+            _btnUpdate.Click += async (s, e) => { if (!_running) await CheckForUpdateInteractiveAsync(true); };
             _btnDonate.Click += (s, e) => { using (DonateDialog dlg = new DonateDialog(_config, Icon, _darkMode, _arabicMode)) dlg.ShowDialog(this); };
 
             // ---- 2-Tab Navigation Strip (y = 63, h = 30 — clean top tabs, zero tooltip clutter) ----
@@ -1949,30 +2072,38 @@ namespace iBogy
             if (_running) return;
             await RefreshDriverSignatureBannerAsync(true);
 
-            // Live smart check: if ALREADY disabled, don't make the user restart!
-            if (_lastSigStatus != null && _lastSigStatus.IsDisabledActive)
+            // Live smart check: ONLY skip if integrity checks are ALREADY disabled AND Test Mode is OFF!
+            // If Test Mode is ON, always run our 3 commands to turn TESTSIGNING OFF while keeping drivers allowed.
+            if (_lastSigStatus != null && _lastSigStatus.IsCleanlyDisabledNow)
             {
                 ShowMsg(
-                    "Windows ALREADY allows installing all phone drivers right now!\r\n\r\nYou do NOT need to restart — click 'Install All Phone Drivers' right now.",
-                    "الويندوز يسمح بالفعل بتثبيت جميع تعريفات الموبايل حالياً!\r\n\r\nلا تحتاج لإعادة تشغيل الجهاز — يمكنك الضغط مباشرة على تثبيت جميع تعريفات الموبايل الآن.",
+                    "Windows ALREADY allows installing all phone drivers right now (and Test Mode is OFF)!\r\n\r\nYou do NOT need to restart — click 'Install All Phone Drivers' right now.",
+                    "الويندوز يسمح بالفعل بتثبيت جميع تعريفات الموبايل حالياً (ووضع الاختبار مغلق)!\r\n\r\nلا تحتاج لإعادة تشغيل الجهاز — يمكنك الضغط مباشرة على تثبيت جميع تعريفات الموبايل الآن.",
                     "Already Ready (No Restart Needed)", "الجهاز جاهز بالفعل", MessageBoxButtons.OK, MessageBoxIcon.Information);
                 return;
             }
 
-            // Step 1: Prepare Windows settings
-            await RunManualAsync("Prepare Driver Signature Settings", async () =>
+            // Step 1: Apply the exact 3 bcdedit commands (nointegritychecks ON + loadoptions DISABLE_INTEGRITY_CHECKS + TESTSIGNING OFF)
+            bool bcdApplied = false;
+            await RunManualAsync("Disable Driver Signature (Test Mode OFF)", async () =>
             {
-                await SystemTasks.DisableDriverSignatureEnforcementAsync(_logger);
+                bcdApplied = await SystemTasks.DisableDriverSignatureEnforcementAsync(_logger);
             });
             await RefreshDriverSignatureBannerAsync(false);
 
-            // Step 2: Reboot into the blue Windows startup screen + register ONE-TIME Auto-Reopen
-            string enReason = "Restarting into the blue Windows startup screen so you can press number 7 to allow older phone drivers cleanly (without any desktop watermark). iBOGY will reopen automatically ONCE right after Windows starts to install your drivers.";
-            string arReason = "سيتم التحويل الآن إلى شاشة الإقلاع الزرقاء للضغط على رقم ٧ للسماح بتثبيت تعريفات الموبايل القديمة بدون أي كتابة على الشاشة. سيفتح البرنامج تلقائياً مرة واحدة فور تشغيل الويندوز لإكمال التثبيت.";
+            // Step 2: If Secure Boot is OFF and all 3 BCD commands succeeded -> normal safe restart activates them cleanly (no F7 needed!).
+            // If Secure Boot is ON -> Windows requires the Blue Startup Menu (F7 / Key 7).
+            bool useBlueMenu = !bcdApplied || SystemTasks.IsSecureBootEnabled();
+            string enReason = useBlueMenu
+                ? "Secure Boot is enabled, so Windows requires restarting into the blue startup menu (press number 7) to allow older phone drivers without Test Mode. iBOGY will reopen automatically ONCE after Windows starts."
+                : "Applied all 3 Driver Signature commands (nointegritychecks ON, loadoptions DISABLE_INTEGRITY_CHECKS, TESTSIGNING OFF).\r\n\r\nRestart Windows normally once so older phone drivers work cleanly with Test Mode OFF — iBOGY will reopen automatically ONCE after Windows starts.";
+            string arReason = useBlueMenu
+                ? "الإقلاع الآمن (Secure Boot) مفعّل، لذا سيتم التحويل إلى شاشة الإقلاع الزرقاء للضغط على رقم ٧ للسماح بتثبيت التعريفات القديمة بدون وضع الاختبار. سيفتح البرنامج تلقائياً مرة واحدة فور تشغيل الويندوز."
+                : "تم تطبيق الأوامر الثلاثة بنجاح (تعطيل توقيع التعريفات مع إيقاف وضع الاختبار Test Mode).\r\n\r\nأعد تشغيل الويندوز بشكل طبيعي مرة واحدة ليتم تفعيل التعريفات بدون علامة Test Mode — وسيفتح البرنامج تلقائياً مرة واحدة فور تشغيل الويندوز.";
 
             await SafeRestartHelper.RequestSafeRestartAsync(
                 this, Icon, _darkMode, _arabicMode,
-                true,
+                useBlueMenu,
                 enReason,
                 arReason,
                 () => SystemTasks.RegisterOneTimeMobileResumeTaskAsync(Application.ExecutablePath, _logger),

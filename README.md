@@ -2,7 +2,7 @@
 
 <img src="iBogy_App/assets/logo_dark.png" alt="iBOGY Logo" width="240" />
 
-# iBOGY Optimizer & Mobile Tech Toolkit (`2.1.1-Beta`)
+# iBOGY Optimizer & Mobile Tech Toolkit (`2.1.2-Beta`)
 
 **Portable Windows 10 / 11 Post-Install Optimizer, Virus Rescue Utility & Mobile Software Technician Toolkit — `by BOGY`**
 
@@ -17,11 +17,11 @@
 
 ## Overview
 
-**iBOGY (`iBogy.exe`)** is a lightweight (~914 KB), standalone, portable C# WinForms desktop utility for **Windows 10** (including **LTSC / IoT Enterprise LTSC** and lite/modded builds) and **Windows 11**. It runs directly with zero installation and relies only on the `.NET Framework 4.x` already built into Windows.
+**iBOGY (`iBogy.exe`)** is a lightweight (~926 KB), standalone, portable C# WinForms desktop utility for **Windows 10** (including **LTSC / IoT Enterprise LTSC** and lite/modded builds) and **Windows 11**. It runs directly with zero installation and relies only on the `.NET Framework 4.x` already built into Windows.
 
 Designed for both everyday Windows post-install setup and mobile phone servicing workstations, iBOGY combines system optimization, safe debloating, Windows/virus recovery, hybrid offline/online app and runtime setup, and a dedicated live mobile USB driver health checker inside a clean **2-tab**, bilingual (**English LTR / Arabic RTL**), dual-theme (**Light / Dark**) interface.
 
-> **Licensing & Cost:** `iBOGY 2.1.1-Beta` is free under the MIT License, with no ads or paid locks. Optional donation options are provided inside the app for anyone who wishes to support ongoing updates. All supported apps, runtimes, and drivers are installed from their official upstream sources or designated local/cloud installers.
+> **Licensing & Cost:** `iBOGY 2.1.2-Beta` is free under the MIT License, with no ads or paid locks. Optional donation options are provided inside the app for anyone who wishes to support ongoing updates. All supported apps, runtimes, and drivers are installed from their official upstream sources or designated local/cloud installers.
 
 ---
 
@@ -46,7 +46,7 @@ Designed for both everyday Windows post-install setup and mobile phone servicing
 * **System & Services Control:**
   * Creates a Windows System Restore Point (`iBogy_Optimizer_by_BOGY`) before making system changes.
   * 3-way control (`Keep Current` / `Enable` / `Disable`) for **Windows Update** and **Windows Defender** (respects Windows Tamper Protection and never bypasses it).
-  * **Fix Stopped Windows Services (LTSC / Modded Builds):** Clears restrictive ISO policies (`DisableMSI`, `DisableCMD`, `DisableRegistryTools`, `DisableTaskMgr`, `RemoveWindowsStore`), inspects and repairs **37 core Windows services**, and automatically bootstraps `winget` (`VCLibs` + `Microsoft.UI.Xaml` + `aka.ms/getwinget`) if missing.
+  * **Fix Stopped Windows Services (LTSC / Modded Builds):** Clears restrictive ISO policies (`DisableMSI`, `DisableCMD`, `DisableRegistryTools`, `DisableTaskMgr`, `RemoveWindowsStore`), inspects and repairs **37 core Windows services**, ensures Windows Test Mode is turned OFF (`bcdedit /set TESTSIGNING OFF`), and automatically bootstraps `winget` (`VCLibs` + `Microsoft.UI.Xaml` + `aka.ms/getwinget`) if missing.
   * **Windows 11 & Desktop Tweaks:** Enables the classic full right-click menu and taskbar clock seconds on Windows 11, hides Start Menu recommendations/ads while keeping **File Explorer Recent Files** and **Widgets** intact, and activates the **Ultimate Performance** power plan on **Desktop PCs only** (automatically skipped on laptops/battery devices).
   * **Egypt Region, Arabic (101) Keyboard & Cairo Clock:** Configures `(UTC+02:00) Cairo`, NTP sync (`time.windows.com`), `en-US` + `ar-EG (Arabic 101)` keyboards, Arabic strict spelling rules, optional `ar-EG` non-Unicode system locale, Welcome Screen / New User copy, and official Arabic/English Language Features on Demand via `DISM`.
 * **Safe Debloat (Strict Protection Allowlist):**
@@ -88,9 +88,9 @@ Dedicated workspace built for mobile phone software repair technicians:
   * Fixes modified Windows builds where phones freeze or disconnect while switching USB modes on the same cable (e.g., Preloader → BROM → DA, EDL 9008, DFU → Exploit).
   * Re-enables and starts **16 critical USB/PnP/Apple services** (`PlugPlay`, `DeviceInstall`, `DsmSvc`, `DeviceAssociationService`, `ShellHWDetection`, `BrokerInfrastructure`, `SystemEventsBroker`, `WudfPf`, `WUDFRd`, `WudfSvc`, `WinUSB`, `USBSTOR`, `UsbDk`, `libusb0`, `Apple Mobile Device Service`, `Bonjour Service`), restores `DriverSearching\SearchOrderConfig=1`, clears `DeviceInstall\Restrictions`, disables **USB Selective Suspend** (AC/DC) and D3 idle power-saving across `Enum\USB`, and triggers a live `pnputil /scan-devices` rescan.
 * **Live Driver Signature Enforcement Check & F7 Startup Workflow:**
-  * Live status banner inspects kernel `DISABLE_INTEGRITY_CHECKS`, `bcdedit` (`nointegritychecks`, `testsigning`), `UEFI Secure Boot`, and `Memory Integrity (HVCI)`.
-  * **`Disable Driver Signature & Auto-Reopen`:** Configures driver signing (`bcdedit /set nointegritychecks on` + `bcdedit /set testsigning off`, avoiding any desktop Test Mode watermark), registers a self-deleting one-time logon task (`--resume-mobile-drivers`), and reboots safely into Windows Advanced Startup (`F7`) with automatic `reagentc /enable` and boot-menu fallbacks.
-  * Also includes standalone **`Reboot to Blue Startup Menu Only`** (modifies zero settings), **`Restore Default Driver Protection`** (`testsigning off` + `nointegritychecks off`), **`Fix Stuck Phone Port`** (terminates stuck `adb.exe` / `fastboot.exe`), and a direct **`Device Manager`** shortcut.
+  * Live status banner inspects kernel `DISABLE_INTEGRITY_CHECKS`, `bcdedit` (`nointegritychecks`, `loadoptions`, `testsigning`), `UEFI Secure Boot`, and `Memory Integrity (HVCI)`, warning clearly if Windows Test Mode is currently active.
+  * **`Disable Driver Signature & Auto-Reopen`:** Applies the clean 3-command driver signing sequence (`bcdedit /set nointegritychecks ON` + `bcdedit /set loadoptions DISABLE_INTEGRITY_CHECKS` + `bcdedit /set TESTSIGNING OFF`, allowing unsigned mobile drivers without the Test Mode watermark), registers a self-deleting one-time logon task (`--resume-mobile-drivers`), and offers a normal restart when Secure Boot is OFF (or Windows Advanced Startup `F7` when Secure Boot is ON).
+  * Also includes standalone **`Reboot to Blue Startup Menu Only`** (modifies zero settings), **`Restore Default Driver Protection`** (`TESTSIGNING OFF` + `nointegritychecks OFF` + `/deletevalue loadoptions`), **`Fix Stuck Phone Port`** (terminates stuck `adb.exe` / `fastboot.exe`), and a direct **`Device Manager`** shortcut.
 * **Safe Antivirus Exclusions & Windows Firewall Controls (Keep Antivirus ON):**
   * **`Auto-Allow Installed Phone Programs`:** Scans fixed drives and common folders for installed mobile servicing tools and excludes only their specific folders so Windows Antivirus stays active protecting the rest of the PC.
   * **`Add Safe Program Folder...`:** Allows excluding a single trusted program folder while blocking unsafe broad paths (whole drives like `C:\`/`D:\`, `Windows`, `Program Files`, `Desktop`, `Downloads`, `Temp`, `Startup`).
@@ -110,7 +110,8 @@ Designed to recover virus-damaged systems without reinstalling Windows when feas
 
 ---
 
-### 4. Safety, Zero Accidental Restarts & Privacy
+### 4. Built-In Auto-Update, Safety & Privacy
+* **Automatic Update Check & Safe Self-Updater:** Silently checks GitHub Releases on startup (plus a one-click **Check Update** header button). When a newer release is found, iBOGY displays release notes and can download the new `iBogy.exe`, verify its PE header and official **SHA-256** checksum, safely swap the binary with automatic `.bak` rollback, and relaunch itself automatically.
 * **Zero Accidental Restarts:** Completion dialogs default to **"OK — Close Without Restarting (Safe)"**. Any restart initiated by the user passes through a 2-stage safeguard (Red Warning defaulting to Cancel + a live 15-second cancellable countdown).
 * **Third-Party Antivirus Aware:** Pre-start antivirus checks query Windows Security Center (`SecurityCenter2`) so PCs protected by Kaspersky, ESET, Bitdefender, or other active antivirus suites are recognized as protected without false alarms.
 * **Local Timestamped Logs:** Saved to `Logs\iBogy_YYYYMMDD_HHmmss.log` using invariant Gregorian timestamps (automatically falls back to `%TEMP%\iBogy_Logs` when run from read-only media).
@@ -150,7 +151,7 @@ The standalone binary is built directly to `..\iBogy.exe`.
 
 ## نبذة سريعة بالعربية
 
-**`iBOGY` (`2.1.1-Beta`)** هي أداة محمولة مجانية (~914 كيلوبايت، بدون تثبيت) لتجهيز وتحسين **ويندوز 10 وويندوز 11**، وإنقاذ الأجهزة المصابة بالفيروسات وإصلاح ملفات الـ DLL وحزم التشغيل، بالإضافة لقسم مخصص **لفنيي صيانة الموبايل** (فحص وإصلاح 13 تعريف موبايل حي بلغة محايدة على الويندوز العربي والإنجليزي، إصلاح فصل كابل USB في النسخ المعدّلة، إدارة توقيع التعريفات وشاشة الإقلاع `F7`، واستثناء برامج الصيانة بأمان مع بقاء مضاد الفيروسات وجدار الحماية شغالين).
+**`iBOGY` (`2.1.2-Beta`)** هي أداة محمولة مجانية (~926 كيلوبايت، بدون تثبيت) لتجهيز وتحسين **ويندوز 10 وويندوز 11** مع فحص وتحديث تلقائي مدمج عبر GitHub، وإنقاذ الأجهزة المصابة بالفيروسات وإصلاح ملفات الـ DLL وحزم التشغيل (مع إيقاف `Test Mode` تلقائياً أثناء إصلاح الويندوز وخدماته)، بالإضافة لقسم مخصص **لفنيي صيانة الموبايل** (فحص وإصلاح 13 تعريف موبايل حي بلغة محايدة على الويندوز العربي والإنجليزي، إصلاح فصل كابل USB في النسخ المعدّلة، تعطيل توقيع التعريفات بالأوامر الثلاثة مع إبقاء وضع الاختبار مغلقاً وشاشة الإقلاع `F7`، واستثناء برامج الصيانة بأمان مع بقاء مضاد الفيروسات وجدار الحماية شغالين).
 
 * **التحميل الجاهز:** حمّل آخر إصدار من ملف `iBogy.exe` مباشرة من قسم **Releases** في هذه الصفحة وتأكد من بصمة `SHA-256`.
 * **الإبلاغ عن الأخطاء:** في حالة وجود مشكلة تقنية، افتح تقريراً جديداً في قسم **Issues** مع إرفاق السطور المتعلقة بالمشكلة من ملف التقرير داخل مجلد `Logs\`.

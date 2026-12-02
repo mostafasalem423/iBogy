@@ -27,14 +27,20 @@ namespace iBogy
             }
 
             bool resumeMobileDrivers = false;
+            string updatedFromVersion = "";
             if (args != null)
             {
-                foreach (string a in args)
+                for (int i = 0; i < args.Length; i++)
                 {
+                    string a = args[i];
                     if (string.Equals(a, "--resume-mobile-drivers", StringComparison.OrdinalIgnoreCase))
                     {
                         resumeMobileDrivers = true;
-                        break;
+                    }
+                    else if (string.Equals(a, "--updated-from", StringComparison.OrdinalIgnoreCase) && i + 1 < args.Length)
+                    {
+                        updatedFromVersion = args[i + 1];
+                        i++;
                     }
                 }
             }
@@ -68,7 +74,7 @@ namespace iBogy
                     logger.Warn("Background task exception observed: " + e.Exception.GetBaseException().Message);
             };
 
-            Application.Run(new MainForm(appDir, config, profile, logger, resumeMobileDrivers));
+            Application.Run(new MainForm(appDir, config, profile, logger, resumeMobileDrivers, updatedFromVersion));
         }
     }
 }
