@@ -461,6 +461,18 @@ namespace iBogy
             string liveLabel,
             bool captureOutput)
         {
+            return RunProcessAsync(file, args, timeoutSec, logger, liveLabel, captureOutput, null);
+        }
+
+        public static Task<ProcResult> RunProcessAsync(
+            string file,
+            string args,
+            int timeoutSec,
+            AppLogger logger,
+            string liveLabel,
+            bool captureOutput,
+            string stdinText)
+        {
             return Task.Run<ProcResult>(() =>
             {
                 ProcResult res = new ProcResult { ExitCode = -1, StdOut = "", StdErr = "" };
@@ -474,6 +486,7 @@ namespace iBogy
                 psi.Arguments = args ?? "";
                 psi.UseShellExecute = false;
                 psi.CreateNoWindow = true;
+                psi.RedirectStandardInput = (stdinText != null);
                 psi.RedirectStandardOutput = captureOutput;
                 psi.RedirectStandardError = captureOutput;
                 if (captureOutput)
@@ -498,6 +511,20 @@ namespace iBogy
                         {
                             p.BeginOutputReadLine();
                             p.BeginErrorReadLine();
+                        }
+                        if (stdinText != null)
+                        {
+                            string payload = stdinText;
+                            Task.Run(() =>
+                            {
+                                try
+                                {
+                                    p.StandardInput.Write(payload);
+                                    p.StandardInput.Flush();
+                                    p.StandardInput.Close();
+                                }
+                                catch { }
+                            });
                         }
 
                         Stopwatch sw = Stopwatch.StartNew();
@@ -559,27 +586,11 @@ namespace iBogy
         public static async Task<ProcResult> RunPowerShellAsync(string psScript, int timeoutSec, AppLogger logger, string liveLabel)
         {
             string psExe = ResolvePowerShellPath();
-            string full = "$ErrorActionPreference='Continue'; [Console]::OutputEncoding=[System.Text.Encoding]::UTF8;\r\n" + (psScript ?? "");
-
-            // Prevent Windows 32,767-char CreateProcess command-line overflow on large batch scripts (>7500 chars UTF-16 + Base64)
-            if (full.Length > 7500)
-            {
-                string tmpPs1 = Path.Combine(Path.GetTempPath(), "iBogy_ps_" + Guid.NewGuid().ToString("N").Substring(0, 8) + ".ps1");
-                try
-                {
-                    File.WriteAllText(tmpPs1, full, new UTF8Encoding(true));
-                    string fileArgs = "-NoProfile -NonInteractive -ExecutionPolicy Bypass -File \"" + tmpPs1 + "\"";
-                    return await RunProcessAsync(psExe, fileArgs, timeoutSec, logger, liveLabel, true);
-                }
-                finally
-                {
-                    try { if (File.Exists(tmpPs1)) File.Delete(tmpPs1); } catch { }
-                }
-            }
-
-            string encoded = Convert.ToBase64String(Encoding.Unicode.GetBytes(full));
-            string args = "-NoProfile -NonInteractive -ExecutionPolicy Bypass -EncodedCommand " + encoded;
-            return await RunProcessAsync(psExe, args, timeoutSec, logger, liveLabel, true);
+            // Standard transparent stdin execution for Windows PowerShell
+            string wrapped = "& {\r\n$ErrorActionPreference='Continue'; [Console]::OutputEncoding=[System.Text.Encoding]::UTF8;\r\n"
+                           + (psScript ?? "")
+                           + "\r\n}\r\n\r\n";
+            return await RunProcessAsync(psExe, "-NoProfile -NonInteractive -Command -", timeoutSec, logger, liveLabel, true, wrapped);
         }
 
         public static string GetWingetPath()

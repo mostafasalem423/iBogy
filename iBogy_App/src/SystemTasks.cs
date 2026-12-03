@@ -835,7 +835,7 @@ try {
     } else {
         $xmlPath = Join-Path $env:TEMP 'ibogy_intl_copy.xml'
         '<gs:GlobalizationServices xmlns:gs=""urn:longhornGlobalizationUnattend""><gs:UserList><gs:User UserID=""Current"" CopySettingsToDefaultUserAcct=""true"" CopySettingsToSystemAcct=""true"" /></gs:UserList></gs:GlobalizationServices>' | Set-Content -LiteralPath $xmlPath -Encoding UTF8 -Force
-        Start-Process control.exe -ArgumentList ('intl.cpl,,/f:""' + $xmlPath + '""') -Wait -WindowStyle Hidden
+        Start-Process control.exe -ArgumentList ('intl.cpl,,/f:""' + $xmlPath + '""') -Wait
         Remove-Item -LiteralPath $xmlPath -Force -ErrorAction SilentlyContinue
         Write-Output 'COPY_OK'
     }
@@ -2291,20 +2291,33 @@ if ($p) { Write-Output ('CUR:' + $p.Version) } else { Write-Output 'NONE' }
             }
             else
             {
-                object tp = NativeHelpers.GetRegValue(@"HKLM:\SOFTWARE\Microsoft\Windows Defender\Features", "TamperProtection");
-                if (tp != null && (Convert.ToInt32(tp) == 5 || Convert.ToInt32(tp) == 1))
+                // Respect Windows Tamper Protection & security architecture: open official Windows Security UI
+                // instead of attempting programmatic Defender disabling (which Tamper Protection blocks anyway).
+                bool opened = false;
+                try
                 {
-                    logger.Warn("Tamper Protection is ON - turn it off manually in Windows Security first (NOT bypassed).");
-                    logger.AddResult("Defender disable", "SKIP", "Tamper Protection is ON");
-                    return;
+                    Process.Start(new ProcessStartInfo("windowsdefender://threatsettings") { UseShellExecute = true });
+                    opened = true;
                 }
-                await NativeHelpers.RunPowerShellAsync("try { Set-MpPreference -DisableRealtimeMonitoring $true -DisableBehaviorMonitoring $true -DisableIOAVProtection $true -DisableScriptScanning $true -ErrorAction Stop } catch {}", 30, null, null);
-                NativeHelpers.SetRegDword(polRoot, "DisableAntiSpyware", 1);
-                foreach (string v in rtpVals) NativeHelpers.SetRegDword(polRtp, v, 1);
-                logger.Ok("Defender disable policies applied.");
-                logger.AddResult("Defender policies", "OK", "Disabled");
-                string[] names = new string[] { "WdNisSvc", "Sense", "WinDefend" };
-                foreach (string n in names) { await StopServiceSafeAsync(n); await SetServiceStartupAsync(n, "Disabled"); }
+                catch
+                {
+                    try
+                    {
+                        Process.Start(new ProcessStartInfo("ms-settings:windowsdefender") { UseShellExecute = true });
+                        opened = true;
+                    }
+                    catch { }
+                }
+                if (opened)
+                {
+                    logger.Ok("Opened official Windows Security -> Virus & threat protection settings (toggle Real-Time Protection manually if needed).");
+                    logger.AddResult("Windows Security Settings", "OK", "Opened Official UI");
+                }
+                else
+                {
+                    logger.Warn("Could not open Windows Security UI automatically — open Settings -> Privacy & security -> Windows Security.");
+                    logger.AddResult("Windows Security Settings", "WARN", "Open manually");
+                }
             }
         }
 
@@ -2329,40 +2342,61 @@ if ($p) { Write-Output ('CUR:' + $p.Version) } else { Write-Output 'NONE' }
 
         public static async Task<bool> SetWindowsFirewallStateAsync(bool enable, AppLogger logger)
         {
-            logger.SetStatus(enable ? "Enabling Windows Firewall (Domain, Private & Public profiles) ..." : "Disabling Windows Firewall (All profiles) ...");
+            if (!enable)
+            {
+                logger.SetStatus("Opening official Windows Firewall settings ...");
+                try
+                {
+                    Process.Start(new ProcessStartInfo("windowsdefender://network") { UseShellExecute = true });
+                    logger.Ok("Opened official Windows Security -> Firewall & network protection settings.");
+                    logger.AddResult("Windows Firewall Settings", "OK", "Opened Official UI");
+                    return true;
+                }
+                catch
+                {
+                    try
+                    {
+                        Process.Start(new ProcessStartInfo("wf.msc") { UseShellExecute = true });
+                        logger.Ok("Opened Windows Defender Firewall management console (wf.msc).");
+                        logger.AddResult("Windows Firewall Settings", "OK", "Opened wf.msc");
+                        return true;
+                    }
+                    catch (Exception ex)
+                    {
+                        logger.Warn("Could not open Windows Firewall settings: " + ex.Message);
+                        logger.AddResult("Windows Firewall Settings", "WARN", "Open manually");
+                        return false;
+                    }
+                }
+            }
+
+            logger.SetStatus("Enabling Windows Firewall (Domain, Private & Public profiles) ...");
             try
             {
-                if (enable)
+                // Clear any Group Policy keys that force Firewall OFF on modded/infected PCs
+                string[] polProfiles = new string[] { "DomainProfile", "StandardProfile", "PublicProfile" };
+                foreach (string pr in polProfiles)
                 {
-                    // Clear any Group Policy keys that force Firewall OFF on modded/infected PCs
-                    string[] polProfiles = new string[] { "DomainProfile", "StandardProfile", "PublicProfile" };
-                    foreach (string pr in polProfiles)
-                    {
-                        NativeHelpers.RemoveRegValue(@"HKLM:\SOFTWARE\Policies\Microsoft\WindowsFirewall\" + pr, "EnableFirewall");
-                        NativeHelpers.SetRegDword(@"HKLM:\SYSTEM\CurrentControlSet\Services\SharedAccess\Parameters\FirewallPolicy\" + pr, "EnableFirewall", 1);
-                    }
-                    await SetServiceStartupAsync("BFE", "Auto");
-                    await SetServiceStartupAsync("mpssvc", "Auto");
-                    await StartServiceSafeAsync("BFE");
-                    await StartServiceSafeAsync("mpssvc");
+                    NativeHelpers.RemoveRegValue(@"HKLM:\SOFTWARE\Policies\Microsoft\WindowsFirewall\" + pr, "EnableFirewall");
+                    NativeHelpers.SetRegDword(@"HKLM:\SYSTEM\CurrentControlSet\Services\SharedAccess\Parameters\FirewallPolicy\" + pr, "EnableFirewall", 1);
                 }
+                await SetServiceStartupAsync("BFE", "Auto");
+                await SetServiceStartupAsync("mpssvc", "Auto");
+                await StartServiceSafeAsync("BFE");
+                await StartServiceSafeAsync("mpssvc");
 
-                string stateStr = enable ? "on" : "off";
-                ProcResult nr = await NativeHelpers.RunProcessAsync("netsh.exe", "advfirewall set allprofiles state " + stateStr, 20, null, null, true);
-                string psBool = enable ? "$true" : "$false";
-                await NativeHelpers.RunPowerShellAsync("try { Set-NetFirewallProfile -Profile Domain,Private,Public -Enabled " + psBool + " -ErrorAction Stop } catch {}", 25, null, null);
+                ProcResult nr = await NativeHelpers.RunProcessAsync("netsh.exe", "advfirewall set allprofiles state on", 20, null, null, true);
+                await NativeHelpers.RunPowerShellAsync("try { Set-NetFirewallProfile -Profile Domain,Private,Public -Enabled $true -ErrorAction Stop } catch {}", 25, null, null);
 
-                bool ok = (nr.ExitCode == 0) || (enable == IsWindowsFirewallAllProfilesOn());
+                bool ok = (nr.ExitCode == 0) || IsWindowsFirewallAllProfilesOn();
                 if (ok)
                 {
-                    logger.Ok(enable
-                        ? "Windows Firewall ENABLED cleanly across Domain, Private & Public profiles."
-                        : "Windows Firewall DISABLED across Domain, Private & Public profiles.");
-                    logger.AddResult("Windows Firewall", "OK", enable ? "Enabled (All Profiles)" : "Disabled (All Profiles)");
+                    logger.Ok("Windows Firewall ENABLED cleanly across Domain, Private & Public profiles.");
+                    logger.AddResult("Windows Firewall", "OK", "Enabled (All Profiles)");
                 }
                 else
                 {
-                    logger.Warn("Windows Firewall toggle returned exit " + nr.ExitCode + ": " + nr.CombinedOutput);
+                    logger.Warn("Windows Firewall enable returned exit " + nr.ExitCode + ": " + nr.CombinedOutput);
                     logger.AddResult("Windows Firewall", "WARN", "Exit " + nr.ExitCode);
                 }
                 return ok;

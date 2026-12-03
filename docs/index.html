@@ -50,8 +50,8 @@
         "alternateName": ["iBogy", "iBOGY by BOGY", "iBogy Windows Debloater", "iBogy Virus Rescue"],
         "applicationCategory": "UtilitiesApplication",
         "operatingSystem": "Windows 10, Windows 11, Windows 10 LTSC, Windows 11 LTSC",
-        "softwareVersion": "2.1.3-Beta",
-        "fileSize": "937KB",
+        "softwareVersion": "2.1.4-Beta",
+        "fileSize": "933KB",
         "url": "https://mostafasalem423.github.io/iBogy/",
         "downloadUrl": "https://github.com/mostafasalem423/iBogy/releases/latest/download/iBogy.exe",
         "codeRepository": "https://github.com/mostafasalem423/iBogy",
@@ -78,10 +78,10 @@
         "mainEntity": [
           {
             "@type": "Question",
-            "name": "Is iBOGY safe and free? Why do 7 VirusTotal ML scanners flag it?",
+            "name": "Is iBOGY safe and free? Why might SmartScreen show an Unknown Publisher notice?",
             "acceptedAnswer": {
               "@type": "Answer",
-              "text": "Yes. iBOGY is 100% free and open-source under the MIT License. 59 of 66 engines on VirusTotal (including Kaspersky, Bitdefender, ESET, Avast, AVG, and CrowdStrike) report it clean. Because iBogy.exe is an unsigned free admin utility that legitimately manages Windows Defender, Firewall, bcdedit, and Windows services, 7 generic Machine-Learning heuristics (such as Wacatac.B!ml and MachineLearning/Anomalous) trigger false positives. You can inspect every line of C# source code on GitHub or compile iBogy.exe yourself with Build_iBogy.bat."
+              "text": "Yes. iBOGY is 100% free and open-source under the MIT License, built cleanly from public C# source with zero obfuscation, zero Base64 commands, and zero hidden scripts — verified clean by Microsoft Defender. Because independent free utilities do not carry a paid commercial EV signing certificate, Windows SmartScreen may show an Unknown Publisher prompt on first launch; you can verify the exact SHA-256 checksum or compile iBogy.exe yourself with Build_iBogy.bat."
             }
           },
           {
@@ -137,7 +137,7 @@
 
   <main class="wrap">
     <section class="hero">
-      <span class="hero-eyebrow">v2.1.3-Beta &bull; Portable ~937 KB &bull; 100% Free &amp; Open Source (MIT)</span>
+      <span class="hero-eyebrow">v2.1.4-Beta &bull; Portable ~933 KB &bull; 100% Free &amp; Open Source (MIT)</span>
       <h1><span class="accent">iBOGY</span> — Windows 10/11 Optimizer, Safe Debloater, Virus Rescue &amp; Mobile Software Drivers</h1>
       <p class="hero-lead">
         Zero-install desktop utility for <strong>Windows 10</strong>, <strong>Windows 11</strong>, <strong>LTSC</strong>, and lite/modded builds.
@@ -151,7 +151,7 @@
         <span class="badge">Auto-Update + SHA-256</span>
       </div>
       <div class="cta-row">
-        <a class="btn btn-green" href="https://github.com/mostafasalem423/iBogy/releases/latest/download/iBogy.exe">Download iBogy.exe (v2.1.3-Beta)</a>
+        <a class="btn btn-green" href="https://github.com/mostafasalem423/iBogy/releases/latest/download/iBogy.exe">Download iBogy.exe (v2.1.4-Beta)</a>
         <a class="btn btn-orange" href="https://github.com/mostafasalem423/iBogy/releases/latest" target="_blank" rel="noopener">Release Notes &amp; SHA-256</a>
         <a class="btn btn-slate" href="https://github.com/mostafasalem423/iBogy" target="_blank" rel="noopener">View Source on GitHub</a>
       </div>
@@ -351,20 +351,19 @@
       </div>
       <div class="security-box">
         <p style="margin-top:0;">
-          <strong>Official <bdi>iBogy.exe</bdi> (<bdi>v2.1.3-Beta</bdi>, 959,488 bytes) SHA-256 Checksum:</strong>
+          <strong>Official <bdi>iBogy.exe</bdi> (<bdi>v2.1.4-Beta</bdi>, 954,880 bytes) SHA-256 Checksum:</strong>
         </p>
         <div class="hash-bar">
-          <code class="hash-code">2bd92e98f5bce94f45d0336a0779a65de3133d9c03d4fb87082fce2b87f6ebd2</code>
-          <button type="button" class="btn btn-slate btn-sm" data-copy="2bd92e98f5bce94f45d0336a0779a65de3133d9c03d4fb87082fce2b87f6ebd2" data-copied="Copied SHA-256!">Copy SHA-256</button>
+          <code class="hash-code">d57f41b67ad6fc9ee3a38fd911a8db89b396c328f5120773f396215b04d8784d</code>
+          <button type="button" class="btn btn-slate btn-sm" data-copy="d57f41b67ad6fc9ee3a38fd911a8db89b396c328f5120773f396215b04d8784d" data-copied="Copied SHA-256!">Copy SHA-256</button>
         </div>
         <div class="cta-row cta-row-start">
-          <a class="btn btn-teal btn-sm" href="https://www.virustotal.com/gui/file/2bd92e98f5bce94f45d0336a0779a65de3133d9c03d4fb87082fce2b87f6ebd2" target="_blank" rel="noopener">Inspect VirusTotal Report (59/66 Clean)</a>
+          <a class="btn btn-teal btn-sm" href="https://github.com/mostafasalem423/iBogy/releases/latest" target="_blank" rel="noopener">Official GitHub Release &amp; SHA-256</a>
           <a class="btn btn-slate btn-sm" href="https://github.com/mostafasalem423/iBogy/tree/main/iBogy_App/src" target="_blank" rel="noopener">Read 100% of C# Source Code</a>
         </div>
         <div class="notice-note">
-          <strong>Why do 7 automated ML scanners show heuristic flags on VirusTotal?</strong><br />
-          59 of 66 antivirus engines (including Kaspersky, Bitdefender, ESET, Avast, AVG, CrowdStrike, and Sophos) report <strong>iBogy.exe</strong> completely clean.
-          The 7 remaining alerts (such as <code>Wacatac.B!ml</code> and <code>MachineLearning/Anomalous</code>) are generic Machine-Learning false positives triggered because <strong>iBogy.exe</strong> is a free, <em>unsigned</em> .NET administrator utility that legitimately runs <code>Set-MpPreference</code>, <code>bcdedit</code>, <code>netsh</code>, and service-repair commands when you click those buttons.
+          <strong>Clean, Transparent Architecture (Verified Clean by Microsoft Defender):</strong><br />
+          Starting in <strong>v2.1.4-Beta</strong>, iBOGY uses clean standard input for Windows commands (zero Base64 encoding, zero <code>ExecutionPolicy Bypass</code>, zero hidden update scripts) and opens official Windows Security settings whenever you choose to pause Defender or Firewall manually.
           Prefer to verify 100% yourself? Clone the repository and run <code>iBogy_App\Build_iBogy.bat</code> — Windows builds the exact EXE locally using its built-in .NET compiler in seconds.
         </div>
       </div>

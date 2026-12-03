@@ -336,8 +336,9 @@ namespace iBogy
         }
 
         /// <summary>
-        /// Downloads the new iBogy.exe release, verifies PE header + SHA-256 checksum,
-        /// spawns a UTF-8 PowerShell swapper with atomic .bak rollback, and signals caller to exit immediately.
+        /// Downloads the new iBogy release cleanly alongside the current EXE (or Downloads if read-only),
+        /// verifies PE header + exact SHA-256 checksum, and opens Windows Explorer pointing to the verified file.
+        /// Uses zero hidden scripts or self-overwriting droppers for full transparency.
         /// </summary>
         public static Task<Tuple<bool, string>> DownloadAndApplySelfUpdateAsync(
             UpdateCheckResult info,
@@ -347,24 +348,26 @@ namespace iBogy
         {
             return Task.Run(() =>
             {
-                string stageDir = "";
+                string destPath = "";
                 try
                 {
                     if (info == null || string.IsNullOrWhiteSpace(info.ExeDownloadUrl))
                         return Tuple.Create(false, "Missing download URL.");
 
-                    if (string.IsNullOrWhiteSpace(currentExePath) || !File.Exists(currentExePath))
-                        return Tuple.Create(false, "Current executable path could not be resolved.");
+                    string targetDir = (!string.IsNullOrWhiteSpace(currentExePath) && File.Exists(currentExePath))
+                        ? Path.GetDirectoryName(currentExePath)
+                        : "";
+                    if (string.IsNullOrWhiteSpace(targetDir) || !IsDirectoryWritable(targetDir))
+                    {
+                        targetDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Downloads");
+                        if (!Directory.Exists(targetDir)) Directory.CreateDirectory(targetDir);
+                    }
 
-                    string targetDir = Path.GetDirectoryName(currentExePath);
-                    if (!IsDirectoryWritable(targetDir))
-                        return Tuple.Create(false, "Folder is read-only — please download manually from GitHub.");
+                    string safeTag = Regex.Replace(info.LatestTag ?? "latest", @"[^A-Za-z0-9\.\-_]", "_");
+                    destPath = Path.Combine(targetDir, "iBogy_" + safeTag + ".exe");
+                    string partPath = destPath + ".download";
 
                     NativeHelpers.EnableModernTls();
-
-                    stageDir = Path.Combine(Path.GetTempPath(), "iBogy_Update_" + Guid.NewGuid().ToString("N").Substring(0, 8));
-                    Directory.CreateDirectory(stageDir);
-                    string newExePath = Path.Combine(stageDir, "iBogy_new.exe");
 
                     if (onProgress != null)
                         onProgress(5, "Connecting to GitHub Releases...", "جاري الاتصال بـ GitHub لتحميل التحديث...");
@@ -383,7 +386,7 @@ namespace iBogy
                     {
                         if (resp.ContentLength > 0) totalBytes = resp.ContentLength;
                         using (Stream net = resp.GetResponseStream())
-                        using (FileStream fs = new FileStream(newExePath, FileMode.Create, FileAccess.Write, FileShare.None))
+                        using (FileStream fs = new FileStream(partPath, FileMode.Create, FileAccess.Write, FileShare.None))
                         {
                             byte[] buf = new byte[32768];
                             int read;
@@ -413,106 +416,68 @@ namespace iBogy
                         onProgress(84, "Verifying downloaded executable & SHA-256 checksum...", "جاري التحقق من سلامة الملف وبصمة SHA-256...");
 
                     // 1) Basic binary sanity: size >= 200 KB & valid PE 'MZ' header
-                    FileInfo fi = new FileInfo(newExePath);
+                    FileInfo fi = new FileInfo(partPath);
                     if (!fi.Exists || fi.Length < 200 * 1024)
                     {
-                        try { Directory.Delete(stageDir, true); } catch { }
+                        try { File.Delete(partPath); } catch { }
                         return Tuple.Create(false, "Downloaded file is incomplete or invalid.");
                     }
 
                     byte[] hdr = new byte[2];
-                    using (FileStream checkFs = File.OpenRead(newExePath))
+                    using (FileStream checkFs = File.OpenRead(partPath))
                     {
                         checkFs.Read(hdr, 0, 2);
                     }
                     if (hdr[0] != 0x4D || hdr[1] != 0x5A) // 'M' 'Z'
                     {
-                        try { Directory.Delete(stageDir, true); } catch { }
+                        try { File.Delete(partPath); } catch { }
                         return Tuple.Create(false, "Downloaded file is not a valid Windows executable.");
                     }
 
                     // 2) Official SHA-256 verification against release iBogy.exe.sha256
                     string expectedSha = TryDownloadExpectedSha256(info.Sha256DownloadUrl);
-                    string actualSha = ComputeSha256Hex(newExePath);
+                    string actualSha = ComputeSha256Hex(partPath);
                     if (!string.IsNullOrEmpty(expectedSha))
                     {
                         if (!string.Equals(expectedSha, actualSha, StringComparison.OrdinalIgnoreCase))
                         {
                             if (logger != null)
-                                logger.Error(string.Format("Self-update aborted: SHA-256 mismatch! Expected={0}, Actual={1}", expectedSha, actualSha));
-                            try { Directory.Delete(stageDir, true); } catch { }
+                                logger.Error(string.Format("Update download aborted: SHA-256 mismatch! Expected={0}, Actual={1}", expectedSha, actualSha));
+                            try { File.Delete(partPath); } catch { }
                             return Tuple.Create(false, "Security check failed: SHA-256 checksum mismatch!");
                         }
                         if (logger != null)
-                            logger.Ok("Self-update SHA-256 checksum verified: " + actualSha);
+                            logger.Ok("Update SHA-256 checksum verified: " + actualSha);
                     }
                     else if (logger != null)
                     {
                         logger.Info("Downloaded update verified as valid PE binary (" + NativeHelpers.FormatSize(fi.Length) + ", SHA-256: " + actualSha + ").");
                     }
 
+                    if (File.Exists(destPath)) File.Delete(destPath);
+                    File.Move(partPath, destPath);
+
                     if (onProgress != null)
-                        onProgress(95, "Applying update & restarting iBOGY...", "جاري تثبيت التحديث وإعادة تشغيل البرنامج...");
+                        onProgress(98, "Opening folder with verified update...", "جاري فتح مجلد النسخة الجديدة المتحقّق منها...");
 
-                    // 3) Launch UTF-8 PowerShell atomic swapper (handles Arabic/Unicode paths safely + .bak rollback!)
-                    int curPid = Process.GetCurrentProcess().Id;
-                    string psPath = Path.Combine(stageDir, "apply_update.ps1");
-                    string backupPath = currentExePath + ".bak";
-
-                    StringBuilder ps = new StringBuilder();
-                    ps.AppendLine("$ErrorActionPreference = 'Stop'");
-                    ps.AppendLine("$targetPid = " + curPid);
-                    ps.AppendLine("$targetExe = '" + PsEscapeSingleQuotes(currentExePath) + "'");
-                    ps.AppendLine("$newExe    = '" + PsEscapeSingleQuotes(newExePath) + "'");
-                    ps.AppendLine("$bakExe    = '" + PsEscapeSingleQuotes(backupPath) + "'");
-                    ps.AppendLine("$stageDir  = '" + PsEscapeSingleQuotes(stageDir) + "'");
-                    ps.AppendLine("$oldVer    = '" + PsEscapeSingleQuotes(AppConfig.Version) + "'");
-                    ps.AppendLine("for ($i = 0; $i -lt 80; $i++) {");
-                    ps.AppendLine("    try { $p = [System.Diagnostics.Process]::GetProcessById($targetPid); if ($p.HasExited) { break } } catch { break }");
-                    ps.AppendLine("    Start-Sleep -Milliseconds 250");
-                    ps.AppendLine("}");
-                    ps.AppendLine("Start-Sleep -Milliseconds 350");
-                    ps.AppendLine("$replaced = $false");
-                    ps.AppendLine("try {");
-                    ps.AppendLine("    if (Test-Path -LiteralPath $targetExe) { Copy-Item -LiteralPath $targetExe -Destination $bakExe -Force -ErrorAction SilentlyContinue }");
-                    ps.AppendLine("    for ($r = 0; $r -lt 8; $r++) {");
-                    ps.AppendLine("        try { Copy-Item -LiteralPath $newExe -Destination $targetExe -Force; $replaced = $true; break } catch { Start-Sleep -Milliseconds 400 }");
-                    ps.AppendLine("    }");
-                    ps.AppendLine("    if (-not $replaced -and (Test-Path -LiteralPath $bakExe)) {");
-                    ps.AppendLine("        Copy-Item -LiteralPath $bakExe -Destination $targetExe -Force -ErrorAction SilentlyContinue");
-                    ps.AppendLine("    }");
-                    ps.AppendLine("    if ($replaced -and (Test-Path -LiteralPath $bakExe)) { Remove-Item -LiteralPath $bakExe -Force -ErrorAction SilentlyContinue }");
-                    ps.AppendLine("} catch {");
-                    ps.AppendLine("    if (Test-Path -LiteralPath $bakExe) { Copy-Item -LiteralPath $bakExe -Destination $targetExe -Force -ErrorAction SilentlyContinue }");
-                    ps.AppendLine("}");
-                    ps.AppendLine("try { Start-Process -FilePath $targetExe -ArgumentList ('--updated-from ' + $oldVer) } catch {}");
-                    ps.AppendLine("Start-Sleep -Seconds 2");
-                    ps.AppendLine("try { Remove-Item -LiteralPath $stageDir -Recurse -Force -ErrorAction SilentlyContinue } catch {}");
-
-                    File.WriteAllText(psPath, ps.ToString(), new UTF8Encoding(true));
-
-                    ProcessStartInfo psi = new ProcessStartInfo();
-                    psi.FileName = NativeHelpers.ResolvePowerShellPath();
-                    psi.Arguments = "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File \"" + psPath + "\"";
-                    psi.UseShellExecute = false;
-                    psi.CreateNoWindow = true;
-                    psi.WindowStyle = ProcessWindowStyle.Hidden;
-
-                    using (Process helper = Process.Start(psi))
+                    try
                     {
-                        if (helper == null)
-                            return Tuple.Create(false, "Could not start update helper process.");
+                        Process.Start(new ProcessStartInfo("explorer.exe", "/select,\"" + destPath + "\"") { UseShellExecute = true });
                     }
+                    catch { }
 
                     if (logger != null)
-                        logger.Ok("Self-update staged successfully — closing old instance to launch " + info.LatestTag + "!");
+                        logger.Ok("Verified update saved cleanly to: " + destPath);
 
-                    return Tuple.Create(true, "");
+                    return Tuple.Create(true, destPath);
                 }
                 catch (Exception ex)
                 {
-                    if (logger != null) logger.Error("Self-update error: " + ex.Message);
-                    if (!string.IsNullOrEmpty(stageDir)) { try { Directory.Delete(stageDir, true); } catch { } }
+                    if (logger != null) logger.Error("Update download error: " + ex.Message);
+                    if (!string.IsNullOrEmpty(destPath))
+                    {
+                        try { if (File.Exists(destPath + ".download")) File.Delete(destPath + ".download"); } catch { }
+                    }
                     return Tuple.Create(false, ex.Message);
                 }
             });

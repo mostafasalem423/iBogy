@@ -152,7 +152,7 @@ namespace iBogy
             // Progress area
             _lblProg = new Label
             {
-                Text = _ar ? "جاهز للتحميل والتحديث التلقائي مع حفظ نسخة احتياطية مؤقتة للأمان." : "Ready for automatic update (downloads, verifies SHA-256, and relaunches safely).",
+                Text = _ar ? "جاهز للتحميل المباشر مع التحقق التلقائي من بصمة SHA-256." : "Ready to download directly with automatic SHA-256 verification.",
                 UseMnemonic = false,
                 RightToLeft = _ar ? RightToLeft.Yes : RightToLeft.No,
                 TextAlign = ContentAlignment.MiddleLeft,
@@ -175,7 +175,7 @@ namespace iBogy
             Controls.Add(_prog);
 
             // Bottom Action Buttons (RTL mirrored cleanly in Arabic!)
-            _btnUpdate = MakeBtn(_ar ? "تحديث تلقائي الآن" : "Auto-Update Now", _ar ? 336 : 16, 334, 220, 36, cGreen, 9.1f);
+            _btnUpdate = MakeBtn(_ar ? "تحميل التحديث الآن" : "Download Update Now", _ar ? 336 : 16, 334, 220, 36, cGreen, 9.1f);
             _btnOpenPage = MakeBtn(_ar ? "فتح صفحة التحميل" : "Open GitHub Page", _ar ? 148 : 246, 334, 178, 36, cTeal, 8.8f);
             _btnLater = MakeBtn(_ar ? "لاحقاً" : "Later", _ar ? 16 : 434, 334, 122, 36, _cSlate, 8.9f);
 
@@ -271,9 +271,18 @@ namespace iBogy
                 {
                     _prog.Value = 100;
                     _lblProg.ForeColor = _dark ? Color.FromArgb(72, 224, 134) : cGreen;
-                    _lblProg.Text = _ar ? "تم التحقق بنجاح! جاري إعادة تشغيل البرنامج بالنسخة الجديدة..." : "Verified! Restarting into the new iBOGY version...";
-                    SelfUpdateLaunched = true;
+                    _lblProg.Text = _ar ? "تم تحميل التحديث والتحقق من بصمة SHA-256 بنجاح!" : "Update downloaded & SHA-256 verified successfully!";
                     _updating = false;
+                    MessageBoxOptions opts = _ar ? (MessageBoxOptions.RtlReading | MessageBoxOptions.RightAlign) : (MessageBoxOptions)0;
+                    MessageBox.Show(
+                        _ar
+                            ? ("تم تحميل النسخة الجديدة والتحقق من سلامتها بنجاح:\r\n" + res.Item2 + "\r\n\r\nتم فتح المجلد تلقائياً — أغلق هذه النسخة وشغّل النسخة الجديدة.")
+                            : ("New verified update saved cleanly to:\r\n" + res.Item2 + "\r\n\r\nWindows Explorer has been opened directly to it. Close this window and launch the new version."),
+                        _ar ? "اكتمل تحميل التحديث" : "Update Ready",
+                        MessageBoxButtons.OK,
+                        MessageBoxIcon.Information,
+                        MessageBoxDefaultButton.Button1,
+                        opts);
                     DialogResult = DialogResult.OK;
                     Close();
                 }

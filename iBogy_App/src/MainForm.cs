@@ -1394,9 +1394,9 @@ namespace iBogy
                 "البرنامج آمن تماماً ويحافظ على تشغيل مضاد الفيروسات لحماية ملفاتك.\r\nولو الحماية كانت متوقفة بسبب فيروس، البرنامج هيعرض عليك يصلّحها ويفحص الجهاز أولاً.");
             _rbDefKeep = NewBilingualRadio(cardDef, "Keep Current",               "ترك الحماية الحالية كما هي",  25, false, "", "");
             _rbDefOn   = NewBilingualRadio(cardDef, "Keep Antivirus ON (Safe)",   "تشغيل وإصلاح الحماية (آمن)", 45, true,  "", "");
-            _rbDefOff  = NewBilingualRadio(cardDef, "Turn Off Temporarily",       "إيقاف الحماية مؤقتاً",        65, false,
-                "To turn Windows Antivirus off, Windows requires you to turn off 'Tamper Protection' inside Windows Security settings first.",
-                "لإيقاف الحماية مؤقتاً، يشترط الويندوز أن تقفل زر الحماية من العبث من داخل إعدادات أمان الويندوز أولاً.");
+            _rbDefOff  = NewBilingualRadio(cardDef, "Open Windows Security UI",   "فتح إعدادات أمان الويندوز", 65, false,
+                "Opens official Windows Security -> Virus & threat protection settings so you can adjust protection safely yourself.",
+                "يفتح شاشة إعدادات أمان الويندوز الرسمية لتتمكن من إيقاف أو تعديل الحماية بأمان بنفسك.");
 
             Panel cardNet = NewBilingualCard(_pnlOpt, "Internet Connection Type", "نوع توصيل الإنترنت", 16, 190, 316, 94, "", "");
             _rbWifi = NewBilingualRadio(cardNet, "Wi-Fi Only",          "واي فاي فقط",               25, false, "", "");
@@ -1506,7 +1506,7 @@ namespace iBogy
             Button btnManWuOn   = NewBilingualButton(cardMan, "Enable Update",        "تشغيل التحديثات",   14,  42, 140, 26, cGreen,  8.0f, false, "", "");
             Button btnManWuOff  = NewBilingualButton(cardMan, "Disable Update",       "إيقاف التحديثات",   162, 42, 140, 26, cRed,    8.0f, false, "", "");
             Button btnManDefOn  = NewBilingualButton(cardMan, "Enable Antivirus",     "تشغيل الحماية",     14,  72, 140, 26, cGreen,  8.0f, false, "", "");
-            Button btnManDefOff = NewBilingualButton(cardMan, "Disable Antivirus",    "إيقاف الحماية",     162, 72, 140, 26, cRed,    8.0f, false, "", "");
+            Button btnManDefOff = NewBilingualButton(cardMan, "Antivirus Settings",   "إعدادات الحماية",   162, 72, 140, 26, Color.Gray, 8.0f, true, "", "");
             Button btnManEgypt  = NewBilingualButton(cardMan, "Egypt & Clock",        "ضبط مصر والساعة",   14, 102, 140, 26, cOrange, 7.9f, false, "", "");
             Button btnManSync   = NewBilingualButton(cardMan, "Fix Clock Time",       "ضبط الوقت الآن",    162, 102, 140, 26, cOrange, 8.0f, false, "", "");
             Button btnManDns    = NewBilingualButton(cardMan, "Refresh Internet",     "تنشيط الإنترنت",    14, 132, 140, 26, Color.Gray, 7.9f, true,
@@ -1619,7 +1619,7 @@ namespace iBogy
             btnManWuOn.Click  += async (s, e) => { if (_running) return; _rbWUOn.Checked = true; await RunManualAsync("Enable Windows Update", () => SystemTasks.SetWindowsUpdateStateAsync(true, _logger)); };
             btnManWuOff.Click += async (s, e) => { if (_running) return; _rbWUOff.Checked = true; await RunManualAsync("Disable Windows Update", () => SystemTasks.SetWindowsUpdateStateAsync(false, _logger)); };
             btnManDefOn.Click += async (s, e) => { if (_running) return; _rbDefOn.Checked = true; await RunManualAsync("Enable Windows Defender", () => SystemTasks.SetDefenderStateAsync(true, _logger)); };
-            btnManDefOff.Click += async (s, e) => { if (_running) return; _rbDefOff.Checked = true; await RunManualAsync("Disable Windows Defender", () => SystemTasks.SetDefenderStateAsync(false, _logger)); };
+            btnManDefOff.Click += async (s, e) => { if (_running) return; await RunManualAsync("Open Windows Security Settings", () => SystemTasks.SetDefenderStateAsync(false, _logger)); };
             btnManEgypt.Click += async (s, e) =>
             {
                 if (_running) return;
@@ -1817,9 +1817,9 @@ namespace iBogy
             Button btnTabFwOn = NewBilingualButton(cardMobExcl, "Enable Firewall", "تشغيل جدار الحماية", 14, 329, 140, 30, cGreen, 8.0f, false,
                 "Turns Windows Firewall protection ON (recommended for everyday browsing safety).",
                 "يشغّل جدار حماية الشبكة في الويندوز (موصى به لحماية جهازك أثناء التصفح).");
-            Button btnTabFwOff = NewBilingualButton(cardMobExcl, "Disable Firewall", "إيقاف جدار الحماية", 162, 329, 140, 30, cRed, 8.0f, false,
-                "Temporarily turns Windows Firewall OFF if a repair box or local network tool cannot connect. Turn it back ON when done!",
-                "يوقف جدار الحماية مؤقتاً فقط لو كان يمنع اتصال جهاز صيانة على الشبكة — أعد تشغيله فور الانتهاء!");
+            Button btnTabFwOff = NewBilingualButton(cardMobExcl, "Firewall Settings", "إعدادات الجدار", 162, 329, 140, 30, Color.Gray, 8.0f, true,
+                "Opens official Windows Firewall & Network Protection settings so you can adjust firewall rules safely yourself.",
+                "يفتح إعدادات جدار الحماية الرسمية في الويندوز لتتمكن من إيقافه أو تعديله بأمان بنفسك.");
 
             NewBilingualMutedLabel(cardMobExcl,
                 "Removed exclusions stay saved after Full Scan & restarts — restore anytime!",
@@ -1947,25 +1947,11 @@ namespace iBogy
             btnTabFwOff.Click      += async (s, e) =>
             {
                 if (_running) return;
-                if (ShowMsg(
-                    "Temporarily turn OFF Windows Firewall?\r\n\r\nOnly turn it off if a local service program cannot connect, and click 'Enable Firewall' again when finished!",
-                    "هل تريد إيقاف جدار حماية الويندوز مؤقتاً؟\r\n\r\nاستخدم هذا الخيار فقط عند الحاجة، ولا تنسَ إعادة تشغيله بعد الانتهاء!",
-                    "Confirm Turn Off Firewall", "تأكيد إيقاف جدار الحماية", MessageBoxButtons.YesNo, MessageBoxIcon.Warning) != DialogResult.Yes)
-                    return;
-
-                bool ok = false;
-                await RunManualAsync("Disable Windows Firewall", async () =>
+                await RunManualAsync("Open Windows Firewall Settings", async () =>
                 {
-                    ok = await SystemTasks.SetWindowsFirewallStateAsync(false, _logger);
+                    await SystemTasks.SetWindowsFirewallStateAsync(false, _logger);
                 });
                 UpdateFirewallBadge();
-                if (ok)
-                {
-                    ShowMsg(
-                        "Windows Firewall has been turned OFF temporarily.\r\nRemember to click 'Enable Firewall' once you finish.",
-                        "تم إيقاف جدار الحماية مؤقتاً.\r\nلا تنسَ الضغط على «تشغيل جدار الحماية» بعد الانتهاء.",
-                        "Windows Firewall OFF", "تم إيقاف جدار الحماية", MessageBoxButtons.OK, MessageBoxIcon.Information);
-                }
             };
         }
 
