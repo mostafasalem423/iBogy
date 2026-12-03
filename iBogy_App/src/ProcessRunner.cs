@@ -39,6 +39,14 @@ namespace iBogy
             IntPtr hWnd, uint Msg, UIntPtr wParam, string lParam,
             uint fuFlags, uint uTimeout, out UIntPtr lpdwResult);
 
+        [DllImport("shell32.dll")]
+        private static extern void SHChangeNotify(int wEventId, uint uFlags, IntPtr dwItem1, IntPtr dwItem2);
+
+        public static void NotifyShellAssociationRefresh()
+        {
+            try { SHChangeNotify(0x08000000, 0x0000, IntPtr.Zero, IntPtr.Zero); } catch { }
+        }
+
         public static void BroadcastSettingChange()
         {
             try

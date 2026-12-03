@@ -39,6 +39,8 @@ namespace iBogy
         private readonly ToolTip _tip;
         private bool _running = false;
         private bool _checkingUpdate = false;
+        private bool _exitingForSelfUpdate = false;
+        private bool _exitActivationPromptShown = false;
         private UpdateCheckResult _latestUpdateInfo;
 
         private Panel _pnlHeader, _pnlTabs, _pnlTabWin, _pnlTabMobile, _pnlPresets, _pnlOpt;
@@ -427,6 +429,20 @@ namespace iBogy
                     "A task is currently running. Please wait until it finishes.",
                     "توجد عملية قيد التنفيذ حالياً، برجاء الانتظار حتى تنتهي.",
                     "iBOGY", "تنبيه", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                return;
+            }
+
+            // If Windows is verified NOT activated, offer the genuine Activation dialog ONCE on close (with official Windows Settings verify button!)
+            if (!_exitingForSelfUpdate && !_exitActivationPromptShown
+                && _profile != null && _profile.ActivationChecked && !_profile.IsActivated)
+            {
+                _exitActivationPromptShown = true;
+                try
+                {
+                    using (ActivationDialog adlg = new ActivationDialog(_config, false, Icon, _darkMode, _arabicMode, true))
+                        adlg.ShowDialog(this);
+                }
+                catch { }
             }
         }
 
@@ -662,6 +678,7 @@ namespace iBogy
             }
             if (launched)
             {
+                _exitingForSelfUpdate = true;
                 _running = false;
                 Application.Exit();
             }

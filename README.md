@@ -2,7 +2,7 @@
 
 <img src="iBogy_App/assets/logo_dark.png" alt="iBOGY Logo" width="240" />
 
-# iBOGY Optimizer & Mobile Tech Toolkit (`2.1.2-Beta`)
+# iBOGY Optimizer & Mobile Tech Toolkit (`2.1.3-Beta`)
 
 **Portable Windows 10 / 11 Post-Install Optimizer, Virus Rescue Utility & Mobile Software Technician Toolkit — `by BOGY`**
 
@@ -17,11 +17,11 @@
 
 ## Overview
 
-**iBOGY (`iBogy.exe`)** is a lightweight (~926 KB), standalone, portable C# WinForms desktop utility for **Windows 10** (including **LTSC / IoT Enterprise LTSC** and lite/modded builds) and **Windows 11**. It runs directly with zero installation and relies only on the `.NET Framework 4.x` already built into Windows.
+**iBOGY (`iBogy.exe`)** is a lightweight (~937 KB), standalone, portable C# WinForms desktop utility for **Windows 10** (including **LTSC / IoT Enterprise LTSC** and lite/modded builds) and **Windows 11**. It runs directly with zero installation and relies only on the `.NET Framework 4.x` already built into Windows.
 
 Designed for both everyday Windows post-install setup and mobile phone servicing workstations, iBOGY combines system optimization, safe debloating, Windows/virus recovery, hybrid offline/online app and runtime setup, and a dedicated live mobile USB driver health checker inside a clean **2-tab**, bilingual (**English LTR / Arabic RTL**), dual-theme (**Light / Dark**) interface.
 
-> **Licensing & Cost:** `iBOGY 2.1.2-Beta` is free under the MIT License, with no ads or paid locks. Optional donation options are provided inside the app for anyone who wishes to support ongoing updates. All supported apps, runtimes, and drivers are installed from their official upstream sources or designated local/cloud installers.
+> **Licensing & Cost:** `iBOGY 2.1.3-Beta` is free under the MIT License, with no ads or paid locks. Optional donation options are provided inside the app for anyone who wishes to support ongoing updates. All supported apps, runtimes, and drivers are installed from their official upstream sources or designated local/cloud installers.
 
 ---
 
@@ -47,7 +47,7 @@ Designed for both everyday Windows post-install setup and mobile phone servicing
   * Creates a Windows System Restore Point (`iBogy_Optimizer_by_BOGY`) before making system changes.
   * 3-way control (`Keep Current` / `Enable` / `Disable`) for **Windows Update** and **Windows Defender** (respects Windows Tamper Protection and never bypasses it).
   * **Fix Stopped Windows Services (LTSC / Modded Builds):** Clears restrictive ISO policies (`DisableMSI`, `DisableCMD`, `DisableRegistryTools`, `DisableTaskMgr`, `RemoveWindowsStore`), inspects and repairs **37 core Windows services**, ensures Windows Test Mode is turned OFF (`bcdedit /set TESTSIGNING OFF`), and automatically bootstraps `winget` (`VCLibs` + `Microsoft.UI.Xaml` + `aka.ms/getwinget`) if missing.
-  * **Windows 11 & Desktop Tweaks:** Enables the classic full right-click menu and taskbar clock seconds on Windows 11, hides Start Menu recommendations/ads while keeping **File Explorer Recent Files** and **Widgets** intact, and activates the **Ultimate Performance** power plan on **Desktop PCs only** (automatically skipped on laptops/battery devices).
+  * **Windows 11 & Desktop Tweaks:** Enables the classic full right-click menu and taskbar clock seconds on Windows 11, hides Start Menu recommendations/ads while keeping your custom **Start Menu layout**, **Default Apps / file associations**, **File Explorer Recent Files**, and **Widgets** intact, refreshes shell icons cleanly, and activates the **Ultimate Performance** power plan on **Desktop PCs only** (automatically skipped on laptops/battery devices).
   * **Egypt Region, Arabic (101) Keyboard & Cairo Clock:** Configures `(UTC+02:00) Cairo`, NTP sync (`time.windows.com`), `en-US` + `ar-EG (Arabic 101)` keyboards, Arabic strict spelling rules, optional `ar-EG` non-Unicode system locale, Welcome Screen / New User copy, and official Arabic/English Language Features on Demand via `DISM`.
 * **Safe Debloat (Strict Protection Allowlist):**
   * Uninstalls **OneDrive**, disables Windows Backup policies, and removes pre-installed bloatware/ad apps (`Bing*`, `Solitaire`, `Clipchamp`, `Copilot`, `Teams`, `McAfee`, `CandyCrush`, etc.).
@@ -67,23 +67,15 @@ Designed for both everyday Windows post-install setup and mobile phone servicing
 
 ### 2. Mobile Software Technicians Hub (Tab 2)
 Dedicated workspace built for mobile phone software repair technicians:
-* **Live 13-Point Mobile Drivers Health Check & Auto-Fix (`MobileDriversHealthDialog`):**
-  * Performs a fast, language-independent system audit via Windows `DriverDatabase\DriverPackages` (works identically on Arabic, English, and all localized Windows builds while filtering out non-phone Wi-Fi/Bluetooth/NVMe hardware drivers), `%SystemRoot%\System32\drivers\*.sys`, Windows Services, installed programs registry, `adb.exe`, and Microsoft Store iTunes conflict detection across 13 entries:
-    1. `MediaTek`
-    2. `Qualcomm`
-    3. `Samsung`
-    4. `libusb-win32`
-    5. `UsbDk`
-    6. `Apple iTunes Mobile Device Support`
-    7. `ADB and Fastboot`
-    8. `Huawei COM 1.0`
-    9. `SPD / Unisoc`
-    10. `Motorola`
-    11. `Rockchip`
-    12. `AllWinner`
-    13. `Windows USB Services`
-  * Displays dual live **Download** and proportional **0–100% Install/Repair** progress bars off the UI thread so the window remains responsive during large driver packs, with one-click **Auto-Fix All Missing / Broken** or individual **Install / Repair / Reinstall** actions.
-  * Automatically detects EXE installer engines (`QualcommMSI`, `Inno Setup`, `NSIS`, `InstallShield`, `WiX`), filters INF/MSI files by OS architecture (`x64`/`x86`) and skips obsolete XP/Win7/Win8 driver folders when Win10/11 drivers exist, launches official interactive wizards for **Apple iTunes** (after removing conflicting Microsoft Store `AppleInc.iTunes`) and **Samsung Smart Switch**, and installs **Huawei HiSuite** silently to register USB drivers before cleanly uninstalling the HiSuite desktop app.
+* **Live Merged Mobile Drivers Catalog & Interactive Setup Launcher (`MobileDriversHealthDialog`):**
+  * Performs a fast, language-independent system audit via Windows `DriverDatabase\DriverPackages` + `DriverStore\FileRepository` (<30ms — catching both modern DCH and legacy INFs like Google `android_winusb.inf` & Rockchip `rockusb.inf` with zero false positives on Wi-Fi/NVMe/Bluetooth), `%SystemRoot%\System32\drivers\*.sys`, Windows Services, installed programs registry, `adb.exe`, and Microsoft Store iTunes conflict detection across **24 catalog entries** merged from both driver packs:
+    * **MediaTek (`v1`–`v6`):** QcomMtk 4.0.1.6, Preloader, MTK SP Setup, Nokia MTK Serial, VCOM / BROM SPInstall, OPPO / MTK CDC.
+    * **Qualcomm (`v1`–`v3`):** QDLoader 9008, QUD 10049.36, EFT All-in-One.
+    * **SPD / Unisoc (`v1`–`v3`):** R4.24.2705, EFT Setup, Nokia SPD.
+    * **Huawei (`v1`–`v2`):** HiSuite USB, USB COM 1.0.
+    * **Rockchip (`v1`–`v2`):** Driver Assistant 4.1, Driver Assistant 5.1.1.
+    * **Samsung** (Smart Switch), **Apple iPhone** (iTunes 64-bit Support), **LibUSB-Win32**, **UsbDk**, **AllWinner**, **Google Android USB & ADB / Fastboot**, **Motorola**, and **Windows USB Services**.
+  * Clicking any driver opens its real **interactive Setup wizard** directly (downloading & caching the unified merged pack once into `Drivers\` so every subsequent launch is instant), while **Install / Repair Missing Families** smartly runs one primary setup per missing family.
 * **USB Mode-Switch & Hot-Plug Cable Fix (For Lite / Modded Windows):**
   * Fixes modified Windows builds where phones freeze or disconnect while switching USB modes on the same cable (e.g., Preloader → BROM → DA, EDL 9008, DFU → Exploit).
   * Re-enables and starts **16 critical USB/PnP/Apple services** (`PlugPlay`, `DeviceInstall`, `DsmSvc`, `DeviceAssociationService`, `ShellHWDetection`, `BrokerInfrastructure`, `SystemEventsBroker`, `WudfPf`, `WUDFRd`, `WudfSvc`, `WinUSB`, `USBSTOR`, `UsbDk`, `libusb0`, `Apple Mobile Device Service`, `Bonjour Service`), restores `DriverSearching\SearchOrderConfig=1`, clears `DeviceInstall\Restrictions`, disables **USB Selective Suspend** (AC/DC) and D3 idle power-saving across `Enum\USB`, and triggers a live `pnputil /scan-devices` rescan.
@@ -151,7 +143,7 @@ The standalone binary is built directly to `..\iBogy.exe`.
 
 ## نبذة سريعة بالعربية
 
-**`iBOGY` (`2.1.2-Beta`)** هي أداة محمولة مجانية (~926 كيلوبايت، بدون تثبيت) لتجهيز وتحسين **ويندوز 10 وويندوز 11** مع فحص وتحديث تلقائي مدمج عبر GitHub، وإنقاذ الأجهزة المصابة بالفيروسات وإصلاح ملفات الـ DLL وحزم التشغيل (مع إيقاف `Test Mode` تلقائياً أثناء إصلاح الويندوز وخدماته)، بالإضافة لقسم مخصص **لفنيي صيانة الموبايل** (فحص وإصلاح 13 تعريف موبايل حي بلغة محايدة على الويندوز العربي والإنجليزي، إصلاح فصل كابل USB في النسخ المعدّلة، تعطيل توقيع التعريفات بالأوامر الثلاثة مع إبقاء وضع الاختبار مغلقاً وشاشة الإقلاع `F7`، واستثناء برامج الصيانة بأمان مع بقاء مضاد الفيروسات وجدار الحماية شغالين).
+**`iBOGY` (`2.1.3-Beta`)** هي أداة محمولة مجانية (~937 كيلوبايت، بدون تثبيت) لتجهيز وتحسين **ويندوز 10 وويندوز 11** مع فحص وتحديث تلقائي مدمج عبر GitHub، والحفاظ على تفضيلات المستخدم وربط الملفات دون تعديل، وإنقاذ الأجهزة المصابة بالفيروسات وإصلاح ملفات الـ DLL وحزم التشغيل (مع إيقاف `Test Mode` تلقائياً أثناء إصلاح الويندوز وخدماته)، بالإضافة لقسم مخصص **لفنيي صيانة الموبايل** (فحص حي + دمج حزمتي التعريفات في 24 إصداراً `v1 / v2 / v3` مع فتح ملف السيت أب مباشرة، إصلاح فصل كابل USB في النسخ المعدّلة، تعطيل توقيع التعريفات بالأوامر الثلاثة مع إبقاء وضع الاختبار مغلقاً وشاشة الإقلاع `F7`، واستثناء برامج الصيانة بأمان مع بقاء مضاد الفيروسات وجدار الحماية شغالين).
 
 * **التحميل الجاهز:** حمّل آخر إصدار من ملف `iBogy.exe` مباشرة من قسم **Releases** في هذه الصفحة وتأكد من بصمة `SHA-256`.
 * **الإبلاغ عن الأخطاء:** في حالة وجود مشكلة تقنية، افتح تقريراً جديداً في قسم **Issues** مع إرفاق السطور المتعلقة بالمشكلة من ملف التقرير داخل مجلد `Logs\`.

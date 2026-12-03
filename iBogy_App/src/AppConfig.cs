@@ -9,7 +9,7 @@ namespace iBogy
     {
         public const string ProductName = "iBogy";
         public const string Brand = "by BOGY";
-        public const string Version = "2.1.2-Beta";
+        public const string Version = "2.1.3-Beta";
 
         // =========================================================================
         // EDIT THESE URLS BEFORE PUBLIC RELEASE (or override via iBogy.config.json)
@@ -20,8 +20,8 @@ namespace iBogy
         // 1a) Public Google Drive "Installers" folder URL (auto-discovers HEVC + backup EXE/MSI fallbacks if any official link fails!)
         public string InstallersDriveFolderUrl = "https://drive.google.com/drive/folders/1JBP8xPleNAIboTsywcxzfFuqpLLCL9I0";
 
-        // 1b) Online Mobile Tech Drivers ZIP Pack URL, EFT Drivers 2 Pack URL & Folder Fallback (Google Drive / GitHub Releases .zip)
-        public string MobileDriversPackUrl = "https://drive.google.com/file/d/14lwjdA72wy-8WeWduzdsObJlCpxPo7jq/view?usp=sharing";
+        // 1b) Unified Merged Mobile Tech Drivers ZIP Pack URL (all v1/v2/v3 drivers from Drivers.zip + Drivers 2.zip) & Folder Fallback
+        public string MobileDriversPackUrl = "https://drive.google.com/file/d/1xFtiSw9p_aO_qI8UaYxJSesRQXpXOE-I/view?usp=sharing";
         public string MobileDriversEftPackUrl = "https://drive.google.com/file/d/168mLySbuPCCxBnMxZy6V_qemHei9NIjW/view?usp=sharing";
         public string MobileDriversFolderUrl = "https://drive.google.com/drive/folders/1Pc1M6L66MTk4X1vsvg2p3Eo1H_hjp8mo";
 

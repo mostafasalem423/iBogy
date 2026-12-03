@@ -506,9 +506,8 @@ namespace iBogy
                 NativeHelpers.SetRegDword(exp, "ShowRecent", 1);
                 NativeHelpers.SetRegDword(exp, "ShowFrequent", 1);
 
-                // Hide Start Menu tips / recommendations / cloud ads (without touching Widgets or Recent Files)
+                // Hide Start Menu tips / recommendations / cloud ads (preserves user Start Menu layout, File Explorer Recent Files, Default Apps & Widgets)
                 NativeHelpers.SetRegDword(adv, "Start_IrisRecommendations", 0);
-                if (sp.IsWin11) NativeHelpers.SetRegDword(adv, "Start_Layout", 1);
 
                 string cdm = @"HKCU:\Software\Microsoft\Windows\CurrentVersion\ContentDeliveryManager";
                 NativeHelpers.SetRegDword(cdm, "SystemPaneSuggestionsEnabled", 0);
@@ -561,6 +560,7 @@ namespace iBogy
 
                 DisableStartMenuRecommendations(sp, logger);
                 NativeHelpers.BroadcastSettingChange();
+                NativeHelpers.NotifyShellAssociationRefresh();
                 logger.SetSubProgress(1.0);
             });
         }
@@ -951,6 +951,7 @@ try {
                     NativeHelpers.SetRegDword(@"HKCU:\Software\Classes\CLSID\{018D5C66-4533-4307-9B53-224DE2ED1FE6}", "System.IsPinnedToNameSpaceTree", 0);
                 logger.Ok(ranOd ? "OneDrive uninstalled and disabled." : "OneDrive already absent - disable policy applied.");
                 logger.AddResult("Remove OneDrive", "OK", ranOd ? "Uninstalled & policy set" : "Policy set");
+                NativeHelpers.NotifyShellAssociationRefresh();
             }
             catch (Exception ex)
             {
@@ -3929,6 +3930,8 @@ Write-Output ('USB_PWR_FIXED:' + $cnt)
         public class MobileDriverHealthItem
         {
             public string Key = "";
+            public string Family = "";
+            public bool IsPrimaryInFamily = true;
             public string NameEn = "";
             public string NameAr = "";
             public string State = "MISSING"; // OK | WARN | MISSING
@@ -4039,6 +4042,34 @@ Write-Output ('USB_PWR_FIXED:' + $cnt)
                                     }
                                 }
                                 catch { }
+                            }
+                        }
+                    }
+                }
+                catch { }
+
+                // 1b) Supplement from DriverStore\FileRepository (<25ms, 100% language-independent, catches legacy non-DCH INFs like Google android_winusb.inf & rockusb.inf!)
+                try
+                {
+                    string repoDir = Path.Combine(Environment.SystemDirectory, @"DriverStore\FileRepository");
+                    if (Directory.Exists(repoDir))
+                    {
+                        foreach (string dir in Directory.GetDirectories(repoDir))
+                        {
+                            string folder = Path.GetFileName(dir);
+                            int infIdx = folder.IndexOf(".inf_", StringComparison.OrdinalIgnoreCase);
+                            if (infIdx <= 0) continue;
+                            string orig = folder.Substring(0, infIdx + 4);
+                            string dedup = orig + "|FileRepo";
+                            if (seen.Add(dedup))
+                            {
+                                list.Add(new PnpDriverEntry
+                                {
+                                    OriginalName = orig,
+                                    Provider = "",
+                                    ClassName = "",
+                                    IsNonPhoneBus = IsNonPhoneInfOrClass(orig, "", false, false)
+                                });
                             }
                         }
                     }
@@ -4157,17 +4188,70 @@ Write-Output ('USB_PWR_FIXED:' + $cnt)
             OnlinePackageManager.ClearCaches();
             List<PnpDriverEntry> pnp = await EnumerateThirdPartyDriversAsync();
 
-            // 1) MediaTek (strictly phone VCOM/Preloader/CDC/OPLUS INFs — never MediaTek laptop Wi-Fi/BT!)
+            // --- Family checks (100% language-independent via DriverDatabase + FileRepository + System32\drivers + Services) ---
+
+            // 1) MediaTek (v1..v6 — all installers from merged packs)
+            bool mtkOk = MatchPnpDrivers(pnp, @"(mtk_usb|mtkcdc|mtk_cdc|mtkmbim|usb2ser|usbvcom|cdc-acm|oplus|mdmcpq|mdmtkr|mtk_sp|mediatek.*(usb|vcom|preloader|cdc|modem))").Count > 0
+                || SysDriverFileExists("usb2ser.sys", "mtk_usb.sys", "usbvcom.sys")
+                || OnlinePackageManager.TestInstalledName(@"(MediaTek.*(SP|USB|VCOM|Driver)|MTK.*Driver|OPLUS.*Driver)", "");
+            string mtkSt = mtkOk ? "OK" : "MISSING";
+            string mtkEn = mtkOk ? "MediaTek driver installed — click Open Setup to run this version" : "Not installed — click Install Setup to launch installer";
+            string mtkAr = mtkOk ? "تعريف ميدياتك مثبّت — اضغط فتح السيت أب لتشغيل هذا الإصدار" : "غير مثبّت — اضغط تثبيت لفتح ملف السيت أب";
+            items.Add(new MobileDriverHealthItem { Key = "mtk_v1", Family = "mtk", IsPrimaryInFamily = true,  NameEn = "MediaTek v1 (QcomMtk 4.0.1.6)",     NameAr = "ميدياتك v1 (QcomMtk 4.0.1.6)",     State = mtkSt, DetailEn = mtkEn, DetailAr = mtkAr, NeedsEftPack = true });
+            items.Add(new MobileDriverHealthItem { Key = "mtk_v2", Family = "mtk", IsPrimaryInFamily = false, NameEn = "MediaTek v2 (Preloader Setup)",     NameAr = "ميدياتك v2 (Preloader)",           State = mtkSt, DetailEn = mtkEn, DetailAr = mtkAr, NeedsEftPack = true });
+            items.Add(new MobileDriverHealthItem { Key = "mtk_v3", Family = "mtk", IsPrimaryInFamily = false, NameEn = "MediaTek v3 (MTK SP Setup)",        NameAr = "ميدياتك v3 (MTK SP)",              State = mtkSt, DetailEn = mtkEn, DetailAr = mtkAr, NeedsEftPack = true });
+            items.Add(new MobileDriverHealthItem { Key = "mtk_v4", Family = "mtk", IsPrimaryInFamily = false, NameEn = "MediaTek v4 (Nokia MTK Serial)",    NameAr = "ميدياتك v4 (نوكيا MTK)",           State = mtkSt, DetailEn = mtkEn, DetailAr = mtkAr, NeedsEftPack = true });
+            items.Add(new MobileDriverHealthItem { Key = "mtk_v5", Family = "mtk", IsPrimaryInFamily = false, NameEn = "MediaTek v5 (VCOM / BROM)",         NameAr = "ميدياتك v5 (VCOM / BROM)",         State = mtkSt, DetailEn = mtkEn, DetailAr = mtkAr, NeedsEftPack = true });
+            items.Add(new MobileDriverHealthItem { Key = "mtk_v6", Family = "mtk", IsPrimaryInFamily = false, NameEn = "MediaTek v6 (OPPO / MTK CDC)",      NameAr = "ميدياتك v6 (أوبو / MTK CDC)",      State = mtkSt, DetailEn = mtkEn, DetailAr = mtkAr, NeedsEftPack = true });
+
+            // 2) Qualcomm (v1..v3)
+            bool qcOk = MatchPnpDrivers(pnp, @"(qcusb|qcser|qcfilter|qdbusb|qdloader|qu_usb_serial|qcmdm|qualcomm.*(hs-usb|qdloader|usb|serial|diagnostics))").Count > 0
+                || SysDriverFileExists("qcusbser.sys", "qcusbwwan.sys")
+                || OnlinePackageManager.TestInstalledName(@"(Qualcomm.*USB.*Driver|QDLoader|QUD)", "");
+            string qcSt = qcOk ? "OK" : "MISSING";
+            string qcEn = qcOk ? "Qualcomm driver installed — click Open Setup to run this version" : "Not installed — click Install Setup to launch installer";
+            string qcAr = qcOk ? "تعريف كوالكوم مثبّت — اضغط فتح السيت أب لتشغيل هذا الإصدار" : "غير مثبّت — اضغط تثبيت لفتح ملف السيت أب";
+            items.Add(new MobileDriverHealthItem { Key = "qualcomm_v1", Family = "qualcomm", IsPrimaryInFamily = false, NameEn = "Qualcomm v1 (QDLoader 9008)",     NameAr = "كوالكوم v1 (QDLoader 9008)", State = qcSt, DetailEn = qcEn, DetailAr = qcAr, NeedsEftPack = true });
+            items.Add(new MobileDriverHealthItem { Key = "qualcomm_v2", Family = "qualcomm", IsPrimaryInFamily = true,  NameEn = "Qualcomm v2 (QUD 10049.36)",      NameAr = "كوالكوم v2 (QUD 10049)",     State = qcSt, DetailEn = qcEn, DetailAr = qcAr, NeedsEftPack = true });
+            items.Add(new MobileDriverHealthItem { Key = "qualcomm_v3", Family = "qualcomm", IsPrimaryInFamily = false, NameEn = "Qualcomm v3 (EFT All-in-One)",    NameAr = "كوالكوم v3 (EFT شامل)",      State = qcSt, DetailEn = qcEn, DetailAr = qcAr, NeedsEftPack = true });
+
+            // 3) SPD / Unisoc (v1..v3)
+            bool spdOk = MatchPnpDrivers(pnp, @"(sprdvcom|sprdvmdm|sprdadb|rdavcom|unisoc|spreadtrum)").Count > 0
+                || SysDriverFileExists("sprdvcom.sys", "sprdvmdm.sys", "rdavcom.sys");
+            string spdSt = spdOk ? "OK" : "MISSING";
+            string spdEn = spdOk ? "SPD / Unisoc driver installed — click Open Setup to run this version" : "Not installed — click Install Setup to launch installer";
+            string spdAr = spdOk ? "تعريف سبريد مثبّت — اضغط فتح السيت أب لتشغيل هذا الإصدار" : "غير مثبّت — اضغط تثبيت لفتح ملف السيت أب";
+            items.Add(new MobileDriverHealthItem { Key = "spd_v1", Family = "spd", IsPrimaryInFamily = true,  NameEn = "SPD / Unisoc v1 (R4.24.2705)",  NameAr = "سبريد ويونيسوك v1 (R4.24.2705)", State = spdSt, DetailEn = spdEn, DetailAr = spdAr, NeedsEftPack = true });
+            items.Add(new MobileDriverHealthItem { Key = "spd_v2", Family = "spd", IsPrimaryInFamily = false, NameEn = "SPD / Unisoc v2 (EFT Setup)",   NameAr = "سبريد ويونيسوك v2 (EFT)",        State = spdSt, DetailEn = spdEn, DetailAr = spdAr, NeedsEftPack = true });
+            items.Add(new MobileDriverHealthItem { Key = "spd_v3", Family = "spd", IsPrimaryInFamily = false, NameEn = "SPD / Unisoc v3 (Nokia SPD)",   NameAr = "سبريد ويونيسوك v3 (نوكيا SPD)",  State = spdSt, DetailEn = spdEn, DetailAr = spdAr, NeedsEftPack = true });
+
+            // 4) Huawei (v1..v2)
+            bool hwOk = MatchPnpDrivers(pnp, @"(hw_usbvcom|hw_quser|hw_goadb|hw_gohdb|hw_usbdev|ew_usbccgpfilter|huawei)").Count > 0
+                || SysDriverFileExists("hw_usbvcom.sys", "hw_quusbmdm.sys", "ew_usbccgpfilter.sys");
+            string hwSt = hwOk ? "OK" : "MISSING";
+            string hwEn = hwOk ? "Huawei driver installed — click Open Setup to run this version" : "Not installed — click Install Setup to launch installer";
+            string hwAr = hwOk ? "تعريف هواوي مثبّت — اضغط فتح السيت أب لتشغيل هذا الإصدار" : "غير مثبّت — اضغط تثبيت لفتح ملف السيت أب";
+            items.Add(new MobileDriverHealthItem { Key = "huawei_v1", Family = "huawei", IsPrimaryInFamily = false, NameEn = "Huawei v1 (HiSuite USB Setup)", NameAr = "هواوي v1 (HiSuite)",     State = hwSt, DetailEn = hwEn, DetailAr = hwAr, NeedsEftPack = true });
+            items.Add(new MobileDriverHealthItem { Key = "huawei_v2", Family = "huawei", IsPrimaryInFamily = true,  NameEn = "Huawei v2 (USB COM 1.0 Setup)", NameAr = "هواوي v2 (USB COM 1.0)", State = hwSt, DetailEn = hwEn, DetailAr = hwAr, NeedsEftPack = true });
+
+            // 5) Rockchip (v1..v2)
+            bool rkOk = MatchPnpDrivers(pnp, @"rockusb|rockchip").Count > 0 || SysDriverFileExists("rockusb.sys");
+            string rkSt = rkOk ? "OK" : "MISSING";
+            string rkEn = rkOk ? "Rockchip driver installed — click Open Setup to run this version" : "Not installed — click Install Setup to launch installer";
+            string rkAr = rkOk ? "تعريف روكشيب مثبّت — اضغط فتح السيت أب لتشغيل هذا الإصدار" : "غير مثبّت — اضغط تثبيت لفتح ملف السيت أب";
+            items.Add(new MobileDriverHealthItem { Key = "rockchip_v1", Family = "rockchip", IsPrimaryInFamily = false, NameEn = "Rockchip v1 (Driver Assistant 4.1)",   NameAr = "روكشيب v1 (إصدار 4.1)",   State = rkSt, DetailEn = rkEn, DetailAr = rkAr, NeedsEftPack = true });
+            items.Add(new MobileDriverHealthItem { Key = "rockchip_v2", Family = "rockchip", IsPrimaryInFamily = true,  NameEn = "Rockchip v2 (Driver Assistant 5.1.1)", NameAr = "روكشيب v2 (إصدار 5.1.1)", State = rkSt, DetailEn = rkEn, DetailAr = rkAr, NeedsEftPack = true });
+
+            // 6) Samsung (Smart Switch USB)
             {
-                List<string> hits = MatchPnpDrivers(pnp, @"(mtk_usb|mtkcdc|mtk_cdc|usb2ser|cdc-acm|oplus|mdmcpq|mtk_sp|mediatek.*(usb|vcom|preloader|cdc|modem))");
-                bool hasSys = SysDriverFileExists("usb2ser.sys", "mtk_usb.sys");
-                bool hasApp = OnlinePackageManager.TestInstalledName(@"(MediaTek.*(SP|USB|VCOM|Driver)|MTK.*Driver|OPLUS.*Driver)", "");
-                bool ok = (hits.Count > 0 || hasSys || hasApp);
+                bool ok = MatchPnpDrivers(pnp, @"(ssudbus|ssudmdm|ssudadb|ssudaoa|ss_conn_usb|ssusbdownload|ssadbus|sscdbus|ssecbus|ssbcbus|ssm_bus|sssdbus|secubus|samsung.*(mobile|android|modem|adb))").Count > 0
+                    || SysDriverFileExists("ssudbus.sys", "ssudmdm.sys", "dg_ssudbus.sys")
+                    || OnlinePackageManager.TestInstalledName(@"(SAMSUNG USB Driver|Smart Switch)", "");
                 items.Add(new MobileDriverHealthItem
                 {
-                    Key = "mtk",
-                    NameEn = "MediaTek",
-                    NameAr = "تعريف ميدياتك",
+                    Key = "samsung", Family = "samsung", IsPrimaryInFamily = true,
+                    NameEn = "Samsung (Smart Switch USB Driver)",
+                    NameAr = "سامسونج (Smart Switch)",
                     State = ok ? "OK" : "MISSING",
                     DetailEn = ok ? "Installed" : "Not installed",
                     DetailAr = ok ? "مثبّت وجاهز" : "غير مثبّت",
@@ -4175,98 +4259,9 @@ Write-Output ('USB_PWR_FIXED:' + $cnt)
                 });
             }
 
-            // 2) Qualcomm (strictly HS-USB QDLoader 9008 / QUD serial INFs — never Qualcomm Atheros Wi-Fi/BT!)
+            // 7) Apple iPhone (iTunes & Mobile Device Support)
             {
-                List<string> hits = MatchPnpDrivers(pnp, @"(qcusb|qcser|qcfilter|qdbusb|qdloader|qu_usb_serial|qcmdm|qualcomm.*(hs-usb|qdloader|usb|serial|diagnostics))");
-                bool hasSys = SysDriverFileExists("qcusbser.sys", "qcusbwwan.sys");
-                bool hasApp = OnlinePackageManager.TestInstalledName(@"(Qualcomm.*USB.*Driver|QDLoader|QUD)", "");
-                bool ok = (hits.Count > 0 || hasSys || hasApp);
-                items.Add(new MobileDriverHealthItem
-                {
-                    Key = "qualcomm",
-                    NameEn = "Qualcomm",
-                    NameAr = "تعريف كوالكوم",
-                    State = ok ? "OK" : "MISSING",
-                    DetailEn = ok ? "Installed" : "Not installed",
-                    DetailAr = ok ? "مثبّت وجاهز" : "غير مثبّت",
-                    NeedsEftPack = true
-                });
-            }
-
-            // 3) Samsung (strictly Samsung Mobile USB/ADB/Modem INFs — never Samsung NVMe SSDs, Monitors, Printers, or generic USB Hubs!)
-            {
-                List<string> hits = MatchPnpDrivers(pnp, @"(ssudbus|ssudmdm|ssudadb|ss_conn_usb|ssusbdownload|ssadbus|sscdbus|ssecbus|ssbcbus|ssm_bus|sssdbus|secubus|samsung.*(mobile|android|modem|adb))");
-                bool hasSys = SysDriverFileExists("ssudbus.sys", "ssudmdm.sys", "dg_ssudbus.sys");
-                bool hasApp = OnlinePackageManager.TestInstalledName(@"(SAMSUNG USB Driver|Smart Switch)", "");
-                bool ok = (hits.Count > 0 || hasSys || hasApp);
-                items.Add(new MobileDriverHealthItem
-                {
-                    Key = "samsung",
-                    NameEn = "Samsung",
-                    NameAr = "تعريف سامسونج",
-                    State = ok ? "OK" : "MISSING",
-                    DetailEn = ok ? "Installed" : "Not installed",
-                    DetailAr = ok ? "مثبّت وجاهز" : "غير مثبّت",
-                    NeedsEftPack = false
-                });
-            }
-
-            // 4) libusb-win32
-            {
-                ServiceControllerStatus st; ServiceStartMode sm;
-                bool svcOk = TryGetServiceState("libusb0", out st, out sm);
-                bool hasSys = SysDriverFileExists("libusb0.sys");
-                bool hasApp = OnlinePackageManager.TestInstalledName(@"LibUSB-Win32", "");
-                bool ok = (hasSys || svcOk || hasApp);
-                items.Add(new MobileDriverHealthItem
-                {
-                    Key = "libusb",
-                    NameEn = "libusb-win32",
-                    NameAr = "تعريف فلتر التوصيل",
-                    State = ok ? "OK" : "MISSING",
-                    DetailEn = ok ? "Installed" : "Not installed",
-                    DetailAr = ok ? "مثبّت وجاهز" : "غير مثبّت",
-                    NeedsEftPack = true
-                });
-            }
-
-            // 5) UsbDk
-            {
-                ServiceControllerStatus st; ServiceStartMode sm;
-                bool svcOk = TryGetServiceState("UsbDk", out st, out sm);
-                bool hasSys = SysDriverFileExists("UsbDk.sys");
-                bool hasApp = OnlinePackageManager.TestInstalledName(@"UsbDk", "");
-                string state = "MISSING";
-                string dEn = "Not installed";
-                string dAr = "غير مثبّت";
-                if ((hasSys || svcOk || hasApp) && svcOk && sm == ServiceStartMode.Disabled)
-                {
-                    state = "WARN";
-                    dEn = "Service is Disabled — click Repair Now";
-                    dAr = "الخدمة معطّلة — اضغط إصلاح الآن";
-                }
-                else if (hasSys || svcOk || hasApp)
-                {
-                    state = "OK";
-                    dEn = "Installed";
-                    dAr = "مثبّت وجاهز";
-                }
-                items.Add(new MobileDriverHealthItem
-                {
-                    Key = "usbdk",
-                    NameEn = "UsbDk",
-                    NameAr = "تعريف بوت ميدياتك",
-                    State = state,
-                    DetailEn = dEn,
-                    DetailAr = dAr,
-                    NeedsEftPack = true
-                });
-            }
-
-            // 6) Apple iTunes Mobile Device Support
-            {
-                List<string> hits = MatchPnpDrivers(pnp, @"(usbaapl|appleusb|applekis|netaapl)");
-                bool hasDrv = (hits.Count > 0 || SysDriverFileExists("usbaapl64.sys", "usbaapl.sys"));
+                bool hasDrv = MatchPnpDrivers(pnp, @"(usbaapl|appleusb|applekis|netaapl)").Count > 0 || SysDriverFileExists("usbaapl64.sys", "usbaapl.sys");
                 ServiceControllerStatus amdsSt, bonjSt;
                 ServiceStartMode amdsSm, bonjSm;
                 bool hasAmds = TryGetServiceState("Apple Mobile Device Service", out amdsSt, out amdsSm);
@@ -4274,8 +4269,7 @@ Write-Output ('USB_PWR_FIXED:' + $cnt)
                 bool hasSuite = OnlinePackageManager.TestInstalledName(@"(^iTunes|Apple Mobile Device Support|Apple Application Support)", "");
                 bool hasStoreItunes = await IsMicrosoftStoreITunesInstalledAsync();
 
-                string state;
-                string dEn, dAr;
+                string state, dEn, dAr;
                 if (hasDrv && hasAmds && amdsSt == ServiceControllerStatus.Running && !hasStoreItunes)
                 {
                     state = "OK";
@@ -4293,16 +4287,8 @@ Write-Output ('USB_PWR_FIXED:' + $cnt)
                 else if (hasDrv || hasAmds || hasSuite)
                 {
                     state = "WARN";
-                    if (!hasAmds)
-                    {
-                        dEn = "Apple Mobile Device Service is missing";
-                        dAr = "خدمة أجهزة آبل غير مثبّتة";
-                    }
-                    else
-                    {
-                        dEn = "Apple Mobile Device Service is stopped";
-                        dAr = "خدمة أجهزة آبل متوقفة";
-                    }
+                    dEn = !hasAmds ? "Apple Mobile Device Service is missing" : "Apple Mobile Device Service is stopped";
+                    dAr = !hasAmds ? "خدمة أجهزة آبل غير مثبّتة" : "خدمة أجهزة آبل متوقفة";
                 }
                 else
                 {
@@ -4312,52 +4298,22 @@ Write-Output ('USB_PWR_FIXED:' + $cnt)
                 }
                 items.Add(new MobileDriverHealthItem
                 {
-                    Key = "apple",
-                    NameEn = "Apple iTunes Mobile Device Support",
-                    NameAr = "تعريف آيفون وخدمات دعم آبل",
-                    State = state,
-                    DetailEn = dEn,
-                    DetailAr = dAr,
-                    NeedsEftPack = false
+                    Key = "apple", Family = "apple", IsPrimaryInFamily = true,
+                    NameEn = "Apple iPhone (iTunes 64-bit Support)",
+                    NameAr = "آبل آيفون (iTunes وخدمات الدعم)",
+                    State = state, DetailEn = dEn, DetailAr = dAr, NeedsEftPack = true
                 });
             }
 
-            // 7) ADB and Fastboot
+            // 8) LibUSB-Win32 Filter Driver
             {
-                List<string> hits = MatchPnpDrivers(pnp, @"(android_winusb|androidusb|google.*usb)");
-                bool hasInf = (hits.Count > 0);
-                bool hasAdb = IsAdbExeAvailable();
-                string state = (hasInf && hasAdb) ? "OK" : ((hasInf || hasAdb) ? "WARN" : "MISSING");
-                string dEn = (hasInf && hasAdb)
-                    ? "Installed"
-                    : (hasInf ? "ADB / Fastboot tools missing"
-                              : (hasAdb ? "Google USB Driver missing" : "Not installed"));
-                string dAr = (hasInf && hasAdb)
-                    ? "مثبّت وجاهز"
-                    : (hasInf ? "أدوات الاتصال السريع غير مثبّتة"
-                              : (hasAdb ? "تعريف أندرويد الرسمي غير مثبّت" : "غير مثبّت"));
+                ServiceControllerStatus st; ServiceStartMode sm;
+                bool ok = SysDriverFileExists("libusb0.sys") || TryGetServiceState("libusb0", out st, out sm) || OnlinePackageManager.TestInstalledName(@"LibUSB-Win32", "");
                 items.Add(new MobileDriverHealthItem
                 {
-                    Key = "adb",
-                    NameEn = "ADB and Fastboot",
-                    NameAr = "أدوات وتعريف أندرويد",
-                    State = state,
-                    DetailEn = dEn,
-                    DetailAr = dAr,
-                    NeedsEftPack = false
-                });
-            }
-
-            // 8) Huawei COM 1.0
-            {
-                List<string> hits = MatchPnpDrivers(pnp, @"(hw_usbvcom|hw_quser|hw_goadb|hw_gohdb|hw_usbdev|ew_usbccgpfilter|huawei)");
-                bool hasSys = SysDriverFileExists("hw_usbvcom.sys", "hw_quusbmdm.sys", "ew_usbccgpfilter.sys");
-                bool ok = (hits.Count > 0 || hasSys);
-                items.Add(new MobileDriverHealthItem
-                {
-                    Key = "huawei",
-                    NameEn = "Huawei COM 1.0",
-                    NameAr = "تعريف هواوي",
+                    Key = "libusb", Family = "libusb", IsPrimaryInFamily = true,
+                    NameEn = "LibUSB-Win32 Filter Driver",
+                    NameAr = "تعريف فلتر التوصيل (LibUSB)",
                     State = ok ? "OK" : "MISSING",
                     DetailEn = ok ? "Installed" : "Not installed",
                     DetailAr = ok ? "مثبّت وجاهز" : "غير مثبّت",
@@ -4365,65 +4321,82 @@ Write-Output ('USB_PWR_FIXED:' + $cnt)
                 });
             }
 
-            // 9) SPD / Unisoc
+            // 9) UsbDk (MediaTek BROM Driver)
             {
-                List<string> hits = MatchPnpDrivers(pnp, @"(sprdvcom|sprdvmdm|sprdadb|rdavcom|unisoc|spreadtrum)");
-                bool hasSys = SysDriverFileExists("sprdvcom.sys", "sprdvmdm.sys", "rdavcom.sys");
-                bool ok = (hits.Count > 0 || hasSys);
+                ServiceControllerStatus st; ServiceStartMode sm;
+                bool svcOk = TryGetServiceState("UsbDk", out st, out sm);
+                bool hasSys = SysDriverFileExists("UsbDk.sys");
+                bool hasApp = OnlinePackageManager.TestInstalledName(@"UsbDk", "");
+                string state = "MISSING", dEn = "Not installed", dAr = "غير مثبّت";
+                if ((hasSys || svcOk || hasApp) && svcOk && sm == ServiceStartMode.Disabled)
+                {
+                    state = "WARN";
+                    dEn = "Service is Disabled — click Repair Now";
+                    dAr = "الخدمة معطّلة — اضغط إصلاح الآن";
+                }
+                else if (hasSys || svcOk || hasApp)
+                {
+                    state = "OK";
+                    dEn = "Installed";
+                    dAr = "مثبّت وجاهز";
+                }
                 items.Add(new MobileDriverHealthItem
                 {
-                    Key = "spd",
-                    NameEn = "SPD / Unisoc",
-                    NameAr = "تعريف سبريد ويونيسوك",
-                    State = ok ? "OK" : "MISSING",
-                    DetailEn = ok ? "Installed" : "Not installed",
-                    DetailAr = ok ? "مثبّت وجاهز" : "غير مثبّت",
-                    NeedsEftPack = true
+                    Key = "usbdk", Family = "usbdk", IsPrimaryInFamily = true,
+                    NameEn = "UsbDk (MediaTek BROM Driver)",
+                    NameAr = "تعريف بوت ميدياتك (UsbDk)",
+                    State = state, DetailEn = dEn, DetailAr = dAr, NeedsEftPack = true
                 });
             }
 
-            // 10) Motorola
-            {
-                bool hasMoto = MatchPnpDrivers(pnp, @"motorola").Count > 0 || OnlinePackageManager.TestInstalledName(@"Motorola.*Driver", "");
-                items.Add(new MobileDriverHealthItem
-                {
-                    Key = "motorola",
-                    NameEn = "Motorola",
-                    NameAr = "تعريف موتورولا",
-                    State = hasMoto ? "OK" : "MISSING",
-                    DetailEn = hasMoto ? "Installed" : "Not installed",
-                    DetailAr = hasMoto ? "مثبّت وجاهز" : "غير مثبّت",
-                    NeedsEftPack = false
-                });
-            }
-
-            // 11) Rockchip
-            {
-                bool hasRk = MatchPnpDrivers(pnp, @"rockusb|rockchip").Count > 0 || SysDriverFileExists("rockusb.sys");
-                items.Add(new MobileDriverHealthItem
-                {
-                    Key = "rockchip",
-                    NameEn = "Rockchip",
-                    NameAr = "تعريف روكشيب",
-                    State = hasRk ? "OK" : "MISSING",
-                    DetailEn = hasRk ? "Installed" : "Not installed",
-                    DetailAr = hasRk ? "مثبّت وجاهز" : "غير مثبّت",
-                    NeedsEftPack = true
-                });
-            }
-
-            // 12) AllWinner
+            // 10) AllWinner USB Driver
             {
                 bool hasAw = MatchPnpDrivers(pnp, @"usbdrv\.inf|allwinner").Count > 0 || SysDriverFileExists("usbdrv_AMD64.sys", "usbdrv.sys");
                 items.Add(new MobileDriverHealthItem
                 {
-                    Key = "allwinner",
-                    NameEn = "AllWinner",
-                    NameAr = "تعريف أول وينر",
+                    Key = "allwinner", Family = "allwinner", IsPrimaryInFamily = true,
+                    NameEn = "AllWinner USB Driver",
+                    NameAr = "تعريف أول وينر (AllWinner)",
                     State = hasAw ? "OK" : "MISSING",
                     DetailEn = hasAw ? "Installed" : "Not installed",
                     DetailAr = hasAw ? "مثبّت وجاهز" : "غير مثبّت",
                     NeedsEftPack = true
+                });
+            }
+
+            // 11) Google Android USB & ADB / Fastboot (now checks FileRepository -> ZERO false missing bug!)
+            {
+                bool hasInf = MatchPnpDrivers(pnp, @"(android_winusb|androidusb|google.*usb)").Count > 0;
+                bool hasAdb = IsAdbExeAvailable();
+                string state = (hasInf && hasAdb) ? "OK" : ((hasInf || hasAdb) ? "WARN" : "MISSING");
+                string dEn = (hasInf && hasAdb)
+                    ? "Installed (Google USB INF + ADB/Fastboot ready)"
+                    : (hasInf ? "ADB / Fastboot tools missing" : (hasAdb ? "Google USB Driver INF missing" : "Not installed"));
+                string dAr = (hasInf && hasAdb)
+                    ? "مثبّت وجاهز (تعريف جوجل + أدوات ADB)"
+                    : (hasInf ? "أدوات الاتصال السريع غير مثبّتة" : (hasAdb ? "تعريف جوجل أندرويد غير مثبّت" : "غير مثبّت"));
+                items.Add(new MobileDriverHealthItem
+                {
+                    Key = "adb", Family = "adb", IsPrimaryInFamily = true,
+                    NameEn = "Google Android USB & ADB / Fastboot",
+                    NameAr = "تعريف جوجل أندرويد و ADB",
+                    State = state, DetailEn = dEn, DetailAr = dAr, NeedsEftPack = false
+                });
+            }
+
+            // 12) Motorola Mobile USB Driver
+            {
+                bool hasMoto = MatchPnpDrivers(pnp, @"motorola|motoandroid|motodrv|motousbnet|mdmmoto").Count > 0
+                    || OnlinePackageManager.TestInstalledName(@"Motorola.*Driver", "");
+                items.Add(new MobileDriverHealthItem
+                {
+                    Key = "motorola", Family = "motorola", IsPrimaryInFamily = true,
+                    NameEn = "Motorola Mobile USB Driver",
+                    NameAr = "تعريف موتورولا الرسمي",
+                    State = hasMoto ? "OK" : "MISSING",
+                    DetailEn = hasMoto ? "Installed" : "Not installed",
+                    DetailAr = hasMoto ? "مثبّت وجاهز" : "غير مثبّت",
+                    NeedsEftPack = false
                 });
             }
 
@@ -4439,7 +4412,7 @@ Write-Output ('USB_PWR_FIXED:' + $cnt)
                 }
                 items.Add(new MobileDriverHealthItem
                 {
-                    Key = "win_usb_svcs",
+                    Key = "win_usb_svcs", Family = "win_usb_svcs", IsPrimaryInFamily = true,
                     NameEn = "Windows USB Services",
                     NameAr = "خدمات منافذ التوصيل بالويندوز",
                     State = (disabled.Count == 0) ? "OK" : "WARN",
@@ -4475,6 +4448,183 @@ Write-Output ('USB_PWR_FIXED:' + $cnt)
             return ok;
         }
 
+        private static bool HasMergedDriversFolders(string dir)
+        {
+            if (string.IsNullOrWhiteSpace(dir) || !Directory.Exists(dir)) return false;
+            return Directory.Exists(Path.Combine(dir, "MediaTek_v1_QcomMtk"))
+                && Directory.Exists(Path.Combine(dir, "Qualcomm_v3_EFT"))
+                && Directory.Exists(Path.Combine(dir, "SPD_v1_R4.24.2705"));
+        }
+
+        private static bool CanWriteToDir(string dir)
+        {
+            try
+            {
+                if (string.IsNullOrWhiteSpace(dir)) return false;
+                Directory.CreateDirectory(dir);
+                string probe = Path.Combine(dir, ".ibogy_wtest_" + Guid.NewGuid().ToString("N").Substring(0, 6) + ".tmp");
+                File.WriteAllText(probe, "ok");
+                File.Delete(probe);
+                return true;
+            }
+            catch { return false; }
+        }
+
+        private static async Task<string> EnsureMergedDriversReadyAsync(string localDriversDir, AppConfig cfg, bool online, AppLogger logger)
+        {
+            // 1) Already unpacked in local Drivers\ folder (instant 1ms!)
+            if (HasMergedDriversFolders(localDriversDir))
+                return localDriversDir;
+
+            // 2) Already unpacked in persistent temp cache from earlier click in this session
+            string tempCache = Path.Combine(Path.GetTempPath(), "iBogy_MergedDrivers_Cache");
+            if (HasMergedDriversFolders(tempCache))
+                return tempCache;
+
+            string extractDest = CanWriteToDir(localDriversDir) ? localDriversDir : tempCache;
+            Directory.CreateDirectory(extractDest);
+
+            // 3) Local merged zip file already sitting in Drivers\
+            string localMergedZip = (!string.IsNullOrWhiteSpace(localDriversDir) && Directory.Exists(localDriversDir))
+                ? Path.Combine(localDriversDir, "iBogy_All_Mobile_Drivers.zip")
+                : "";
+            if (!string.IsNullOrEmpty(localMergedZip) && File.Exists(localMergedZip))
+            {
+                logger.SetStatus("Extracting local merged Mobile Drivers Pack ...");
+                logger.SetDownloadProgress(-1, "Extracting iBogy_All_Mobile_Drivers.zip ...");
+                try
+                {
+                    await ExtractZipAsync(localMergedZip, extractDest);
+                    logger.SetDownloadProgress(100, "Merged Mobile Drivers Pack ready.");
+                    if (HasMergedDriversFolders(extractDest)) return extractDest;
+                }
+                catch (Exception ex) { logger.Warn("Local merged pack extract error: " + ex.Message); }
+            }
+
+            // 4) Download unified iBogy_All_Mobile_Drivers.zip ONCE from Google Drive & extract into Drivers\ so future clicks open Setup instantly!
+            if (online && cfg != null)
+            {
+                string dlUrl = cfg.MobileDriversPackUrl;
+                if (string.IsNullOrWhiteSpace(dlUrl) && !string.IsNullOrWhiteSpace(cfg.MobileDriversFolderUrl))
+                {
+                    List<DriveFolderEntry> entries = await OnlinePackageManager.ListPublicDriveFolderAsync(cfg.MobileDriversFolderUrl, logger);
+                    DriveFolderEntry hit = OnlinePackageManager.FindBestDriveFile(entries, @"^iBogy_All_Mobile_Drivers\.zip$");
+                    if (hit == null) hit = OnlinePackageManager.FindBestDriveFile(entries, @"^Drivers\.zip$");
+                    if (hit != null) dlUrl = hit.DownloadUrl;
+                }
+
+                if (!string.IsNullOrWhiteSpace(dlUrl))
+                {
+                    string dlZip = Path.Combine(Path.GetTempPath(), "iBogy_AllDrivers_" + Guid.NewGuid().ToString("N").Substring(0, 6) + ".zip");
+                    try
+                    {
+                        logger.SetStatus("Downloading Merged Mobile Drivers Pack (one-time download) ...");
+                        if (await OnlinePackageManager.DownloadFileAsync(dlUrl, dlZip, "", logger, "Merged Mobile Drivers Pack"))
+                        {
+                            logger.SetStatus("Extracting Merged Mobile Drivers Pack into Drivers\\ ...");
+                            logger.SetDownloadProgress(-1, "Extracting Merged Mobile Drivers Pack ...");
+                            await ExtractZipAsync(dlZip, extractDest);
+                            logger.SetDownloadProgress(100, "Merged Mobile Drivers Pack extracted & cached.");
+                            logger.Ok("Merged Mobile Drivers Pack ready in: " + extractDest);
+                            return extractDest;
+                        }
+                    }
+                    catch (Exception ex) { logger.Warn("Merged Drivers Pack download/extract error: " + ex.Message); }
+                    finally { try { if (File.Exists(dlZip)) File.Delete(dlZip); } catch { } }
+                }
+            }
+
+            // 5) Fallback to localDriversDir even if partially populated with legacy files
+            if (!string.IsNullOrWhiteSpace(localDriversDir) && Directory.Exists(localDriversDir))
+                return localDriversDir;
+            return null;
+        }
+
+        private static string FindFirstMatchingFile(string root, string subFolder, params string[] patterns)
+        {
+            if (string.IsNullOrWhiteSpace(root) || !Directory.Exists(root)) return null;
+            List<string> searchDirs = new List<string>();
+            if (!string.IsNullOrWhiteSpace(subFolder))
+            {
+                string sub = Path.Combine(root, subFolder);
+                if (Directory.Exists(sub)) searchDirs.Add(sub);
+            }
+            searchDirs.Add(root);
+
+            foreach (string dir in searchDirs)
+            {
+                foreach (string pat in patterns)
+                {
+                    try
+                    {
+                        foreach (string f in Directory.EnumerateFiles(dir, pat, SearchOption.AllDirectories))
+                            return f;
+                    }
+                    catch { }
+                }
+            }
+            return null;
+        }
+
+        private static Task<bool> LaunchInteractiveSetupAsync(string setupPath, string label, AppLogger logger)
+        {
+            return Task.Run(() =>
+            {
+                if (string.IsNullOrWhiteSpace(setupPath) || !File.Exists(setupPath))
+                {
+                    if (logger != null) logger.Warn(label + ": setup file not found.");
+                    return false;
+                }
+                try
+                {
+                    string ext = Path.GetExtension(setupPath).ToLowerInvariant();
+                    string fn = Path.GetFileName(setupPath);
+                    if (logger != null)
+                    {
+                        logger.SetStatus("Opening Setup Wizard: " + label + " (" + fn + ") ...");
+                        logger.Info("Launching interactive installer: " + setupPath);
+                    }
+
+                    ProcessStartInfo psi = new ProcessStartInfo();
+                    if (ext == ".msi")
+                    {
+                        psi.FileName = NativeHelpers.ResolveSystemTool("msiexec.exe");
+                        psi.Arguments = string.Format("/i \"{0}\"", setupPath);
+                        psi.WorkingDirectory = Path.GetDirectoryName(setupPath);
+                        psi.UseShellExecute = true;
+                    }
+                    else
+                    {
+                        psi.FileName = setupPath;
+                        psi.WorkingDirectory = Path.GetDirectoryName(setupPath);
+                        psi.UseShellExecute = true;
+                    }
+
+                    using (Process p = Process.Start(psi))
+                    {
+                        if (p == null) return false;
+                        // Wait cleanly for the interactive Setup wizard to close (up to 15 minutes)
+                        p.WaitForExit(900000);
+                        int code = 0;
+                        try { if (p.HasExited) code = p.ExitCode; } catch { }
+                        if (logger != null)
+                        {
+                            if (code == 0 || code == 3010 || code == 1641 || code == 1638)
+                                logger.Ok(label + " setup completed (" + fn + ").");
+                            else
+                                logger.Info(label + " setup closed (" + fn + ", exit " + code + ").");
+                        }
+                        return true;
+                    }
+                }
+                catch (Exception ex)
+                {
+                    if (logger != null) logger.Warn(label + " setup launch warning: " + ex.Message);
+                    return false;
+                }
+            });
+        }
+
         public static Task<int> RepairMobileDriversAsync(List<string> keysToFix, string localDriversDir, AppConfig cfg, AppLogger logger)
         {
             return RepairMobileDriversAsync(keysToFix, localDriversDir, cfg, logger, false);
@@ -4488,393 +4638,278 @@ Write-Output ('USB_PWR_FIXED:' + $cnt)
             logger.SetProgressRange(0, 100);
             logger.SetProgress(2);
             logger.SetDownloadProgress(0, "");
-            logger.SetStatus("Checking network & driver packages ...");
+            logger.SetStatus("Checking local Drivers\\ & network ...");
             bool online = await WaitInternetAsync(4);
             int fixedCount = 0;
 
-            // Check if any requested repair needs EFT Drivers 2.zip pack
-            HashSet<string> eftNeedKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "mtk", "qualcomm", "libusb", "usbdk", "huawei", "spd", "rockchip", "allwinner" };
-            bool needEftPack = false;
-            foreach (string k in keysToFix) { if (eftNeedKeys.Contains(k)) { needEftPack = true; break; } }
-
-            string eftRoot = null;
-            string eftTempDir = null;
-            try
+            bool needsMergedPack = false;
+            foreach (string rawKey in keysToFix)
             {
-                if (needEftPack)
+                string k = (rawKey ?? "").ToLowerInvariant();
+                if (k != "win_usb_svcs" && k != "motorola")
                 {
-                    // Reuse local extracted Drivers 2 or local Drivers\ folder first if present, else download Drivers 2.zip once!
-                    if (Directory.Exists(localDriversDir) && Directory.Exists(Path.Combine(localDriversDir, "MTK_Driver")) && Directory.Exists(Path.Combine(localDriversDir, "Huawei_Driver")))
+                    needsMergedPack = true;
+                    break;
+                }
+            }
+
+            string packRoot = null;
+            if (needsMergedPack)
+            {
+                packRoot = await EnsureMergedDriversReadyAsync(localDriversDir, cfg, online, logger);
+            }
+
+            int totalItems = Math.Max(1, keysToFix.Count);
+            for (int i = 0; i < keysToFix.Count; i++)
+            {
+                string key = (keysToFix[i] ?? "").ToLowerInvariant();
+                // Legacy aliases mapped cleanly to v1/primary
+                if (key == "mtk") key = "mtk_v1";
+                else if (key == "qualcomm") key = "qualcomm_v2";
+                else if (key == "spd") key = "spd_v1";
+                else if (key == "huawei") key = "huawei_v2";
+                else if (key == "rockchip") key = "rockchip_v2";
+
+                int stepStartPct = (int)Math.Round(((double)i / totalItems) * 100.0);
+                int stepEndPct   = (int)Math.Round(((double)(i + 1) / totalItems) * 100.0);
+                logger.SetProgress(Math.Max(5, stepStartPct));
+                logger.SetStatus(string.Format("[{0}/{1}] Opening Setup / Repairing {2} ... ({3}%)", i + 1, totalItems, key, Math.Max(5, stepStartPct)));
+
+                if (key == "mtk_v1")
+                {
+                    string f = FindFirstMatchingFile(packRoot, "MediaTek_v1_QcomMtk", "QcomMtk Driver Setup*.exe");
+                    if (await LaunchInteractiveSetupAsync(f, "MediaTek v1 (QcomMtk 4.0.1.6)", logger)) fixedCount++;
+                }
+                else if (key == "mtk_v2")
+                {
+                    string f = FindFirstMatchingFile(packRoot, "MediaTek_v2_Preloader", "*preloader*.exe");
+                    if (await LaunchInteractiveSetupAsync(f, "MediaTek v2 (Preloader Setup)", logger)) fixedCount++;
+                }
+                else if (key == "mtk_v3")
+                {
+                    string f = FindFirstMatchingFile(packRoot, "MediaTek_v3_SP", "MTK_Driver_Setup.exe");
+                    if (await LaunchInteractiveSetupAsync(f, "MediaTek v3 (MTK SP Setup)", logger)) fixedCount++;
+                }
+                else if (key == "mtk_v4")
+                {
+                    string f = FindFirstMatchingFile(packRoot, "MediaTek_v4_Nokia_Serial",
+                        is64 ? "MTK_USB Serial Port Driver x64.msi" : "MTK_USB Serial Port Driver x86.msi",
+                        is64 ? "*x64*.msi" : "*x86*.msi");
+                    if (await LaunchInteractiveSetupAsync(f, "MediaTek v4 (Nokia MTK Serial)", logger)) fixedCount++;
+                }
+                else if (key == "mtk_v5")
+                {
+                    string sub = Path.Combine("MediaTek_v5_BROM", is64 ? "x64" : "x86");
+                    string f = FindFirstMatchingFile(packRoot, sub, "spinstall.exe");
+                    if (await LaunchInteractiveSetupAsync(f, "MediaTek v5 (VCOM / BROM)", logger)) fixedCount++;
+                    else if (!string.IsNullOrEmpty(packRoot))
                     {
-                        eftRoot = localDriversDir;
+                        if (await InstallInfSubfolderAsync(Path.Combine(packRoot, sub), is64, logger, "MediaTek v5 BROM") > 0) fixedCount++;
+                    }
+                }
+                else if (key == "mtk_v6")
+                {
+                    string f = FindFirstMatchingFile(packRoot, "MediaTek_v6_OPPO", "InstallDriver.exe");
+                    if (await LaunchInteractiveSetupAsync(f, "MediaTek v6 (OPPO / MTK CDC)", logger)) fixedCount++;
+                    else if (!string.IsNullOrEmpty(packRoot))
+                    {
+                        if (await InstallInfSubfolderAsync(Path.Combine(packRoot, "MediaTek_v6_OPPO"), is64, logger, "MediaTek v6 OPPO") > 0) fixedCount++;
+                    }
+                }
+                else if (key == "qualcomm_v1")
+                {
+                    string f = FindFirstMatchingFile(packRoot, "Qualcomm_v1_QDLoader", "QDLoader*.exe");
+                    if (await LaunchInteractiveSetupAsync(f, "Qualcomm v1 (QDLoader 9008)", logger)) fixedCount++;
+                }
+                else if (key == "qualcomm_v2")
+                {
+                    string f = FindFirstMatchingFile(packRoot, "Qualcomm_v2_QUD", "qud.win.*.exe");
+                    if (await LaunchInteractiveSetupAsync(f, "Qualcomm v2 (QUD 10049.36)", logger)) fixedCount++;
+                }
+                else if (key == "qualcomm_v3")
+                {
+                    string f = FindFirstMatchingFile(packRoot, "Qualcomm_v3_EFT", "QualcommDrivers.exe");
+                    if (await LaunchInteractiveSetupAsync(f, "Qualcomm v3 (EFT All-in-One)", logger)) fixedCount++;
+                }
+                else if (key == "spd_v1")
+                {
+                    string f = FindFirstMatchingFile(packRoot, "SPD_v1_R4.24.2705", "DriverSetup.exe", is64 ? "DPInst64.exe" : "DPInst32.exe");
+                    if (await LaunchInteractiveSetupAsync(f, "SPD / Unisoc v1 (R4.24.2705)", logger)) fixedCount++;
+                }
+                else if (key == "spd_v2")
+                {
+                    string f = FindFirstMatchingFile(packRoot, "SPD_v2_EFT", "DriverSetup.exe", is64 ? "DPInst64.exe" : "DPInst32.exe");
+                    if (await LaunchInteractiveSetupAsync(f, "SPD / Unisoc v2 (EFT Setup)", logger)) fixedCount++;
+                }
+                else if (key == "spd_v3")
+                {
+                    string f = FindFirstMatchingFile(packRoot, "SPD_v3_Nokia", is64 ? "64install.exe" : "32install.exe");
+                    if (await LaunchInteractiveSetupAsync(f, "SPD / Unisoc v3 (Nokia SPD)", logger)) fixedCount++;
+                }
+                else if (key == "huawei_v1")
+                {
+                    string f = FindFirstMatchingFile(packRoot, "Huawei_v1_HiSuite", "HiSuite*.exe");
+                    if (await LaunchInteractiveSetupAsync(f, "Huawei v1 (HiSuite USB Setup)", logger)) fixedCount++;
+                }
+                else if (key == "huawei_v2")
+                {
+                    string f = FindFirstMatchingFile(packRoot, "Huawei_v2_COM1", "DriverSetup.exe", is64 ? "devsetup64.exe" : "devsetup32.exe");
+                    if (await LaunchInteractiveSetupAsync(f, "Huawei v2 (USB COM 1.0 Setup)", logger)) fixedCount++;
+                }
+                else if (key == "rockchip_v1")
+                {
+                    string f = FindFirstMatchingFile(packRoot, "Rockchip_v1_4.1", "DriverInstall.exe");
+                    if (await LaunchInteractiveSetupAsync(f, "Rockchip v1 (Driver Assistant 4.1)", logger)) fixedCount++;
+                }
+                else if (key == "rockchip_v2")
+                {
+                    string f = FindFirstMatchingFile(packRoot, "Rockchip_v2_5.1.1", "DriverInstall.exe");
+                    if (await LaunchInteractiveSetupAsync(f, "Rockchip v2 (Driver Assistant 5.1.1)", logger)) fixedCount++;
+                }
+                else if (key == "samsung")
+                {
+                    string f = FindFirstMatchingFile(packRoot, "Samsung_SmartSwitch", "*Smart*Switch*.exe");
+                    if (!string.IsNullOrEmpty(f))
+                    {
+                        if (await LaunchInteractiveSetupAsync(f, "Samsung Smart Switch USB", logger)) fixedCount++;
+                    }
+                    else if (!string.IsNullOrEmpty(wg) && online)
+                    {
+                        ProcResult wr = await NativeHelpers.RunProcessAsync(wg, "install --id Samsung.SmartSwitch --exact --source winget --interactive --accept-package-agreements --accept-source-agreements", 900, logger, "winget Samsung.SmartSwitch", false);
+                        if (wr.ExitCode == 0 || wr.ExitCode == 3010 || wr.ExitCode == 2316632161L || wr.ExitCode == 2316632333L) fixedCount++;
+                    }
+                }
+                else if (key == "apple")
+                {
+                    logger.Step("Launching Apple iTunes Mobile Device Support Setup ...");
+                    await RemoveMicrosoftStoreITunesAsync(logger);
+                    string f = FindFirstMatchingFile(packRoot, "Apple_iTunes", "itunes*.exe");
+                    bool ok = false;
+                    if (!string.IsNullOrEmpty(f))
+                    {
+                        ok = await LaunchInteractiveSetupAsync(f, "Apple iTunes 64-bit", logger);
+                    }
+                    else if (online)
+                    {
+                        string dlTmp = Path.Combine(Path.GetTempPath(), "iBogy_iTunesSetup_" + Guid.NewGuid().ToString("N").Substring(0, 6) + ".exe");
+                        try
+                        {
+                            string itUrl = is64 ? "https://www.apple.com/itunes/download/win64" : "https://www.apple.com/itunes/download/win32";
+                            if (await OnlinePackageManager.DownloadFileAsync(itUrl, dlTmp, "", logger, "Apple iTunes Setup"))
+                                ok = await LaunchInteractiveSetupAsync(dlTmp, "Apple iTunes Official Setup", logger);
+                        }
+                        finally { try { if (File.Exists(dlTmp)) File.Delete(dlTmp); } catch { } }
+                    }
+                    await SetServiceStartupAsync("Apple Mobile Device Service", "Auto");
+                    await StartServiceSafeAsync("Apple Mobile Device Service");
+                    await SetServiceStartupAsync("Bonjour Service", "Auto");
+                    await StartServiceSafeAsync("Bonjour Service");
+                    if (ok) fixedCount++;
+                }
+                else if (key == "libusb")
+                {
+                    string f = FindFirstMatchingFile(packRoot, "LibUSB_Win32", "libusb*.exe");
+                    bool ok = false;
+                    if (!string.IsNullOrEmpty(f))
+                    {
+                        ok = await LaunchInteractiveSetupAsync(f, "LibUSB-Win32 Filter Driver", logger);
+                    }
+                    else if (online)
+                    {
+                        string lTmp = Path.Combine(Path.GetTempPath(), "iBogy_libusb_" + Guid.NewGuid().ToString("N").Substring(0, 6) + ".exe");
+                        try
+                        {
+                            if (await OnlinePackageManager.DownloadFileAsync("https://github.com/mcuee/libusb-win32/releases/download/release_1.4.0.2/libusb-win32-devel-filter-1.4.0.2.exe", lTmp, "", logger, "LibUSB-Win32 1.4.0.2"))
+                                ok = await LaunchInteractiveSetupAsync(lTmp, "LibUSB-Win32 Filter Driver", logger);
+                        }
+                        finally { try { if (File.Exists(lTmp)) File.Delete(lTmp); } catch { } }
+                    }
+                    if (ok) fixedCount++;
+                }
+                else if (key == "usbdk")
+                {
+                    string f = FindFirstMatchingFile(packRoot, "UsbDk", is64 ? "*x64*.msi" : "*x86*.msi");
+                    bool ok = false;
+                    if (!string.IsNullOrEmpty(f))
+                    {
+                        ok = await LaunchInteractiveSetupAsync(f, "UsbDk Driver", logger);
+                    }
+                    else if (!string.IsNullOrEmpty(wg) && online)
+                    {
+                        ProcResult wr = await NativeHelpers.RunProcessAsync(wg, "install --id daynix.UsbDk --exact --source winget --interactive --accept-package-agreements --accept-source-agreements", 420, logger, "winget daynix.UsbDk", false);
+                        if (wr.ExitCode == 0 || wr.ExitCode == 3010 || wr.ExitCode == 2316632161L || wr.ExitCode == 2316632333L) ok = true;
+                    }
+                    await SetServiceStartupAsync("UsbDk", "Auto");
+                    await StartServiceSafeAsync("UsbDk");
+                    if (ok) fixedCount++;
+                }
+                else if (key == "allwinner")
+                {
+                    string f = FindFirstMatchingFile(packRoot, "AllWinner", "InstallUSBDrv.exe", is64 ? "drvinstaller_X64.exe" : "drvinstaller_X86.exe");
+                    if (await LaunchInteractiveSetupAsync(f, "AllWinner USB Driver", logger)) fixedCount++;
+                }
+                else if (key == "adb")
+                {
+                    logger.Step("Installing / Repairing Google Android USB Driver & ADB / Fastboot ...");
+                    bool okInf = false;
+                    bool okAdb = IsAdbExeAvailable();
+
+                    // 1) Official Google USB Driver INF (with local fallback from merged pack if offline!)
+                    if (online)
+                    {
+                        string gTmp = Path.Combine(Path.GetTempPath(), "iBogy_gusb_" + Guid.NewGuid().ToString("N").Substring(0, 8));
+                        try
+                        {
+                            Directory.CreateDirectory(gTmp);
+                            string gZip = Path.Combine(gTmp, "usb_driver_r13-windows.zip");
+                            string gOut = Path.Combine(gTmp, "unpacked");
+                            if (await OnlinePackageManager.DownloadFileAsync("https://dl.google.com/android/repository/usb_driver_r13-windows.zip", gZip, "", logger, "Google Android USB Driver"))
+                            {
+                                await ExtractZipAsync(gZip, gOut);
+                                if (await InstallInfSubfolderAsync(gOut, is64, logger, "Google USB") > 0) okInf = true;
+                            }
+                        }
+                        catch { }
+                        finally { try { Directory.Delete(gTmp, true); } catch { } }
+                    }
+                    if (!okInf && !string.IsNullOrEmpty(packRoot))
+                    {
+                        string localAdbInfDir = Path.Combine(packRoot, @"Rockchip_v2_5.1.1\ADBDriver");
+                        if (!Directory.Exists(localAdbInfDir)) localAdbInfDir = Path.Combine(packRoot, @"MediaTek_v6_OPPO\Adb\Win10");
+                        if (Directory.Exists(localAdbInfDir) && await InstallInfSubfolderAsync(localAdbInfDir, is64, logger, "Android USB INF (Local)") > 0)
+                            okInf = true;
+                    }
+
+                    // 2) Google Platform Tools (adb.exe / fastboot.exe -> C:\platform-tools + PATH)
+                    if (online && (!okAdb || forceReinstall))
+                    {
+                        if (await InstallGooglePlatformToolsDirectAsync(logger)) okAdb = true;
+                    }
+                    if (okInf || okAdb) fixedCount++;
+                }
+                else if (key == "motorola")
+                {
+                    logger.Step("Launching Motorola Mobile USB Driver Setup ...");
+                    if (!string.IsNullOrEmpty(wg) && online)
+                    {
+                        ProcResult wr = await NativeHelpers.RunProcessAsync(wg, "install --id Motorola.MobileDrivers --exact --source winget --interactive --accept-package-agreements --accept-source-agreements", 600, logger, "winget Motorola.MobileDrivers", false);
+                        if (wr.ExitCode == 0 || wr.ExitCode == 3010 || wr.ExitCode == 2316632161L || wr.ExitCode == 2316632333L) { logger.Ok("Motorola Driver setup finished."); fixedCount++; }
+                        else logger.Warn("Motorola Driver winget returned exit " + wr.ExitCode);
                     }
                     else
                     {
-                        string localZip2 = Directory.Exists(localDriversDir) ? Path.Combine(localDriversDir, "Drivers 2.zip") : "";
-                        eftTempDir = Path.Combine(Path.GetTempPath(), "iBogy_eftfix_" + Guid.NewGuid().ToString("N").Substring(0, 8));
-                        Directory.CreateDirectory(eftTempDir);
-                        string zipToExtract = null;
-                        if (!string.IsNullOrEmpty(localZip2) && File.Exists(localZip2))
-                        {
-                            zipToExtract = localZip2;
-                        }
-                        else if (online && cfg != null && !string.IsNullOrWhiteSpace(cfg.MobileDriversEftPackUrl))
-                        {
-                            string dlZip = Path.Combine(eftTempDir, "Drivers2_EFT.zip");
-                            logger.SetStatus("Downloading EFT Drivers Pack (Drivers 2.zip) ...");
-                            if (await OnlinePackageManager.DownloadFileAsync(cfg.MobileDriversEftPackUrl, dlZip, "", logger, "EFT Drivers Pack"))
-                                zipToExtract = dlZip;
-                        }
-                        if (!string.IsNullOrEmpty(zipToExtract))
-                        {
-                            string unpacked = Path.Combine(eftTempDir, "unpacked");
-                            logger.SetStatus("Extracting EFT Drivers Pack (please wait) ...");
-                            logger.SetDownloadProgress(-1, "Extracting Drivers 2.zip ...");
-                            try
-                            {
-                                await ExtractZipAsync(zipToExtract, unpacked);
-                                eftRoot = unpacked;
-                                logger.SetDownloadProgress(100, "EFT Drivers Pack ready.");
-                                logger.Ok("EFT Drivers Pack extracted and ready for targeted repair.");
-                            }
-                            catch (Exception ex) { logger.Warn("Failed to extract EFT Drivers Pack: " + ex.Message); }
-                        }
+                        logger.Warn("Motorola Driver requires internet and winget.");
                     }
                 }
-
-                Dictionary<string, string> prettyName = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+                else if (key == "win_usb_svcs")
                 {
-                    { "mtk", "MediaTek" }, { "qualcomm", "Qualcomm" }, { "samsung", "Samsung" },
-                    { "libusb", "libusb-win32" }, { "usbdk", "UsbDk" }, { "apple", "Apple iTunes Mobile Device Support" },
-                    { "adb", "ADB and Fastboot" }, { "huawei", "Huawei COM 1.0" }, { "spd", "SPD / Unisoc" },
-                    { "motorola", "Motorola" }, { "rockchip", "Rockchip" }, { "allwinner", "AllWinner" },
-                    { "win_usb_svcs", "Windows USB Services" }
-                };
-
-                int totalItems = Math.Max(1, keysToFix.Count);
-                for (int i = 0; i < keysToFix.Count; i++)
-                {
-                    string key = keysToFix[i].ToLowerInvariant();
-                    string dispName = prettyName.ContainsKey(key) ? prettyName[key] : key;
-                    int stepStartPct = (int)Math.Round(((double)i / totalItems) * 100.0);
-                    int stepEndPct   = (int)Math.Round(((double)(i + 1) / totalItems) * 100.0);
-                    logger.SetProgress(Math.Max(5, stepStartPct));
-                    logger.SetStatus(string.Format("[{0}/{1}] Installing / Repairing {2} ... ({3}%)", i + 1, totalItems, dispName, Math.Max(5, stepStartPct)));
-
-                    if (key == "mtk")
-                    {
-                        logger.Step("Repairing MediaTek (MTK / VCOM / Preloader) Drivers ...");
-                        bool anyOk = false;
-                        if (!string.IsNullOrEmpty(eftRoot))
-                        {
-                            string mtkExe = Path.Combine(eftRoot, @"MTK_Driver\MTK_Driver_Setup.exe");
-                            if (File.Exists(mtkExe))
-                            {
-                                ProcResult r = await NativeHelpers.RunProcessAsync(mtkExe, "/VERYSILENT /NORESTART /SUPPRESSMSGBOXES", 300, logger, "MediaTek SP Driver", false);
-                                if (r.ExitCode == 0 || r.ExitCode == 3010) { logger.Ok("MediaTek SP Driver installed cleanly."); anyOk = true; }
-                            }
-                            string nokMsi = Path.Combine(eftRoot, is64 ? @"Nokia_Driver\MTK_USB Serial Port Driver x64.msi" : @"Nokia_Driver\MTK_USB Serial Port Driver x86.msi");
-                            if (File.Exists(nokMsi))
-                            {
-                                ProcResult rm = await NativeHelpers.RunProcessAsync(Path.Combine(Environment.SystemDirectory, "msiexec.exe"), string.Format("/i \"{0}\" /qn /norestart REBOOT=ReallySuppress", nokMsi), 300, logger, "MTK Serial MSI", false);
-                                if (rm.ExitCode == 0 || rm.ExitCode == 3010 || rm.ExitCode == 1638) { logger.Ok("MTK USB Serial Port Driver installed cleanly."); anyOk = true; }
-                            }
-                        }
-                        if (Directory.Exists(localDriversDir))
-                        {
-                            foreach (string f in Directory.GetFiles(localDriversDir, "QcomMtk Driver Setup*.exe"))
-                            {
-                                ProcResult rq = await NativeHelpers.RunProcessAsync(f, "/VERYSILENT /NORESTART /SUPPRESSMSGBOXES", 300, logger, Path.GetFileName(f), false);
-                                if (rq.ExitCode == 0 || rq.ExitCode == 3010) { logger.Ok("OPLUS QcomMtk Driver installed cleanly."); anyOk = true; }
-                            }
-                        }
-                        if (anyOk) fixedCount++;
-                    }
-                    else if (key == "qualcomm")
-                    {
-                        logger.Step("Repairing Qualcomm (HS-USB QDLoader 9008 / QUD) Driver ...");
-                        string qExe = null;
-                        if (Directory.Exists(localDriversDir))
-                        {
-                            string[] quds = Directory.GetFiles(localDriversDir, "qud.win.*.exe");
-                            if (quds.Length > 0) qExe = quds[0];
-                        }
-                        if (string.IsNullOrEmpty(qExe) && !string.IsNullOrEmpty(eftRoot))
-                        {
-                            string cand = Path.Combine(eftRoot, @"Qualcomm_Driver\QualcommDrivers.exe");
-                            if (File.Exists(cand)) qExe = cand;
-                        }
-                        if (!string.IsNullOrEmpty(qExe))
-                        {
-                            ProcResult r = await NativeHelpers.RunProcessAsync(qExe, "/i /q REBOOT=ReallySuppress", 420, logger, "Qualcomm QUD Driver", false);
-                            if (r.ExitCode == 0 || r.ExitCode == 3010 || r.ExitCode == 1641)
-                            {
-                                logger.Ok("Qualcomm HS-USB QDLoader Driver installed silently (" + Path.GetFileName(qExe) + ").");
-                                fixedCount++;
-                            }
-                            else logger.Warn("Qualcomm driver returned exit " + r.ExitCode);
-                        }
-                        else
-                        {
-                            logger.Warn("Qualcomm Driver installer not found locally or in cloud pack (check internet or local Drivers\\ folder).");
-                        }
-                    }
-                    else if (key == "samsung")
-                    {
-                        logger.Step("Repairing Samsung Mobile USB Drivers ...");
-                        bool ok = false;
-                        string localSs = null;
-                        if (Directory.Exists(localDriversDir))
-                        {
-                            foreach (string f in Directory.EnumerateFiles(localDriversDir, "*Smart*Switch*.exe", SearchOption.AllDirectories))
-                            { localSs = f; break; }
-                        }
-                        if (!string.IsNullOrEmpty(localSs))
-                        {
-                            // Launch interactive wizard so license agreements & progress are visible cleanly
-                            logger.SetStatus("Opening Samsung Smart Switch Installer (complete Next -> Install) ...");
-                            ProcResult r = await NativeHelpers.RunProcessAsync(localSs, "", 900, logger, "Samsung Smart Switch (Interactive)", false);
-                            if (r.ExitCode == 0 || r.ExitCode == 3010) ok = true;
-                        }
-                        if (!ok && !string.IsNullOrEmpty(wg) && online)
-                        {
-                            ProcResult wr = await NativeHelpers.RunProcessAsync(wg, "install --id Samsung.SmartSwitch --exact --source winget --interactive --accept-package-agreements --accept-source-agreements", 900, logger, "winget Samsung.SmartSwitch", false);
-                            if (wr.ExitCode == 0 || wr.ExitCode == 3010 || wr.ExitCode == 2316632161L || wr.ExitCode == 2316632333L) ok = true;
-                        }
-                        if (ok) { logger.Ok("Samsung Mobile USB Drivers installed cleanly."); fixedCount++; }
-                    }
-                    else if (key == "libusb")
-                    {
-                        logger.Step("Repairing LibUSB-Win32 Filter Driver ...");
-                        bool ok = false;
-                        if (!string.IsNullOrEmpty(eftRoot))
-                        {
-                            string lExe = Path.Combine(eftRoot, @"Libusb_Driver\libusb.exe");
-                            if (File.Exists(lExe))
-                            {
-                                ProcResult r = await NativeHelpers.RunProcessAsync(lExe, "/VERYSILENT /NORESTART /SUPPRESSMSGBOXES", 300, logger, "LibUSB-Win32", false);
-                                if (r.ExitCode == 0 || r.ExitCode == 3010) ok = true;
-                            }
-                        }
-                        if (!ok && online)
-                        {
-                            string lTmp = Path.Combine(Path.GetTempPath(), "iBogy_libusb_" + Guid.NewGuid().ToString("N").Substring(0, 6) + ".exe");
-                            try
-                            {
-                                if (await OnlinePackageManager.DownloadFileAsync("https://github.com/mcuee/libusb-win32/releases/download/release_1.4.0.2/libusb-win32-devel-filter-1.4.0.2.exe", lTmp, "", logger, "LibUSB-Win32 1.4.0.2"))
-                                {
-                                    ProcResult lr = await NativeHelpers.RunProcessAsync(lTmp, "/VERYSILENT /NORESTART /SUPPRESSMSGBOXES", 300, logger, "LibUSB-Win32", false);
-                                    if (lr.ExitCode == 0 || lr.ExitCode == 3010) ok = true;
-                                }
-                            }
-                            finally { try { File.Delete(lTmp); } catch { } }
-                        }
-                        if (ok) { logger.Ok("LibUSB-Win32 Filter Driver installed cleanly."); fixedCount++; }
-                    }
-                    else if (key == "usbdk")
-                    {
-                        logger.Step("Repairing UsbDk Driver & Service ...");
-                        bool ok = false;
-                        ServiceControllerStatus st; ServiceStartMode sm;
-                        bool svcExists = TryGetServiceState("UsbDk", out st, out sm);
-                        bool sysExists = SysDriverFileExists("UsbDk.sys");
-
-                        if (!forceReinstall && svcExists && sysExists)
-                        {
-                            await SetServiceStartupAsync("UsbDk", "Auto");
-                            await StartServiceSafeAsync("UsbDk");
-                            ok = true;
-                        }
-                        if (!ok && !string.IsNullOrEmpty(eftRoot))
-                        {
-                            string uDir = Path.Combine(eftRoot, "UsbDk_Driver");
-                            string uMsi = null;
-                            if (Directory.Exists(uDir))
-                            {
-                                string archPat = is64 ? "*x64*.msi" : "*x86*.msi";
-                                string[] hits = Directory.GetFiles(uDir, archPat);
-                                if (hits.Length > 0) uMsi = hits[0];
-                            }
-                            if (!string.IsNullOrEmpty(uMsi) && File.Exists(uMsi))
-                            {
-                                ProcResult r = await NativeHelpers.RunProcessAsync(Path.Combine(Environment.SystemDirectory, "msiexec.exe"), string.Format("/i \"{0}\" /qn /norestart REBOOT=ReallySuppress", uMsi), 300, logger, "UsbDk Driver", false);
-                                if (r.ExitCode == 0 || r.ExitCode == 3010 || r.ExitCode == 1638) ok = true;
-                            }
-                        }
-                        if (!ok && !string.IsNullOrEmpty(wg) && online)
-                        {
-                            ProcResult wr = await NativeHelpers.RunProcessAsync(wg, "install --id daynix.UsbDk --exact --source winget --silent --force --accept-package-agreements --accept-source-agreements", 420, logger, "winget daynix.UsbDk", true);
-                            if (wr.ExitCode == 0 || wr.ExitCode == 3010 || wr.ExitCode == 2316632161L || wr.ExitCode == 2316632333L) ok = true;
-                        }
-                        await SetServiceStartupAsync("UsbDk", "Auto");
-                        await StartServiceSafeAsync("UsbDk");
-                        if (ok || SysDriverFileExists("UsbDk.sys")) { logger.Ok("UsbDk Driver & Service ready."); fixedCount++; }
-                    }
-                    else if (key == "apple")
-                    {
-                        logger.Step("Repairing Apple iTunes Mobile Device Support ...");
-                        // 1) Remove conflicting Microsoft Store iTunes first (Store iTunes causes Error 1603 and prevents Desktop Apple Mobile Device Service from running!)
-                        bool removedStore = await RemoveMicrosoftStoreITunesAsync(logger);
-
-                        ServiceControllerStatus amdsSt; ServiceStartMode amdsSm;
-                        bool hasAmds = TryGetServiceState("Apple Mobile Device Service", out amdsSt, out amdsSm);
-                        bool amdsRunning = false;
-
-                        if (!forceReinstall && hasAmds && !removedStore)
-                        {
-                            await SetServiceStartupAsync("Apple Mobile Device Service", "Auto");
-                            await NativeHelpers.RunProcessAsync("sc.exe", "start \"Apple Mobile Device Service\"", 20, null, null, true);
-                            amdsRunning = await StartServiceSafeAsync("Apple Mobile Device Service");
-                            await SetServiceStartupAsync("Bonjour Service", "Auto");
-                            await StartServiceSafeAsync("Bonjour Service");
-                            if (TryGetServiceState("Apple Mobile Device Service", out amdsSt, out amdsSm) && amdsSt == ServiceControllerStatus.Running)
-                            {
-                                amdsRunning = true;
-                                logger.Ok("Apple Mobile Device Service + Bonjour Service started and running.");
-                                fixedCount++;
-                            }
-                            else
-                            {
-                                logger.Warn("Apple Mobile Device Service still stopped after start attempt — launching interactive Apple iTunes Setup to repair!");
-                            }
-                        }
-
-                        if (!amdsRunning)
-                        {
-                            bool ok = false;
-                            string localIt = null;
-                            if (Directory.Exists(localDriversDir))
-                            {
-                                foreach (string f in Directory.EnumerateFiles(localDriversDir, "itunes*.exe", SearchOption.AllDirectories))
-                                { localIt = f; break; }
-                            }
-                            if (!string.IsNullOrEmpty(localIt))
-                            {
-                                ok = await InstallAppleITunesAndSupportFromExeAsync(localIt, logger);
-                            }
-                            else if (online)
-                            {
-                                string dlTmp = Path.Combine(Path.GetTempPath(), "iBogy_iTunes64Setup_" + Guid.NewGuid().ToString("N").Substring(0, 6) + ".exe");
-                                try
-                                {
-                                    string itUrl = is64 ? "https://www.apple.com/itunes/download/win64" : "https://www.apple.com/itunes/download/win32";
-                                    logger.SetStatus("Downloading official Apple iTunes Setup ...");
-                                    if (await OnlinePackageManager.DownloadFileAsync(itUrl, dlTmp, "", logger, "Apple iTunes Setup"))
-                                        ok = await InstallAppleITunesAndSupportFromExeAsync(dlTmp, logger);
-                                }
-                                finally { try { File.Delete(dlTmp); } catch { } }
-                            }
-                            if (!ok && !string.IsNullOrEmpty(wg) && online)
-                            {
-                                ProcResult wr = await NativeHelpers.RunProcessAsync(wg, "install --id Apple.iTunes --exact --source winget --interactive --accept-package-agreements --accept-source-agreements", 1200, logger, "winget Apple.iTunes (Interactive)", false);
-                                if (wr.ExitCode == 0 || wr.ExitCode == 3010 || wr.ExitCode == 2316632161L || wr.ExitCode == 2316632333L) ok = true;
-                            }
-                            await SetServiceStartupAsync("Apple Mobile Device Service", "Auto");
-                            await StartServiceSafeAsync("Apple Mobile Device Service");
-                            await SetServiceStartupAsync("Bonjour Service", "Auto");
-                            await StartServiceSafeAsync("Bonjour Service");
-                            if (ok || (TryGetServiceState("Apple Mobile Device Service", out amdsSt, out amdsSm) && amdsSt == ServiceControllerStatus.Running))
-                            {
-                                logger.Ok("Apple iTunes Mobile Device Support repair completed.");
-                                fixedCount++;
-                            }
-                        }
-                    }
-                    else if (key == "adb")
-                    {
-                        logger.Step("Repairing Google Android USB Driver & ADB / Fastboot ...");
-                        bool ok = false;
-                        if (online)
-                        {
-                            string gTmp = Path.Combine(Path.GetTempPath(), "iBogy_gusb_" + Guid.NewGuid().ToString("N").Substring(0, 8));
-                            try
-                            {
-                                Directory.CreateDirectory(gTmp);
-                                string gZip = Path.Combine(gTmp, "usb_driver_r13-windows.zip");
-                                string gOut = Path.Combine(gTmp, "unpacked");
-                                if (await OnlinePackageManager.DownloadFileAsync("https://dl.google.com/android/repository/usb_driver_r13-windows.zip", gZip, "", logger, "Google Android USB Driver"))
-                                {
-                                    await ExtractZipAsync(gZip, gOut);
-                                    if (await InstallInfSubfolderAsync(gOut, is64, logger, "Google USB") > 0) ok = true;
-                                }
-                            }
-                            catch { }
-                            finally { try { Directory.Delete(gTmp, true); } catch { } }
-
-                            if (await InstallGooglePlatformToolsDirectAsync(logger)) ok = true;
-                        }
-                        else
-                        {
-                            logger.Warn("Offline: cannot download Google Android USB Driver / Platform Tools.");
-                        }
-                        if (ok) fixedCount++;
-                    }
-                    else if (key == "huawei")
-                    {
-                        logger.Step("Repairing Huawei USB COM 1.0 & ADB/HDB Drivers ...");
-                        int cnt = 0;
-                        if (!string.IsNullOrEmpty(eftRoot))
-                            cnt = await InstallInfSubfolderAsync(Path.Combine(eftRoot, @"Huawei_Driver\Driver"), is64, logger, "Huawei");
-                        if (cnt > 0) fixedCount++;
-                        else logger.Warn("Huawei COM 1.0 Driver could not be installed (check internet or F7 Driver Signature if unsigned).");
-                    }
-                    else if (key == "spd")
-                    {
-                        logger.Step("Repairing SPD / Unisoc (Spreadtrum) USB Drivers ...");
-                        int cnt = 0;
-                        if (!string.IsNullOrEmpty(eftRoot))
-                        {
-                            cnt += await InstallInfSubfolderAsync(Path.Combine(eftRoot, @"SPD_Driver\Drivers"), is64, logger, "SPD/Unisoc");
-                            cnt += await InstallInfSubfolderAsync(Path.Combine(eftRoot, @"Nokia_SPRD\drivers"), is64, logger, "Nokia SPD");
-                        }
-                        if (cnt == 0 && Directory.Exists(localDriversDir))
-                            cnt += await InstallInfSubfolderAsync(localDriversDir, is64, logger, "Local SPD");
-                        if (cnt > 0) fixedCount++;
-                        else logger.Warn("SPD / Unisoc Driver could not be installed (check internet or F7 Driver Signature).");
-                    }
-                    else if (key == "motorola")
-                    {
-                        logger.Step("Repairing Motorola Driver ...");
-                        if (!string.IsNullOrEmpty(wg) && online)
-                        {
-                            ProcResult wr = await NativeHelpers.RunProcessAsync(wg, "install --id Motorola.MobileDrivers --exact --source winget --silent --accept-package-agreements --accept-source-agreements", 420, logger, "winget Motorola.MobileDrivers", true);
-                            if (wr.ExitCode == 0 || wr.ExitCode == 3010 || wr.ExitCode == 2316632161L || wr.ExitCode == 2316632333L) { logger.Ok("Motorola Driver installed."); fixedCount++; }
-                            else logger.Warn("Motorola Driver winget returned exit " + wr.ExitCode);
-                        }
-                        else
-                        {
-                            logger.Warn("Motorola Driver requires internet and winget (unavailable right now).");
-                        }
-                    }
-                    else if (key == "rockchip")
-                    {
-                        logger.Step("Repairing Rockchip Driver ...");
-                        if (!string.IsNullOrEmpty(eftRoot) && await InstallInfSubfolderAsync(Path.Combine(eftRoot, @"RK_Driver\Driver"), is64, logger, "Rockchip") > 0)
-                            fixedCount++;
-                        else
-                            logger.Warn("Rockchip Driver could not be installed (check internet or F7 Driver Signature).");
-                    }
-                    else if (key == "allwinner")
-                    {
-                        logger.Step("Repairing AllWinner Driver ...");
-                        if (!string.IsNullOrEmpty(eftRoot) && await InstallInfSubfolderAsync(Path.Combine(eftRoot, @"AW_Driver"), is64, logger, "AllWinner") > 0)
-                            fixedCount++;
-                        else
-                            logger.Warn("AllWinner Driver could not be installed (check internet or F7 Driver Signature).");
-                    }
-                    else if (key == "win_usb_svcs")
-                    {
-                        logger.Step("Repairing Windows USB Mode-Switch & PnP Hot-Plug Services ...");
-                        await RepairMobileUsbReEnumerationServicesAsync(logger);
-                        fixedCount++;
-                    }
-                    logger.SetProgress(stepEndPct);
+                    logger.Step("Repairing Windows USB Mode-Switch & PnP Hot-Plug Services ...");
+                    await RepairMobileUsbReEnumerationServicesAsync(logger);
+                    fixedCount++;
                 }
+                logger.SetProgress(stepEndPct);
             }
-            finally
-            {
-                if (!string.IsNullOrEmpty(eftTempDir)) { try { Directory.Delete(eftTempDir, true); } catch { } }
-            }
+
             logger.SetProgress(100);
             return fixedCount;
         }

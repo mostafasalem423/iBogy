@@ -33,6 +33,7 @@ namespace iBogy
         public bool HasStore = false;
         public bool HasWinget = false;
         public bool IsActivated = true;
+        public bool ActivationChecked = false;
         public string DiagSummaryLine = "";
     }
 
@@ -313,22 +314,45 @@ namespace iBogy
                 }
                 catch { }
 
-                // Activation check
+                // Activation check (safe: marks ActivationChecked=true ONLY when WMI Licensing service returns valid SKU row(s))
                 string actState = "Unknown";
                 try
                 {
+                    int rows = 0;
+                    bool act = false;
                     using (ManagementObjectSearcher s = CreateSafeSearcher(
                         "SELECT LicenseStatus FROM SoftwareLicensingProduct WHERE PartialProductKey IS NOT NULL AND ApplicationId='55c92734-d682-4d71-983e-d6ec3f16059f'"))
                     using (ManagementObjectCollection col = s.Get())
                     {
-                        bool act = false;
                         foreach (ManagementObject o in col)
                         {
                             using (o)
                             {
+                                rows++;
                                 if (o["LicenseStatus"] != null && Convert.ToInt32(o["LicenseStatus"]) == 1) { act = true; break; }
                             }
                         }
+                    }
+                    if (rows == 0)
+                    {
+                        // Handle completely unactivated installs where no partial key is registered yet
+                        using (ManagementObjectSearcher s2 = CreateSafeSearcher(
+                            "SELECT LicenseStatus FROM SoftwareLicensingProduct WHERE ApplicationId='55c92734-d682-4d71-983e-d6ec3f16059f'"))
+                        using (ManagementObjectCollection col2 = s2.Get())
+                        {
+                            foreach (ManagementObject o in col2)
+                            {
+                                using (o)
+                                {
+                                    rows++;
+                                    if (o["LicenseStatus"] != null && Convert.ToInt32(o["LicenseStatus"]) == 1) { act = true; break; }
+                                }
+                            }
+                        }
+                    }
+                    if (rows > 0)
+                    {
+                        sp.ActivationChecked = true;
                         sp.IsActivated = act;
                         actState = act ? "Activated" : "Not Activated";
                     }

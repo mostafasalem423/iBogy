@@ -82,25 +82,26 @@ namespace iBogy
 
             hdr.Controls.Add(new Label
             {
-                Text = _ar ? "فحص حالة تعريفات صيانة الموبايل وإصلاح الناقص" : "Mobile Software Drivers Health Check & Auto-Fix",
+                Text = _ar ? "مجموعة تعريفات صيانة الموبايل الكاملة (v1 / v2 / v3) — فتح السيت أب مباشرة"
+                           : "All Mobile Tech Drivers Catalog (v1 / v2 / v3) — Interactive Setup Launcher",
                 UseMnemonic = false,
                 RightToLeft = _ar ? RightToLeft.Yes : RightToLeft.No,
                 TextAlign = ContentAlignment.MiddleLeft,
                 Location = new Point(16, 7),
                 Size = new Size(formW - 32, 25),
-                Font = new Font("Segoe UI Semibold", 11.6f),
+                Font = new Font("Segoe UI Semibold", 11.4f),
                 ForeColor = _cOrange
             });
             hdr.Controls.Add(new Label
             {
-                Text = _ar ? "فحص مباشر لتعريفات ميدياتك وكوالكوم وسامسونج وآيفون وأندرويد وهواوي وسبريد وموتورولا وروكشيب وأول وينر"
-                           : "MediaTek, Qualcomm, Samsung, libusb-win32, UsbDk, Apple iTunes Mobile Device Support, ADB, Huawei COM 1.0, SPD, Motorola, Rockchip & AllWinner",
+                Text = _ar ? "فحص مباشر + جميع إصدارات ميدياتك وكوالكوم وسبريد وهواوي وروكشيب وسامسونج وآيفون وأندرويد وموتورولا (اضغط أي تعريف لفتح ملف التثبيت الخاص به)"
+                           : "Live health check + all merged MediaTek, Qualcomm, SPD, Huawei, Rockchip, Samsung, Apple, LibUSB, UsbDk, AllWinner, Google ADB & Motorola setups",
                 UseMnemonic = false,
                 RightToLeft = _ar ? RightToLeft.Yes : RightToLeft.No,
                 TextAlign = ContentAlignment.MiddleLeft,
                 Location = new Point(16, 33),
                 Size = new Size(formW - 32, 20),
-                Font = new Font("Segoe UI", 8.1f),
+                Font = new Font("Segoe UI", 8.0f),
                 ForeColor = _cMuted
             });
 
@@ -529,34 +530,35 @@ namespace iBogy
             DisposeChildControls(_listPanel);
 
             int okCnt = 0, warnCnt = 0, missCnt = 0;
+            HashSet<string> missingFamilies = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             foreach (SystemTasks.MobileDriverHealthItem it in _items)
             {
                 if (it.State == "OK") okCnt++;
-                else if (it.State == "WARN") warnCnt++;
-                else missCnt++;
+                else if (it.State == "WARN") { warnCnt++; missingFamilies.Add(string.IsNullOrEmpty(it.Family) ? it.Key : it.Family); }
+                else { missCnt++; missingFamilies.Add(string.IsNullOrEmpty(it.Family) ? it.Key : it.Family); }
             }
 
-            int needFixCnt = warnCnt + missCnt;
+            int needFixCnt = missingFamilies.Count;
             _summaryAccent = (needFixCnt == 0) ? _cGreen : (missCnt > 0 ? _cRed : _cAmber);
             _summaryPanel.Invalidate();
 
             if (_ar)
             {
                 _lblSummary.Text = needFixCnt == 0
-                    ? string.Format("ممتاز! جميع تعريفات وخدمات الموبايل ({0}) مثبّتة وتعمل بشكل سليم!", okCnt)
-                    : string.Format("مثبّت ويعمل: {0}   |   يحتاج إصلاح خدمة: {1}   |   غير مثبّت: {2}   — اضغط إصلاح بالأسفل!", okCnt, warnCnt, missCnt);
+                    ? string.Format("ممتاز! جميع تعريفات وخدمات الموبايل مثبّتة وتعمل سليم ({0} إصدار جاهز لفتح السيت أب في أي وقت)!", _items.Count)
+                    : string.Format("إجمالي الإصدارات: {0}  |  مثبّت: {1}  |  ناقص/يحتاج إصلاح: {2} فئة — اضغط أي تعريف لفتح السيت أب!", _items.Count, okCnt, needFixCnt);
                 _btnFixAll.Text = needFixCnt > 0
-                    ? string.Format("إصلاح وتثبيت كل الناقص تلقائياً ({0})", needFixCnt)
+                    ? string.Format("تثبيت وإصلاح كل الفئات الناقصة ({0})", needFixCnt)
                     : "كل التعريفات مثبّتة وتعمل تمام!";
             }
             else
             {
                 _lblSummary.Text = needFixCnt == 0
-                    ? string.Format("All {0} mobile drivers & services are installed and healthy!", okCnt)
-                    : string.Format("Installed & OK: {0}  |  Needs Repair: {1}  |  Missing: {2}  — Click Auto-Fix below!", okCnt, warnCnt, missCnt);
+                    ? string.Format("All mobile driver families are installed & healthy ({0} setups ready to launch anytime)!", _items.Count)
+                    : string.Format("Total Setups: {0}  |  Installed: {1}  |  Missing/Repair Needed: {2} family(s) — Click any row to open Setup!", _items.Count, okCnt, needFixCnt);
                 _btnFixAll.Text = needFixCnt > 0
-                    ? string.Format("Auto-Fix All Missing / Broken ({0})", needFixCnt)
-                    : "All Drivers Healthy!";
+                    ? string.Format("Install / Repair Missing Families ({0})", needFixCnt)
+                    : "All Driver Families Healthy!";
             }
             _btnFixAll.Enabled = !_busy && (needFixCnt > 0);
             _btnFixAll.BackColor = (needFixCnt > 0) ? _cGreen : _cSlate;
@@ -633,8 +635,8 @@ namespace iBogy
                 row.Controls.Add(lblDet);
 
                 string btnTxt = _ar
-                    ? (isOk ? "إعادة تثبيت" : (isWarn ? "إصلاح الآن" : "تثبيت الآن"))
-                    : (isOk ? "Reinstall" : (isWarn ? "Repair Now" : "Install Now"));
+                    ? (isOk ? "فتح السيت أب" : (isWarn ? "إصلاح الآن" : "تثبيت (سيت أب)"))
+                    : (isOk ? "Open Setup" : (isWarn ? "Repair Now" : "Install Setup"));
                 Color btnCol = isOk ? _cSlate : (isWarn ? _cOrange : _cGreen);
 
                 Button btnRow = MakeBtnWithFont(btnTxt, btnX, 9, 110, 28, btnCol, _fRowBtn);
@@ -679,9 +681,21 @@ namespace iBogy
         {
             if (_busy) return;
             List<string> keys = new List<string>();
+            HashSet<string> seenFam = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             foreach (SystemTasks.MobileDriverHealthItem it in _items)
             {
-                if (it.State != "OK") keys.Add(it.Key);
+                if (it.State == "OK") continue;
+                string fam = string.IsNullOrEmpty(it.Family) ? it.Key : it.Family;
+                if (it.IsPrimaryInFamily && seenFam.Add(fam))
+                    keys.Add(it.Key);
+            }
+            // Fallback in case a non-primary item was the only one in its family
+            foreach (SystemTasks.MobileDriverHealthItem it in _items)
+            {
+                if (it.State == "OK") continue;
+                string fam = string.IsNullOrEmpty(it.Family) ? it.Key : it.Family;
+                if (seenFam.Add(fam))
+                    keys.Add(it.Key);
             }
             if (keys.Count == 0) return;
 

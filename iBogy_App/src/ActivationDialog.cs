@@ -8,6 +8,11 @@ namespace iBogy
     public class ActivationDialog : Form
     {
         public ActivationDialog(AppConfig config, bool isActivated, Icon icon, bool darkMode, bool arabicMode)
+            : this(config, isActivated, icon, darkMode, arabicMode, false)
+        {
+        }
+
+        public ActivationDialog(AppConfig config, bool isActivated, Icon icon, bool darkMode, bool arabicMode, bool isExitPrompt)
         {
             bool ar = arabicMode;
             Color cOrange   = Color.FromArgb(255, 102, 0);
@@ -54,9 +59,11 @@ namespace iBogy
             {
                 Text = ar
                     ? (isActivated ? "حالة الويندوز: النسخة مفعّلة حالياً على هذا الجهاز"
-                                   : "تنبيه: نسخة الويندوز غير مفعّلة حالياً على هذا الجهاز")
+                                   : (isExitPrompt ? "قبل الإغلاق: نسخة الويندوز غير مفعّلة على هذا الجهاز"
+                                                   : "تنبيه: نسخة الويندوز غير مفعّلة حالياً على هذا الجهاز"))
                     : (isActivated ? "Windows Status: Activated on this PC"
-                                   : "Notice: Windows is Currently Not Activated on this PC"),
+                                   : (isExitPrompt ? "Before Closing: Windows Is Not Activated on This PC"
+                                                   : "Notice: Windows is Currently Not Activated on this PC")),
                 UseMnemonic = false,
                 RightToLeft = ar ? RightToLeft.Yes : RightToLeft.No,
                 TextAlign = ContentAlignment.MiddleLeft,
@@ -69,8 +76,10 @@ namespace iBogy
             hdr.Controls.Add(new Label
             {
                 Text = ar
-                    ? "تفعيل أصلي آمن مرتبط بالماذربورد وحساب مايكروسوفت بدون أي برامج تفعيل ضارة"
-                    : "Official genuine digital license linked to your Motherboard & Microsoft Account",
+                    ? (isActivated ? "تفعيل أصلي آمن مرتبط بالماذربورد وحساب مايكروسوفت بدون أي برامج تفعيل ضارة"
+                                   : "تقدر تتأكد بنفسك من إعدادات الويندوز الرسمية بالضغط على الزرار الأزرق بالأسفل")
+                    : (isActivated ? "Official genuine digital license linked to your Motherboard & Microsoft Account"
+                                   : "Click the blue button below to verify your activation status directly inside Windows Settings"),
                 UseMnemonic = false,
                 RightToLeft = ar ? RightToLeft.Yes : RightToLeft.No,
                 TextAlign = ContentAlignment.MiddleLeft,
@@ -136,7 +145,7 @@ namespace iBogy
             Controls.Add(btnWa);
 
             Button btnWinAct = MakeBtn(
-                ar ? "فتح شاشة التفعيل الرسمية في الويندوز" : "Open Official Windows Activation Settings",
+                ar ? "تأكد بنفسك: فتح شاشة تفعيل الويندوز في الإعدادات" : "Verify in Official Windows Activation Settings",
                 ar ? 148 : 16, 362, 428, 34, cBlue, 8.9f, ar);
             btnWinAct.Click += (s, e) =>
             {
@@ -145,8 +154,8 @@ namespace iBogy
             Controls.Add(btnWinAct);
 
             Button btnClose = MakeBtn(
-                ar ? "إغلاق" : "Close",
-                ar ? 16 : 454, 362, 122, 34, cSlate, 9.0f, ar);
+                ar ? (isExitPrompt ? "إغلاق البرنامج" : "إغلاق") : (isExitPrompt ? "Exit Program" : "Close"),
+                ar ? 16 : 454, 362, 122, 34, cSlate, 8.9f, ar);
             btnClose.Click += (s, e) => Close();
             Controls.Add(btnClose);
             CancelButton = btnClose;
