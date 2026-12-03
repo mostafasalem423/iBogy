@@ -1,12 +1,16 @@
 <div align="center">
 
-<img src="iBogy_App/assets/logo_dark.png" alt="iBOGY Logo" width="240" />
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="iBogy_App/assets/logo_dark_hd.png" />
+  <source media="(prefers-color-scheme: light)" srcset="iBogy_App/assets/logo_light_hd.png" />
+  <img src="iBogy_App/assets/logo_dark_hd.png" alt="iBOGY Logo" width="280" />
+</picture>
 
-# iBOGY Optimizer & Mobile Tech Toolkit (`2.1.3-Beta`)
+# iBOGY Optimizer & Mobile Tech Toolkit (`2.1.4-Beta`)
 
-**Portable Windows 10 / 11 Optimizer, Safe Windows Debloater, Virus Rescue & DLL Repair Utility, and Mobile Software Drivers Toolkit — `by BOGY`**
+**Portable Windows 10 / 11 Optimizer, Safe Windows Debloater, Virus Rescue & DLL Repair Utility, and Mobile Software Drivers Toolkit — by `Mostafa Salem (BOGY)`**
 
-**[Official Website](https://mostafasalem423.github.io/iBogy/)** • **[Direct Download (`iBogy.exe`)](https://github.com/mostafasalem423/iBogy/releases/latest/download/iBogy.exe)** • **[All Releases & SHA-256](https://github.com/mostafasalem423/iBogy/releases/latest)**
+**[Official Website (EN)](https://mostafasalem423.github.io/iBogy/)** • **[الموقع بالعربية (AR)](https://mostafasalem423.github.io/iBogy/ar/)** • **[Direct Download (`iBogy.exe`)](https://github.com/mostafasalem423/iBogy/releases/latest/download/iBogy.exe)** • **[All Releases & SHA-256](https://github.com/mostafasalem423/iBogy/releases/latest)**
 
 ![Platform](https://img.shields.io/badge/Platform-Windows%2010%20%7C%20Windows%2011-0078D6?style=flat-square)
 ![Framework](https://img.shields.io/badge/.NET%20Framework-4.x%20(Built--in)-512BD4?style=flat-square)
@@ -19,11 +23,13 @@
 
 ## Overview
 
-**iBOGY (`iBogy.exe`)** is a lightweight (~937 KB), standalone, portable C# WinForms desktop utility for **Windows 10** (including **LTSC / IoT Enterprise LTSC** and lite/modded builds) and **Windows 11**. It runs directly with zero installation and relies only on the `.NET Framework 4.x` already built into Windows.
+**iBOGY (`iBogy.exe`)** is a lightweight (~933 KB), standalone, portable C# WinForms desktop utility for **Windows 10** (including **LTSC / IoT Enterprise LTSC** and lite/modded builds) and **Windows 11**. It runs directly with zero installation and relies only on the `.NET Framework 4.x` already built into Windows.
 
 Designed for both everyday Windows post-install setup and mobile phone servicing workstations, iBOGY combines system optimization, safe debloating, Windows/virus recovery, hybrid offline/online app and runtime setup, and a dedicated live mobile USB driver health checker inside a clean **2-tab**, bilingual (**English LTR / Arabic RTL**), dual-theme (**Light / Dark**) interface.
 
-> **Licensing & Cost:** `iBOGY 2.1.3-Beta` is free under the MIT License, with no ads or paid locks. Optional donation options are provided inside the app for anyone who wishes to support ongoing updates. All supported apps, runtimes, and drivers are installed from their official upstream sources or designated local/cloud installers.
+> **Emergency / Safe Mode Fallback (`iBogy_Emergency_Repair.bat`):** If you encounter a severely damaged PC where Windows' built-in `.NET Framework 4.x` itself is broken or you are booting into **offline Safe Mode (no Wi-Fi)**, run the included zero-dependency [`iBogy_Emergency_Repair.bat`](iBogy_Emergency_Repair.bat) first — it automatically detects Safe Mode and Online/Offline status, unlocks malware policies, repairs `.NET` & core Windows files locally (`SFC` / offline `DISM` + local `Installers\` fallback), and hands off to `iBogy.exe`.
+
+> **Licensing & Cost:** `iBOGY 2.1.4-Beta` is free under the MIT License (`Copyright (c) 2026 Mostafa Salem (BOGY)`), with no ads or paid locks. Optional donation options are provided inside the app and website for anyone who wishes to support ongoing updates. All supported apps, runtimes, and drivers are installed from their official upstream sources or designated local/cloud installers.
 
 ---
 
@@ -47,7 +53,7 @@ Designed for both everyday Windows post-install setup and mobile phone servicing
 * **Quick Presets:** `Full Setup`, `Apps Only`, `Fix Lite Windows`, and dedicated `Virus Rescue & Repair`.
 * **System & Services Control:**
   * Creates a Windows System Restore Point (`iBogy_Optimizer_by_BOGY`) before making system changes.
-  * 3-way control (`Keep Current` / `Enable` / `Disable`) for **Windows Update** and **Windows Defender** (respects Windows Tamper Protection and never bypasses it).
+  * **Clean Security & Update Controls:** 3-way control for **Windows Update**, automatic **Enable & Repair Windows Defender / Firewall**, and direct shortcuts to official Windows Security UI (`windowsdefender://threatsettings` & `windowsdefender://network`) whenever you choose to pause protection manually (respects Windows Tamper Protection and uses zero Base64 / zero hidden scripts).
   * **Fix Stopped Windows Services (LTSC / Modded Builds):** Clears restrictive ISO policies (`DisableMSI`, `DisableCMD`, `DisableRegistryTools`, `DisableTaskMgr`, `RemoveWindowsStore`), inspects and repairs **37 core Windows services**, ensures Windows Test Mode is turned OFF (`bcdedit /set TESTSIGNING OFF`), and automatically bootstraps `winget` (`VCLibs` + `Microsoft.UI.Xaml` + `aka.ms/getwinget`) if missing.
   * **Windows 11 & Desktop Tweaks:** Enables the classic full right-click menu and taskbar clock seconds on Windows 11, hides Start Menu recommendations/ads while keeping your custom **Start Menu layout**, **Default Apps / file associations**, **File Explorer Recent Files**, and **Widgets** intact, refreshes shell icons cleanly, and activates the **Ultimate Performance** power plan on **Desktop PCs only** (automatically skipped on laptops/battery devices).
   * **Egypt Region, Arabic (101) Keyboard & Cairo Clock:** Configures `(UTC+02:00) Cairo`, NTP sync (`time.windows.com`), `en-US` + `ar-EG (Arabic 101)` keyboards, Arabic strict spelling rules, optional `ar-EG` non-Unicode system locale, Welcome Screen / New User copy, and official Arabic/English Language Features on Demand via `DISM`.
@@ -90,7 +96,7 @@ Dedicated workspace built for mobile phone software repair technicians:
   * **`Add Safe Program Folder...`:** Allows excluding a single trusted program folder while blocking unsafe broad paths (whole drives like `C:\`/`D:\`, `Windows`, `Program Files`, `Desktop`, `Downloads`, `Temp`, `Startup`).
   * **`Saved Removed Exclusions Archive`:** Permanently stores removed exclusions in `C:\ProgramData\iBogy\defender_exclusions_backup.json` so technicians can restore trusted tools in one click after running a Full Scan.
   * **`Manual Exclusion Steps (Text)`:** Opens a compact, text-only 5-step guide for Windows 10 & Windows 11 with a shortcut to Windows Security settings.
-  * **Live Windows Firewall Controls:** Displays real-time Firewall status and provides one-click `Enable Firewall` / `Disable Firewall` across Domain, Private, and Public profiles.
+  * **Live Windows Firewall Controls:** Displays real-time Firewall status with one-click `Enable Firewall` repair and direct `Firewall Settings` shortcut to official Windows Security UI.
 
 ---
 
@@ -105,7 +111,7 @@ Designed to recover virus-damaged systems without reinstalling Windows when feas
 ---
 
 ### 4. Built-In Auto-Update, Safety & Privacy
-* **Automatic Update Check & Safe Self-Updater:** Silently checks GitHub Releases on startup (plus a one-click **Check Update** header button). When a newer release is found, iBOGY displays release notes and can download the new `iBogy.exe`, verify its PE header and official **SHA-256** checksum, safely swap the binary with automatic `.bak` rollback, and relaunch itself automatically.
+* **Automatic Update Check & Verified Direct Downloader:** Silently checks GitHub Releases on startup (plus a one-click **Check Update** header button). When a newer release is found, iBOGY displays release notes, downloads the new verified EXE directly alongside `iBogy.exe` (or `Downloads`), verifies its PE header and official **SHA-256** checksum, and opens Windows Explorer pointing straight to the verified file (zero hidden scripts).
 * **Zero Accidental Restarts:** Completion dialogs default to **"OK — Close Without Restarting (Safe)"**. Any restart initiated by the user passes through a 2-stage safeguard (Red Warning defaulting to Cancel + a live 15-second cancellable countdown).
 * **Third-Party Antivirus Aware:** Pre-start antivirus checks query Windows Security Center (`SecurityCenter2`) so PCs protected by Kaspersky, ESET, Bitdefender, or other active antivirus suites are recognized as protected without false alarms.
 * **Local Timestamped Logs:** Saved to `Logs\iBogy_YYYYMMDD_HHmmss.log` using invariant Gregorian timestamps (automatically falls back to `%TEMP%\iBogy_Logs` when run from read-only media).
