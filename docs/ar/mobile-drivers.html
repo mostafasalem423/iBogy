@@ -1,0 +1,283 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="google-site-verification" content="2Z2i4WSpS3f9L0P5VJc-Etjv_abhC2iuTH_WaWvIjZU" />
+  <title>تعريفات صيانة الموبايل وإصلاح كابل USB (24 تعريفاً) — iBOGY</title>
+  <meta name="description" content="جميع تعريفات صيانة الموبايل (24 تعريفاً): ميدياتك، كوالكوم 9008، سبريد، سامسونج، آيفون iTunes، هواوي، ADB، حل فصل كابل USB وتعطيل التوقيع بدون Test Mode." />
+  <meta name="author" content="مصطفى سالم (بوجي) — Mostafa Salem (BOGY)" />
+  <meta name="robots" content="index, follow, max-image-preview:large" />
+  <meta name="theme-color" content="#0f1117" />
+
+  <link rel="canonical" href="https://mostafasalem423.github.io/iBogy/ar/mobile-drivers.html" />
+  <link rel="alternate" hreflang="ar" href="https://mostafasalem423.github.io/iBogy/ar/mobile-drivers.html" />
+  <link rel="alternate" hreflang="en" href="https://mostafasalem423.github.io/iBogy/mobile-drivers.html" />
+  <link rel="alternate" hreflang="x-default" href="https://mostafasalem423.github.io/iBogy/mobile-drivers.html" />
+
+  <link rel="icon" href="../favicon.ico" sizes="any" />
+  <link rel="icon" type="image/png" sizes="192x192" href="../assets/icon-192.png" />
+  <link rel="apple-touch-icon" href="../assets/apple-touch-icon.png" />
+
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800&display=swap" rel="stylesheet" />
+
+  <meta property="og:type" content="article" />
+  <meta property="og:site_name" content="أداة iBOGY" />
+  <meta property="og:url" content="https://mostafasalem423.github.io/iBogy/ar/mobile-drivers.html" />
+  <meta property="og:title" content="مجموعة تعريفات صيانة الموبايل الكاملة (24 تعريفاً) وحل فصل كابل USB — iBOGY" />
+  <meta property="og:description" content="فحص مباشر وتثبيت تفاعلي لتعريفات ميدياتك وكوالكوم 9008 وسبريد وسامسونج وآيفون وهواوي وروكشيب و ADB مع حل فصل الكابل وتعطيل توقيع التعريفات بدون Test Mode." />
+  <meta property="og:image" content="https://mostafasalem423.github.io/iBogy/assets/og-card-ar.png" />
+  <meta property="og:image:width" content="1200" />
+  <meta property="og:image:height" content="630" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:image" content="https://mostafasalem423.github.io/iBogy/assets/og-card-ar.png" />
+
+  <link rel="stylesheet" href="../assets/site.css" />
+
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@graph": [
+      {
+        "@type": "BreadcrumbList",
+        "itemListElement": [
+          { "@type": "ListItem", "position": 1, "name": "أداة iBOGY الرئيسية", "item": "https://mostafasalem423.github.io/iBogy/ar/" },
+          { "@type": "ListItem", "position": 2, "name": "تعريفات صيانة الموبايل وإصلاح كابل USB", "item": "https://mostafasalem423.github.io/iBogy/ar/mobile-drivers.html" }
+        ]
+      },
+      {
+        "@type": "FAQPage",
+        "mainEntity": [
+          {
+            "@type": "Question",
+            "name": "كيف تعطّل أداة iBOGY توقيع التعريفات بدون ظهور علامة Test Mode على الشاشة؟",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "تطبّق الأداة الأوامر الثلاثة معاً: bcdedit /set nointegritychecks ON و bcdedit /set loadoptions DISABLE_INTEGRITY_CHECKS و bcdedit /set TESTSIGNING OFF، فتعمل تعريفات الصيانة غير الموقّعة بسلاسة مع إبقاء Test Mode مغلقاً."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "لماذا يفصل الموبايل ويتصل باستمرار على كابل USB في نسخ الويندوز المعدّلة؟",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "لأن النسخ الخفيفة غالباً ما تعطّل خدمات PlugPlay و DeviceInstall و DsmSvc و ShellHWDetection و WudfSvc وتفعّل وضع توفير الطاقة لمنافذ USB. زر إصلاح فصل الموبايل بالكابل في iBOGY يصلح الخدمات الخمس ويوقف نوم المنافذ بضغطة واحدة."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "كيف تحل الأداة مشكلة توقف خدمة Apple Mobile Device أو خطأ iTunes 1603؟",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "تكتشف iBOGY وجود نسخة iTunes الخاصة بمتجر مايكروسوفت وتزيلها تلقائياً لأنها تتعارض مع خدمات السوفت وير، ثم تفتح تثبيت نسخة سطح المكتب 64-بت الرسمية بخدمة Apple Mobile Device Service كاملة."
+            }
+          }
+        ]
+      }
+    ]
+  }
+  </script>
+</head>
+<body>
+  <header class="site-header">
+    <div class="wrap header-inner">
+      <a class="brand-link" href="./">
+        <img src="../assets/logo-dark.png" alt="شعار أداة iBOGY" width="108" height="46" />
+        <span class="brand-sub"><strong>أداة <bdi>iBOGY</bdi></strong>تطوير مصطفى سالم (بوجي)</span>
+      </a>
+      <nav class="main-nav" aria-label="القائمة الرئيسية">
+        <a class="nav-item" href="./">الرئيسية</a>
+        <a class="nav-item" href="windows-debloater.html">حذف الزوائد و <bdi>LTSC</bdi></a>
+        <a class="nav-item" href="virus-rescue.html">إنقاذ الفيروسات</a>
+        <a class="nav-item active" href="mobile-drivers.html">تعريفات الموبايل</a>
+        <a class="nav-item" href="./#donate">ادعم البرنامج</a>
+      </nav>
+      <div class="header-actions">
+        <a class="btn btn-teal btn-sm" href="../mobile-drivers.html" lang="en" dir="ltr">English</a>
+        <a class="btn btn-orange btn-sm" href="https://github.com/mostafasalem423/iBogy/releases/latest/download/iBogy.exe">تحميل الآن</a>
+      </div>
+    </div>
+  </header>
+
+  <main class="wrap">
+    <nav class="breadcrumb" aria-label="مسار التنقل">
+      <a href="./">أداة <bdi>iBOGY</bdi> الرئيسية</a> &lsaquo; <span aria-current="page">تعريفات صيانة الموبايل وإصلاح كابل <bdi>USB</bdi></span>
+    </nav>
+
+    <section class="hero">
+      <span class="hero-eyebrow">24 تعريفاً مدمجاً (<bdi>v1 / v2 / v3</bdi>) &bull; فحص مباشر &bull; إصلاح كابل <bdi>USB</bdi> وتوقيع التعريفات</span>
+      <h1>مجموعة <span class="accent">تعريفات صيانة الموبايل</span> الكاملة وإصلاح فصل كابل <bdi>USB</bdi></h1>
+      <p class="hero-lead">
+        قسم متكامل صمّمه فني صيانة موبايل ليجمع كل ما تحتاجه على جهاز السوفت وير: فحص مباشر لحالة التعريفات، فتح ملف التثبيت التفاعلي (<bdi>Setup</bdi>) لأي تعريف بضغطة واحدة،
+        حل مشكلة فصل الموبايل على الكابل في النسخ المعدّلة، وتعطيل توقيع التعريفات بدون ظهور علامة <bdi>Test Mode</bdi>.
+      </p>
+      <div class="cta-row">
+        <a class="btn btn-green" href="https://github.com/mostafasalem423/iBogy/releases/latest/download/iBogy.exe">تحميل <bdi>iBogy.exe</bdi> مجاناً</a>
+        <a class="btn btn-slate" href="./#screenshots">شاهد صور التبويب الثاني &larr;</a>
+      </div>
+    </section>
+
+    <!-- جدول الـ 24 تعريفاً -->
+    <section>
+      <div class="section-head">
+        <h2>جدول التعريفات الكامل (24 تعريفاً مدمجاً داخل <bdi>iBOGY</bdi>)</h2>
+        <p>من التبويب الثاني &larr; <strong>فحص حالة التعريفات وإصلاح الناقص</strong>، اضغط على أي تعريف لفتح ملف التثبيت الخاص به مباشرة، أو اضغط الإصلاح التلقائي الذكي.</p>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>المعالج / الشركة</th>
+              <th>الإصدارات المدمجة داخل <bdi>iBOGY</bdi></th>
+              <th>مجال الاستخدام في السوفت وير</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><strong>ميدياتك (<bdi>MediaTek</bdi>)</strong></td>
+              <td><bdi>v1</bdi> (<bdi>QcomMtk 4.0.1.6</bdi>) &bull; <bdi>v2</bdi> (<bdi>Preloader</bdi>) &bull; <bdi>v3</bdi> (<bdi>MTK SP</bdi>) &bull; <bdi>v4</bdi> (نوكيا <bdi>MTK</bdi>) &bull; <bdi>v5</bdi> (<bdi>VCOM / BROM</bdi>) &bull; <bdi>v6</bdi> (أوبو / <bdi>MTK CDC</bdi>)</td>
+              <td>أوضاع <bdi>Preloader / BROM / DA</bdi> وبرامج <bdi>SP Flash Tool</bdi> و <bdi>UnlockTool</bdi> و <bdi>EFT</bdi> و <bdi>Chimera</bdi> لهواتف شاومي وأوبو وإنفينكس وتكنو.</td>
+            </tr>
+            <tr>
+              <td><strong>كوالكوم (<bdi>Qualcomm</bdi>)</strong></td>
+              <td><bdi>v1</bdi> (<bdi>QDLoader 9008</bdi>) &bull; <bdi>v2</bdi> (<bdi>QUD 10049.36</bdi>) &bull; <bdi>v3</bdi> (<bdi>EFT</bdi> شامل)</td>
+              <td>وضع <bdi>EDL 9008</bdi> وتفليش <bdi>QFIL / Mi Flash</bdi> وفك الحماية وإصلاح السوفت وير.</td>
+            </tr>
+            <tr>
+              <td><strong>سبريد ويونيسوك (<bdi class="nowrap">SPD / Unisoc</bdi>)</strong></td>
+              <td><bdi>v1</bdi> (<bdi>R4.24.2705</bdi>) &bull; <bdi>v2</bdi> (<bdi>EFT</bdi>) &bull; <bdi>v3</bdi> (نوكيا <bdi>SPD</bdi>)</td>
+              <td>تفليش فلاشات <bdi>PAC</bdi> وأوضاع التشخيص لأجهزة سبريد ويونيسوك.</td>
+            </tr>
+            <tr>
+              <td><strong>هواوي وهونر (<bdi>Huawei</bdi>)</strong></td>
+              <td><bdi>v1</bdi> (<bdi>HiSuite USB</bdi>) &bull; <bdi>v2</bdi> (<bdi>USB COM 1.0</bdi>)</td>
+              <td>أوضاع التست بوينت <bdi>USB COM 1.0</bdi> و <bdi>Fastboot</bdi> وبرامج السوفت وير لهواوي.</td>
+            </tr>
+            <tr>
+              <td><strong>روكشيب (<bdi>Rockchip</bdi>)</strong></td>
+              <td><bdi>v1</bdi> (<bdi>Driver Assistant 4.1</bdi>) &bull; <bdi>v2</bdi> (<bdi>Driver Assistant 5.1.1</bdi>)</td>
+              <td>تفليش التابلت وأجهزة <bdi>TV Box</bdi> في أوضاع <bdi>Loader / MaskROM</bdi>.</td>
+            </tr>
+            <tr>
+              <td><strong>سامسونج (<bdi>Samsung</bdi>)</strong></td>
+              <td>تعريف سامسونج الرسمي (<bdi>Smart Switch USB</bdi>)</td>
+              <td>وضع الداونلود (<bdi>Odin</bdi>) والمودم و <bdi>MTP</bdi> و <bdi>ADB</bdi>.</td>
+            </tr>
+            <tr>
+              <td><strong>آبل آيفون (<bdi>Apple iPhone</bdi>)</strong></td>
+              <td><bdi>iTunes 64-bit</bdi> وخدمة <bdi>Apple Mobile Device Support</bdi> (مع حذف تلقائي لنسخة المتجر المتعارضة)</td>
+              <td>أوضاع <bdi>DFU</bdi> والريكفري وبرامج <bdi>3uTools</bdi> و <bdi>iTunes</bdi> وخدمات دعم الآيفون.</td>
+            </tr>
+            <tr>
+              <td><strong>جوجل أندرويد (<bdi>ADB</bdi>)</strong></td>
+              <td>تعريف <bdi>Google Android USB INF</bdi> مع أدوات <bdi>ADB / Fastboot</bdi></td>
+              <td>أوامر <bdi>ADB</bdi> و <bdi>Fastboot</bdi> وفتح البوتلودر لجميع أجهزة أندرويد.</td>
+            </tr>
+            <tr>
+              <td><strong>موتورولا (<bdi>Motorola</bdi>)</strong></td>
+              <td>تعريف موتورولا الرسمي (<bdi>Motorola Mobile USB</bdi>)</td>
+              <td>وضع <bdi>Fastboot</bdi> وتفليش أجهزة موتورولا.</td>
+            </tr>
+            <tr>
+              <td><strong><bdi>LibUSB-Win32</bdi></strong></td>
+              <td>تعريف فلتر التوصيل (<bdi><code>libusb0.sys</code></bdi>)</td>
+              <td>تخطي حماية <bdi>BROM</bdi> وربط دونجلات وبوكسات الصيانة.</td>
+            </tr>
+            <tr>
+              <td><strong><bdi>UsbDk</bdi></strong></td>
+              <td>تعريف بوت ميدياتك (<bdi>UsbDk 64-bit</bdi>) مع فحص وإصلاح الخدمة لو معطّلة</td>
+              <td>الاتصال المباشر بمنافذ <bdi>USB</bdi> لأدوات <bdi>MediaTek BROM</bdi>.</td>
+            </tr>
+            <tr>
+              <td><strong>أول وينر (<bdi>AllWinner</bdi>)</strong></td>
+              <td>تعريف أول وينر (<bdi><code>usbdrv</code></bdi>)</td>
+              <td>تفليش أجهزة التابلت عبر <bdi>PhoenixSuit / LiveSuit</bdi>.</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- أدوات حل مشاكل فنيي الصيانة -->
+    <section>
+      <div class="section-head">
+        <h2>أدوات متخصصة لفنيي السوفت وير داخل التبويب الثاني</h2>
+      </div>
+      <div class="grid-2">
+        <article class="card">
+          <h3>تعطيل توقيع التعريفات بدون <bdi>Test Mode</bdi></h3>
+          <p>على عكس الأدوات التي تترك علامة <bdi>Test Mode</bdi> المزعجة وتسبّب مشاكل للألعاب، تطبّق أداة <bdi>iBOGY</bdi> الأوامر الثلاثة القياسية معاً:</p>
+          <div class="code-block">bcdedit /set nointegritychecks ON<br />bcdedit /set loadoptions DISABLE_INTEGRITY_CHECKS<br />bcdedit /set TESTSIGNING OFF</div>
+          <p>مع زر فوري لـ <strong>إرجاع حماية التعريفات وإخفاء وضع الاختبار</strong>، وزر الدخول لشاشة الإقلاع الزرقاء (<bdi>F7</bdi>) مع الفتح التلقائي للبرنامج.</p>
+        </article>
+
+        <article class="card">
+          <h3>إصلاح فصل الموبايل أثناء التوصيل بالكابل</h3>
+          <p>يحل مشكلة تكرار صوت التوصيل والفصل أثناء تبديل أوضاع <bdi>MTK Preloader &rarr; BROM</bdi> و <bdi>Qualcomm 9008</bdi> و <bdi>iPhone DFU</bdi>:</p>
+          <ul>
+            <li>إصلاح الخدمات الخمس الأساسية لمنافذ <bdi>USB</bdi>: <bdi><code>PlugPlay</code></bdi>، <bdi><code>DeviceInstall</code></bdi>، <bdi><code>DsmSvc</code></bdi>، <bdi><code>ShellHWDetection</code></bdi>، و <bdi><code>WudfSvc</code></bdi>.</li>
+            <li>إيقاف وضع توفير الطاقة ونوم منافذ <bdi>USB</bdi> تلقائياً.</li>
+            <li>أداة <strong>فك تعليقة منفذ الموبايل</strong> لإعادة تنشيط المنافذ المعلّقة فوراً.</li>
+          </ul>
+        </article>
+
+        <article class="card">
+          <h3>استثناء برامج الصيانة بأمان مع بقاء الحماية مفعّلة</h3>
+          <p>لا حاجة لإيقاف مضاد الفيروسات بالكامل وتعريض جهاز المحل للخطر:</p>
+          <ul>
+            <li>يكتشف البرنامج تلقائياً مجلدات أدوات الصيانة المثبّتة ويضيفها للاستثناءات الآمنة مع بقاء الحماية الفورية مفعّلة.</li>
+            <li>إضافة أي مجلد برنامج يدوياً بضغطة واحدة، وإدارة كل الاستثناءات من <strong>أرشيف الاستثناءات المحذوفة والاسترجاع</strong>.</li>
+          </ul>
+        </article>
+
+        <article class="card">
+          <h3>فحص فوري دقيق بدون أخطاء وهمية</h3>
+          <p>تفحص الأداة مخزن تعريفات الويندوز الفعلي (<bdi><code>DriverStore\FileRepository</code></bdi>) في أقل من 25 ملّي ثانية، وتفحص حالة خدمتي <bdi>Apple Mobile Device</bdi> و <bdi>UsbDk</bdi> وتنبهك فوراً لوجود نسخة <bdi>iTunes</bdi> المتعارضة من المتجر.</p>
+        </article>
+      </div>
+    </section>
+
+    <section>
+      <div class="section-head">
+        <h2>الأسئلة الشائعة</h2>
+      </div>
+      <div class="faq-list">
+        <details>
+          <summary>كيف أعطّل توقيع التعريفات بدون ظهور كلمة <bdi>Test Mode</bdi> على سطح المكتب؟</summary>
+          <p>افتح التبويب الثاني (<strong>فنيين صيانة الموبايل</strong>) واضغط <strong>تعطيل توقيع التعريفات والفتح التلقائي</strong>؛ ستقوم الأداة بتفعيل <bdi><code>nointegritychecks</code></bdi> و <bdi><code>DISABLE_INTEGRITY_CHECKS</code></bdi> مع إبقاء <bdi><code>TESTSIGNING OFF</code></bdi>.</p>
+        </details>
+        <details>
+          <summary>لماذا تظهر رسالة توقف خدمة <bdi>Apple Mobile Device</bdi> أو خطأ <bdi>1603</bdi> عند تثبيت <bdi>iTunes</bdi>؟</summary>
+          <p>غالباً بسبب تثبيت نسخة <bdi>iTunes</bdi> من متجر مايكروسوفت التي تتعارض مع خدمات السوفت وير. تقوم أداة <bdi>iBOGY</bdi> بحذف نسخة المتجر تلقائياً قبل فتح تثبيت نسخة سطح المكتب 64-بت الكاملة.</p>
+        </details>
+        <details>
+          <summary>هل يمكنني استخدام مجلد التعريفات المحلي الخاص بي بدون إنترنت؟</summary>
+          <p>نعم تماماً؛ ضع مجلد <bdi><code>Drivers</code></bdi> بجانب <bdi><code>iBogy.exe</code></bdi> (أو دع الأداة تحمّل حزمة الـ 24 تعريفاً المدمجة مرة واحدة) ويمكنك فتحه في أي وقت عبر زر <strong>فتح مجلد التعريفات المحلي</strong>.</p>
+        </details>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="wrap">
+      <div class="footer-grid">
+        <div>
+          <strong style="color:#fff;">أداة <bdi>iBOGY</bdi> لتظبيط الويندوز وصيانة الموبايل</strong><br />
+          تطوير <strong>مصطفى سالم (بوجي)</strong> — <bdi>Mostafa Salem (BOGY)</bdi> &bull; رخصة <bdi>MIT</bdi>
+        </div>
+        <div class="footer-links">
+          <a href="./">الرئيسية</a>
+          <a href="windows-debloater.html">حذف الزوائد و <bdi>LTSC</bdi></a>
+          <a href="virus-rescue.html">إنقاذ الفيروسات</a>
+          <a href="mobile-drivers.html">تعريفات الموبايل</a>
+          <a href="../mobile-drivers.html" lang="en" dir="ltr">English Version</a>
+          <a href="https://github.com/mostafasalem423/iBogy/issues" target="_blank" rel="noopener">الإبلاغ عن مشكلة</a>
+        </div>
+      </div>
+    </div>
+  </footer>
+  <script src="../assets/site.js" defer></script>
+</body>
+</html>

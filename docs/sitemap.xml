@@ -1,9 +1,79 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"
+        xmlns:xhtml="http://www.w3.org/1999/xhtml">
   <url>
     <loc>https://mostafasalem423.github.io/iBogy/</loc>
+    <xhtml:link rel="alternate" hreflang="en" href="https://mostafasalem423.github.io/iBogy/" />
+    <xhtml:link rel="alternate" hreflang="ar" href="https://mostafasalem423.github.io/iBogy/ar/" />
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://mostafasalem423.github.io/iBogy/" />
     <lastmod>2026-12-03</lastmod>
     <changefreq>weekly</changefreq>
     <priority>1.0</priority>
+  </url>
+  <url>
+    <loc>https://mostafasalem423.github.io/iBogy/ar/</loc>
+    <xhtml:link rel="alternate" hreflang="ar" href="https://mostafasalem423.github.io/iBogy/ar/" />
+    <xhtml:link rel="alternate" hreflang="en" href="https://mostafasalem423.github.io/iBogy/" />
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://mostafasalem423.github.io/iBogy/" />
+    <lastmod>2026-12-03</lastmod>
+    <changefreq>weekly</changefreq>
+    <priority>1.0</priority>
+  </url>
+
+  <url>
+    <loc>https://mostafasalem423.github.io/iBogy/windows-debloater.html</loc>
+    <xhtml:link rel="alternate" hreflang="en" href="https://mostafasalem423.github.io/iBogy/windows-debloater.html" />
+    <xhtml:link rel="alternate" hreflang="ar" href="https://mostafasalem423.github.io/iBogy/ar/windows-debloater.html" />
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://mostafasalem423.github.io/iBogy/windows-debloater.html" />
+    <lastmod>2026-12-03</lastmod>
+    <changefreq>weekly</changefreq>
+    <priority>0.9</priority>
+  </url>
+  <url>
+    <loc>https://mostafasalem423.github.io/iBogy/ar/windows-debloater.html</loc>
+    <xhtml:link rel="alternate" hreflang="ar" href="https://mostafasalem423.github.io/iBogy/ar/windows-debloater.html" />
+    <xhtml:link rel="alternate" hreflang="en" href="https://mostafasalem423.github.io/iBogy/windows-debloater.html" />
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://mostafasalem423.github.io/iBogy/windows-debloater.html" />
+    <lastmod>2026-12-03</lastmod>
+    <changefreq>weekly</changefreq>
+    <priority>0.9</priority>
+  </url>
+
+  <url>
+    <loc>https://mostafasalem423.github.io/iBogy/virus-rescue.html</loc>
+    <xhtml:link rel="alternate" hreflang="en" href="https://mostafasalem423.github.io/iBogy/virus-rescue.html" />
+    <xhtml:link rel="alternate" hreflang="ar" href="https://mostafasalem423.github.io/iBogy/ar/virus-rescue.html" />
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://mostafasalem423.github.io/iBogy/virus-rescue.html" />
+    <lastmod>2026-12-03</lastmod>
+    <changefreq>weekly</changefreq>
+    <priority>0.9</priority>
+  </url>
+  <url>
+    <loc>https://mostafasalem423.github.io/iBogy/ar/virus-rescue.html</loc>
+    <xhtml:link rel="alternate" hreflang="ar" href="https://mostafasalem423.github.io/iBogy/ar/virus-rescue.html" />
+    <xhtml:link rel="alternate" hreflang="en" href="https://mostafasalem423.github.io/iBogy/virus-rescue.html" />
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://mostafasalem423.github.io/iBogy/virus-rescue.html" />
+    <lastmod>2026-12-03</lastmod>
+    <changefreq>weekly</changefreq>
+    <priority>0.9</priority>
+  </url>
+
+  <url>
+    <loc>https://mostafasalem423.github.io/iBogy/mobile-drivers.html</loc>
+    <xhtml:link rel="alternate" hreflang="en" href="https://mostafasalem423.github.io/iBogy/mobile-drivers.html" />
+    <xhtml:link rel="alternate" hreflang="ar" href="https://mostafasalem423.github.io/iBogy/ar/mobile-drivers.html" />
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://mostafasalem423.github.io/iBogy/mobile-drivers.html" />
+    <lastmod>2026-12-03</lastmod>
+    <changefreq>weekly</changefreq>
+    <priority>0.9</priority>
+  </url>
+  <url>
+    <loc>https://mostafasalem423.github.io/iBogy/ar/mobile-drivers.html</loc>
+    <xhtml:link rel="alternate" hreflang="ar" href="https://mostafasalem423.github.io/iBogy/ar/mobile-drivers.html" />
+    <xhtml:link rel="alternate" hreflang="en" href="https://mostafasalem423.github.io/iBogy/mobile-drivers.html" />
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://mostafasalem423.github.io/iBogy/mobile-drivers.html" />
+    <lastmod>2026-12-03</lastmod>
+    <changefreq>weekly</changefreq>
+    <priority>0.9</priority>
   </url>
 </urlset>

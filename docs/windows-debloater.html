@@ -1,0 +1,243 @@
+<!DOCTYPE html>
+<html lang="en" dir="ltr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="google-site-verification" content="2Z2i4WSpS3f9L0P5VJc-Etjv_abhC2iuTH_WaWvIjZU" />
+  <title>Windows 10/11 Debloater, LTSC Store &amp; Arabic Fix — iBOGY</title>
+  <meta name="description" content="Safely debloat Windows 10/11 without breaking Paint or WinRAR, install Microsoft Store on LTSC, repair 37 modded services, and fix garbled Arabic." />
+  <meta name="author" content="Mostafa Salem (BOGY)" />
+  <meta name="robots" content="index, follow, max-image-preview:large" />
+  <meta name="theme-color" content="#0f1117" />
+
+  <link rel="canonical" href="https://mostafasalem423.github.io/iBogy/windows-debloater.html" />
+  <link rel="alternate" hreflang="en" href="https://mostafasalem423.github.io/iBogy/windows-debloater.html" />
+  <link rel="alternate" hreflang="ar" href="https://mostafasalem423.github.io/iBogy/ar/windows-debloater.html" />
+  <link rel="alternate" hreflang="x-default" href="https://mostafasalem423.github.io/iBogy/windows-debloater.html" />
+
+  <link rel="icon" href="favicon.ico" sizes="any" />
+  <link rel="icon" type="image/png" sizes="192x192" href="assets/icon-192.png" />
+  <link rel="apple-touch-icon" href="assets/apple-touch-icon.png" />
+
+  <meta property="og:type" content="article" />
+  <meta property="og:site_name" content="iBOGY Toolkit" />
+  <meta property="og:url" content="https://mostafasalem423.github.io/iBogy/windows-debloater.html" />
+  <meta property="og:title" content="Safe Windows 10/11 Debloater, LTSC Microsoft Store &amp; Modded Services Fix" />
+  <meta property="og:description" content="Remove OneDrive &amp; bloatware safely, restore Microsoft Store &amp; winget on LTSC, repair 37 disabled services on Ghost Spectre/X-Lite, and fix garbled Arabic fonts." />
+  <meta property="og:image" content="https://mostafasalem423.github.io/iBogy/assets/og-card-en.png" />
+  <meta property="og:image:width" content="1200" />
+  <meta property="og:image:height" content="630" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:image" content="https://mostafasalem423.github.io/iBogy/assets/og-card-en.png" />
+
+  <link rel="stylesheet" href="assets/site.css" />
+
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@graph": [
+      {
+        "@type": "BreadcrumbList",
+        "itemListElement": [
+          { "@type": "ListItem", "position": 1, "name": "iBOGY Home", "item": "https://mostafasalem423.github.io/iBogy/" },
+          { "@type": "ListItem", "position": 2, "name": "Windows Debloater & LTSC Repair", "item": "https://mostafasalem423.github.io/iBogy/windows-debloater.html" }
+        ]
+      },
+      {
+        "@type": "FAQPage",
+        "mainEntity": [
+          {
+            "@type": "Question",
+            "name": "Which built-in Windows apps does iBOGY strictly protect during debloating?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "iBOGY strictly protects Paint, Snipping Tool, Sound Recorder, Calculator, Photos, Widgets, Phone Link, Microsoft Store, App Installer (winget), and media codecs (HEVC/HEIF/VP9/AV1) while removing OneDrive and adware apps."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "Can iBOGY install Microsoft Store and winget on Windows 10/11 LTSC?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "Yes. Click Install or Repair Microsoft Store or run the Fix Lite Windows preset to restore Store dependencies, re-register Microsoft Store, and restore winget cleanly."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "How does iBOGY fix garbled Arabic characters (????) in legacy Windows apps?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "Under Egypt, Arabic & Clock, iBOGY configures the Windows System Locale (Non-Unicode language) to Arabic (Egypt), sets Cairo timezone, adds Arabic 101 + English keyboards, and downloads missing Arabic/English Language Feature-on-Demand packs."
+            }
+          }
+        ]
+      }
+    ]
+  }
+  </script>
+</head>
+<body>
+  <header class="site-header">
+    <div class="wrap header-inner">
+      <a class="brand-link" href="./">
+        <img src="assets/logo-dark.png" alt="iBOGY Logo" width="108" height="46" />
+        <span class="brand-sub"><strong>iBOGY Toolkit</strong>by Mostafa Salem (BOGY)</span>
+      </a>
+      <nav class="main-nav" aria-label="Primary Navigation">
+        <a class="nav-item" href="./">Home</a>
+        <a class="nav-item active" href="windows-debloater.html">Debloater &amp; LTSC</a>
+        <a class="nav-item" href="virus-rescue.html">Virus Rescue</a>
+        <a class="nav-item" href="mobile-drivers.html">Mobile Drivers</a>
+        <a class="nav-item" href="./#donate">Support</a>
+      </nav>
+      <div class="header-actions">
+        <a class="btn btn-teal btn-sm" href="ar/windows-debloater.html" lang="ar" dir="rtl">العربية</a>
+        <a class="btn btn-orange btn-sm" href="https://github.com/mostafasalem423/iBogy/releases/latest/download/iBogy.exe">Download</a>
+      </div>
+    </div>
+  </header>
+
+  <main class="wrap">
+    <nav class="breadcrumb" aria-label="Breadcrumb">
+      <a href="./">iBOGY Home</a> &rsaquo; <span aria-current="page">Windows Debloater, LTSC Store &amp; Arabic Fix</span>
+    </nav>
+
+    <section class="hero">
+      <span class="hero-eyebrow">Safe Debloater &bull; LTSC &amp; Modded Windows Repair &bull; Zero Broken Preferences</span>
+      <h1>Safe <span class="accent">Windows 10/11 Debloater</span>, LTSC Store Repair &amp; Arabic Fix</h1>
+      <p class="hero-lead">
+        Aggressive scripts break Snipping Tool, Photos, Microsoft Store, or wipe your WinRAR file associations.
+        <strong>iBOGY</strong> strips bloatware cleanly, repairs 37 disabled services on lite/modded Windows, restores Store &amp; winget on LTSC, and tunes IPv4 networking safely.
+      </p>
+      <div class="cta-row">
+        <a class="btn btn-green" href="https://github.com/mostafasalem423/iBogy/releases/latest/download/iBogy.exe">Download iBogy.exe (Free)</a>
+        <a class="btn btn-slate" href="virus-rescue.html">Need Virus Rescue &amp; DLL Repair? &rarr;</a>
+      </div>
+    </section>
+
+    <section>
+      <div class="section-head">
+        <h2>What iBOGY Cleans — And What It Strictly Protects</h2>
+      </div>
+      <div class="grid-2">
+        <article class="card">
+          <h3>Safe Debloater (Zero Regrets)</h3>
+          <ul>
+            <li>Cleanly uninstalls <strong>OneDrive</strong> and refreshes Windows Shell icons so WinRAR / ZIP associations stay intact.</li>
+            <li>Removes unused pre-installed ad/bloat UWP packages and hides Start Menu ads &amp; Windows suggestions.</li>
+            <li><strong>Strictly protected:</strong> Paint, Snipping Tool, Sound Recorder, Calculator, Photos, Phone Link, Widgets, Microsoft Store, winget, and media codecs (HEVC/HEIF/VP9/AV1).</li>
+            <li>Restores the classic full right-click menu on Windows 11 while preserving your Start layout and personal preferences.</li>
+          </ul>
+        </article>
+
+        <article class="card">
+          <h3>LTSC, Ghost Spectre &amp; X-Lite Service Repair</h3>
+          <ul>
+            <li>Repairs <strong>37 essential Windows services</strong> commonly stripped or disabled on lite/modded builds (Windows Update, Store, AppX Deployment, Audio, Print, Bluetooth, Search, USB Plug-and-Play).</li>
+            <li>Automatically turns off stuck <strong>Test Mode</strong> (<code>bcdedit /set TESTSIGNING OFF</code>) during service &amp; system repair.</li>
+            <li><strong>One-Click Microsoft Store &amp; winget Repair:</strong> Installs or restores Store and App Installer cleanly on Windows 10/11 LTSC.</li>
+          </ul>
+        </article>
+
+        <article class="card">
+          <h3>Egypt, Cairo Clock &amp; Garbled Arabic Fix</h3>
+          <ul>
+            <li>Fixes garbled Arabic characters (<code>?????</code> / strange symbols) in legacy programs by configuring Non-Unicode System Locale cleanly.</li>
+            <li>Sets Egypt region, Cairo timezone (with instant clock sync), and English + <strong>Arabic 101</strong> keyboard layout.</li>
+            <li>Downloads missing Arabic &amp; English Language Feature-on-Demand (FOD) files automatically.</li>
+          </ul>
+        </article>
+
+        <article class="card">
+          <h3>Network Speedup, IPv4 Preference &amp; Essential Apps</h3>
+          <ul>
+            <li>Applies Microsoft <strong>KB929852 (Prefer IPv4 over IPv6)</strong> — eliminates IPv6 DNS timeouts on IPv4-only ISPs (including Egyptian ISPs).</li>
+            <li>Cleans temp junk, flushes DNS/Winsock, and tunes Wi-Fi &amp; Ethernet adapter latency.</li>
+            <li>Installs essential apps &amp; runtimes: Visual C++ 2005&ndash;2022, .NET Desktop 5&ndash;10, DirectX, WebView2, Chrome, 7-Zip, WinRAR, VLC, HEVC phone video support, plus optional Developer Tools (Python, Java JDK, Node.js, .NET SDK).</li>
+          </ul>
+        </article>
+      </div>
+    </section>
+
+    <section>
+      <div class="section-head">
+        <h2>One-Click Quick Tools Included on Tab 1</h2>
+        <p>Instant utility buttons for everyday PC setup and troubleshooting — no command prompt typing required.</p>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Preset / Quick Tool</th>
+              <th>Best For</th>
+              <th>What It Does</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><strong>Full Setup</strong></td>
+              <td>Fresh Windows 10 / 11 install</td>
+              <td>Enables protection, applies clean tweaks, safe debloat, Egypt/Arabic setup, network tuning, and essential apps + runtimes.</td>
+            </tr>
+            <tr>
+              <td><strong>Apps Only</strong></td>
+              <td>Already configured PC</td>
+              <td>Installs or updates Chrome, 7-Zip, WinRAR, VLC, Visual C++, .NET, DirectX, and HEVC codecs without changing Windows settings.</td>
+            </tr>
+            <tr>
+              <td><strong>Fix Lite Windows</strong></td>
+              <td>Windows 10/11 LTSC, Ghost Spectre, X-Lite</td>
+              <td>Restores 37 broken Windows services, disables stuck Test Mode, repairs Microsoft Store &amp; winget, and fixes USB services.</td>
+            </tr>
+            <tr>
+              <td><strong>Quick Toggles</strong></td>
+              <td>Instant 1-click fixes</td>
+              <td>Enable/Disable Windows Update or Defender, Fix Clock Time, Refresh Internet, Refresh Taskbar, Update All Apps (winget), Device Manager, and Official Windows Activation check.</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section>
+      <div class="section-head">
+        <h2>Frequently Asked Questions</h2>
+      </div>
+      <div class="faq-list">
+        <details>
+          <summary>Which built-in Windows apps does iBOGY strictly protect during debloating?</summary>
+          <p>Paint, Snipping Tool, Sound Recorder, Calculator, Photos, Widgets, Phone Link, Microsoft Store, App Installer (winget), and phone video/media codecs (HEVC/HEIF/VP9/AV1) are strictly protected and never removed.</p>
+        </details>
+        <details>
+          <summary>Can iBOGY install Microsoft Store on Windows 10 LTSC 2021 or Windows 11 LTSC?</summary>
+          <p>Yes. Click <strong>Install or Repair Microsoft Store</strong> on Tab 1 (or select the <strong>Fix Lite Windows</strong> preset) to restore Store services and install Microsoft Store and winget cleanly.</p>
+        </details>
+        <details>
+          <summary>Will iBOGY change my default archive tool (WinRAR) or wipe my browser?</summary>
+          <p>No. iBOGY preserves your existing Default Apps and refreshes Windows Shell icons cleanly so `.zip` / `.rar` associations stay linked to WinRAR or 7-Zip.</p>
+        </details>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="wrap">
+      <div class="footer-grid">
+        <div>
+          <strong style="color:#fff;">iBOGY Optimizer &amp; Mobile Tech Toolkit</strong><br />
+          Developed by <strong>Mostafa Salem (BOGY)</strong> &bull; MIT Open-Source License
+        </div>
+        <div class="footer-links">
+          <a href="./">Home</a>
+          <a href="windows-debloater.html">Debloater &amp; LTSC</a>
+          <a href="virus-rescue.html">Virus Rescue</a>
+          <a href="mobile-drivers.html">Mobile Drivers</a>
+          <a href="ar/windows-debloater.html" lang="ar" dir="rtl">النسخة العربية</a>
+          <a href="https://github.com/mostafasalem423/iBogy/issues" target="_blank" rel="noopener">Report a Bug</a>
+        </div>
+      </div>
+    </div>
+  </footer>
+  <script src="assets/site.js" defer></script>
+</body>
+</html>

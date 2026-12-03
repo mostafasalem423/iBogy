@@ -1,0 +1,279 @@
+<!DOCTYPE html>
+<html lang="en" dir="ltr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="google-site-verification" content="2Z2i4WSpS3f9L0P5VJc-Etjv_abhC2iuTH_WaWvIjZU" />
+  <title>Mobile Software Drivers Hub &amp; USB Fix (24 Setups) — iBOGY</title>
+  <meta name="description" content="All-in-one Mobile Software Drivers hub (24 setups): MediaTek, Qualcomm 9008, SPD, Samsung, iTunes, Huawei, ADB, USB cable fix &amp; no-Test-Mode signing." />
+  <meta name="author" content="Mostafa Salem (BOGY)" />
+  <meta name="robots" content="index, follow, max-image-preview:large" />
+  <meta name="theme-color" content="#0f1117" />
+
+  <link rel="canonical" href="https://mostafasalem423.github.io/iBogy/mobile-drivers.html" />
+  <link rel="alternate" hreflang="en" href="https://mostafasalem423.github.io/iBogy/mobile-drivers.html" />
+  <link rel="alternate" hreflang="ar" href="https://mostafasalem423.github.io/iBogy/ar/mobile-drivers.html" />
+  <link rel="alternate" hreflang="x-default" href="https://mostafasalem423.github.io/iBogy/mobile-drivers.html" />
+
+  <link rel="icon" href="favicon.ico" sizes="any" />
+  <link rel="icon" type="image/png" sizes="192x192" href="assets/icon-192.png" />
+  <link rel="apple-touch-icon" href="assets/apple-touch-icon.png" />
+
+  <meta property="og:type" content="article" />
+  <meta property="og:site_name" content="iBOGY Toolkit" />
+  <meta property="og:url" content="https://mostafasalem423.github.io/iBogy/mobile-drivers.html" />
+  <meta property="og:title" content="All-in-One Mobile Software Drivers (24 Setups) &amp; USB Cable Fix — iBOGY" />
+  <meta property="og:description" content="Install MediaTek (v1-v6), Qualcomm 9008 (v1-v3), SPD/Unisoc (v1-v3), Samsung, Apple iTunes 64-bit, Huawei, Rockchip, ADB, LibUSB &amp; UsbDk — plus fix USB cable disconnects." />
+  <meta property="og:image" content="https://mostafasalem423.github.io/iBogy/assets/og-card-en.png" />
+  <meta property="og:image:width" content="1200" />
+  <meta property="og:image:height" content="630" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:image" content="https://mostafasalem423.github.io/iBogy/assets/og-card-en.png" />
+
+  <link rel="stylesheet" href="assets/site.css" />
+
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@graph": [
+      {
+        "@type": "BreadcrumbList",
+        "itemListElement": [
+          { "@type": "ListItem", "position": 1, "name": "iBOGY Home", "item": "https://mostafasalem423.github.io/iBogy/" },
+          { "@type": "ListItem", "position": 2, "name": "Mobile Software Drivers Hub", "item": "https://mostafasalem423.github.io/iBogy/mobile-drivers.html" }
+        ]
+      },
+      {
+        "@type": "FAQPage",
+        "mainEntity": [
+          {
+            "@type": "Question",
+            "name": "How does iBOGY disable Driver Signature Enforcement without leaving Test Mode enabled?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "iBOGY executes the 3-command sequence: bcdedit /set nointegritychecks ON, bcdedit /set loadoptions DISABLE_INTEGRITY_CHECKS, and bcdedit /set TESTSIGNING OFF — allowing unsigned mobile flashing drivers to load while keeping the Test Mode watermark OFF."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "Why does my phone keep disconnecting on USB during MediaTek BROM, Qualcomm EDL, or iPhone DFU flashing?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "Lite/modded Windows builds often disable PlugPlay, DeviceInstall, DsmSvc, ShellHWDetection, or WudfSvc and enable USB Selective Suspend. iBOGY's Fix Phone Disconnecting on USB Cable tool repairs all 5 USB services and disables USB port sleep in one click."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "How does iBOGY fix Apple Mobile Device Service missing or iTunes Error 1603?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "Microsoft Store iTunes (AppleInc.iTunes) conflicts with Desktop Apple Mobile Device Service needed by iPhone repair tools. iBOGY detects and cleanly removes the Store version, then launches the official 64-bit Desktop iTunes & Apple Mobile Device Support installer."
+            }
+          }
+        ]
+      }
+    ]
+  }
+  </script>
+</head>
+<body>
+  <header class="site-header">
+    <div class="wrap header-inner">
+      <a class="brand-link" href="./">
+        <img src="assets/logo-dark.png" alt="iBOGY Logo" width="108" height="46" />
+        <span class="brand-sub"><strong>iBOGY Toolkit</strong>by Mostafa Salem (BOGY)</span>
+      </a>
+      <nav class="main-nav" aria-label="Primary Navigation">
+        <a class="nav-item" href="./">Home</a>
+        <a class="nav-item" href="windows-debloater.html">Debloater &amp; LTSC</a>
+        <a class="nav-item" href="virus-rescue.html">Virus Rescue</a>
+        <a class="nav-item active" href="mobile-drivers.html">Mobile Drivers</a>
+        <a class="nav-item" href="./#donate">Support</a>
+      </nav>
+      <div class="header-actions">
+        <a class="btn btn-teal btn-sm" href="ar/mobile-drivers.html" lang="ar" dir="rtl">العربية</a>
+        <a class="btn btn-orange btn-sm" href="https://github.com/mostafasalem423/iBogy/releases/latest/download/iBogy.exe">Download</a>
+      </div>
+    </div>
+  </header>
+
+  <main class="wrap">
+    <nav class="breadcrumb" aria-label="Breadcrumb">
+      <a href="./">iBOGY Home</a> &rsaquo; <span aria-current="page">Mobile Software Drivers Hub (24 Setups)</span>
+    </nav>
+
+    <section class="hero">
+      <span class="hero-eyebrow">24 Merged Setups (v1 / v2 / v3) &bull; Live Health Detection &bull; USB Cable &amp; Signature Fixes</span>
+      <h1>All-in-One <span class="accent">Mobile Software Drivers</span> &amp; USB Disconnect Fix</h1>
+      <p class="hero-lead">
+        Built by a mobile repair technician for real mobile software benches. Scan every driver family live, launch interactive setups directly,
+        fix USB mode-switch disconnects on modded Windows, and disable Driver Signature cleanly without Test Mode.
+      </p>
+      <div class="cta-row">
+        <a class="btn btn-green" href="https://github.com/mostafasalem423/iBogy/releases/latest/download/iBogy.exe">Download iBogy.exe (Free)</a>
+        <a class="btn btn-slate" href="./#screenshots">See Tab 2 Screenshots &rarr;</a>
+      </div>
+    </section>
+
+    <!-- Complete 24-Driver Catalog Table -->
+    <section>
+      <div class="section-head">
+        <h2>Complete 24-Setup Mobile Drivers Catalog Inside iBOGY</h2>
+        <p>Click any driver inside Tab 2 &rarr; <strong>Check Phone Drivers &amp; Fix Missing</strong> to launch its official interactive Setup wizard directly, or use Auto-Fix for smart family installation.</p>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Chipset / Brand</th>
+              <th>Included Versions &amp; Setups in iBOGY</th>
+              <th>Primary Servicing Use</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><strong>MediaTek (MTK)</strong></td>
+              <td><code>v1</code> QcomMtk 4.0.1.6 &bull; <code>v2</code> Preloader Setup &bull; <code>v3</code> MTK SP Setup &bull; <code>v4</code> Nokia MTK Serial &bull; <code>v5</code> VCOM / BROM &bull; <code>v6</code> OPPO / MTK CDC</td>
+              <td>Preloader, BROM, DA, SP Flash Tool, UnlockTool, Chimera, EFT, Pandoras, Xiaomi/OPPO/Infinix/Tecno</td>
+            </tr>
+            <tr>
+              <td><strong>Qualcomm</strong></td>
+              <td><code>v1</code> QDLoader HS-USB 9008 &bull; <code>v2</code> QUD 10049.36 &bull; <code>v3</code> EFT All-in-One</td>
+              <td>Qualcomm EDL 9008 mode, QFIL, Mi Flash, firehose flashing &amp; FRP/IMEI servicing</td>
+            </tr>
+            <tr>
+              <td><strong>SPD / Unisoc</strong></td>
+              <td><code>v1</code> R4.24.2705 &bull; <code>v2</code> EFT Setup &bull; <code>v3</code> Nokia SPD</td>
+              <td>Spreadtrum / Unisoc PAC firmware flashing, diag port &amp; recovery tools</td>
+            </tr>
+            <tr>
+              <td><strong>Huawei / Honor</strong></td>
+              <td><code>v1</code> HiSuite USB Setup &bull; <code>v2</code> Huawei USB COM 1.0 Setup</td>
+              <td>Kirin testpoint USB COM 1.0, Fastboot &amp; HiSuite servicing</td>
+            </tr>
+            <tr>
+              <td><strong>Rockchip</strong></td>
+              <td><code>v1</code> Driver Assistant 4.1 &bull; <code>v2</code> Driver Assistant 5.1.1</td>
+              <td>Rockchip Loader / MaskROM tablet &amp; TV box flashing</td>
+            </tr>
+            <tr>
+              <td><strong>Samsung</strong></td>
+              <td>Samsung Smart Switch Official USB Driver</td>
+              <td>Odin Download Mode, MTP, Modem &amp; ADB servicing</td>
+            </tr>
+            <tr>
+              <td><strong>Apple iPhone</strong></td>
+              <td>Apple iTunes 64-bit &amp; Apple Mobile Device Support (Auto-removes conflicting Microsoft Store iTunes!)</td>
+              <td>DFU / Recovery / Normal mode, 3uTools, iTunes restore &amp; Apple Mobile Device Service</td>
+            </tr>
+            <tr>
+              <td><strong>Google Android &amp; ADB</strong></td>
+              <td>Google Android USB Driver INF + ADB &amp; Fastboot tools</td>
+              <td>Fastboot, sideload, bootloader &amp; universal Android ADB</td>
+            </tr>
+            <tr>
+              <td><strong>Motorola</strong></td>
+              <td>Official Motorola Mobile USB Driver</td>
+              <td>Motorola Fastboot / Rescue &amp; Smart Assistant</td>
+            </tr>
+            <tr>
+              <td><strong>LibUSB-Win32</strong></td>
+              <td>LibUSB-Win32 Filter Driver (<code>libusb0.sys</code>)</td>
+              <td>BROM / bypass filter hooks for MTK &amp; servicing dongles</td>
+            </tr>
+            <tr>
+              <td><strong>UsbDk</strong></td>
+              <td>UsbDk 64-bit Driver (checks &amp; fixes Disabled service!)</td>
+              <td>Direct raw USB access for MediaTek BROM / exploit tools</td>
+            </tr>
+            <tr>
+              <td><strong>AllWinner</strong></td>
+              <td>AllWinner USB Driver (<code>usbdrv</code>)</td>
+              <td>PhoenixSuit / LiveSuit tablet firmware flashing</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- Technician Tools -->
+    <section>
+      <div class="section-head">
+        <h2>Mobile Technician Problem Solvers Built into Tab 2</h2>
+      </div>
+      <div class="grid-2">
+        <article class="card">
+          <h3>Disable Driver Signature Without Test Mode</h3>
+          <p>Unlike tools that leave an annoying "Test Mode" watermark on your desktop (which breaks games &amp; apps), iBOGY applies the clean 3-command sequence:</p>
+          <div class="code-block">bcdedit /set nointegritychecks ON<br />bcdedit /set loadoptions DISABLE_INTEGRITY_CHECKS<br />bcdedit /set TESTSIGNING OFF</div>
+          <p>Includes one-click <strong>Restore Default Driver Protection</strong> and <strong>Reboot to Blue Startup Menu (F7)</strong> with auto-reopen.</p>
+        </article>
+
+        <article class="card">
+          <h3>Fix Phone Disconnecting on USB Cable</h3>
+          <p>Solves constant connect/disconnect loops during MediaTek Preloader &rarr; BROM, Qualcomm EDL 9008, and iPhone DFU mode switching:</p>
+          <ul>
+            <li>Repairs 5 critical USB services: <code>PlugPlay</code>, <code>DeviceInstall</code>, <code>DsmSvc</code>, <code>ShellHWDetection</code>, and <code>WudfSvc</code>.</li>
+            <li>Disables USB Selective Suspend &amp; USB root hub power-saving sleep.</li>
+            <li>Includes <strong>Fix Stuck Phone Port</strong> to reset hung COM/USB devices safely.</li>
+          </ul>
+        </article>
+
+        <article class="card">
+          <h3>Auto-Allow Phone Software Tools Safely</h3>
+          <p>Never disable Windows Defender permanently just to run flashing boxes or servicing tools:</p>
+          <ul>
+            <li>Automatically detects installed phone servicing tool folders and adds clean Defender folder exclusions while keeping Real-Time Protection ON.</li>
+            <li>Add any custom tool folder in one click, or manage/restore entries from the <strong>Saved Exclusions Archive</strong>.</li>
+          </ul>
+        </article>
+
+        <article class="card">
+          <h3>Zero False-Positive Driver Health Detection</h3>
+          <p>iBOGY scans both the Windows DriverDatabase and <code>DriverStore\FileRepository</code> in under 25 ms, verifies live Apple Mobile Device &amp; UsbDk service states, and detects conflicting Microsoft Store iTunes packages automatically.</p>
+        </article>
+      </div>
+    </section>
+
+    <section>
+      <div class="section-head">
+        <h2>Frequently Asked Questions</h2>
+      </div>
+      <div class="faq-list">
+        <details>
+          <summary>How do I disable Driver Signature without turning on Test Mode?</summary>
+          <p>Open Tab 2 (<strong>Mobile Software Technicians</strong>) in iBOGY and click <strong>Disable Driver Signature &amp; Auto-Reopen</strong>. iBOGY sets <code>nointegritychecks ON</code> and <code>DISABLE_INTEGRITY_CHECKS</code> while keeping <code>TESTSIGNING OFF</code>.</p>
+        </details>
+        <details>
+          <summary>Why is Apple Mobile Device Service missing or failing with Error 1603?</summary>
+          <p>Windows 10/11 often installs the UWP Microsoft Store version of iTunes, which lacks full servicing driver hooks and blocks the Desktop installer. iBOGY detects and removes the Store iTunes package automatically before installing Desktop iTunes 64-bit.</p>
+        </details>
+        <details>
+          <summary>Can I use my own offline Drivers folder with iBOGY?</summary>
+          <p>Yes. Place your drivers inside the <code>Drivers</code> folder next to <code>iBogy.exe</code> (or let iBOGY download the merged 24-setup pack automatically) and open it anytime via <strong>Open Local Drivers Folder</strong>.</p>
+        </details>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="wrap">
+      <div class="footer-grid">
+        <div>
+          <strong style="color:#fff;">iBOGY Optimizer &amp; Mobile Tech Toolkit</strong><br />
+          Developed by <strong>Mostafa Salem (BOGY)</strong> &bull; MIT Open-Source License
+        </div>
+        <div class="footer-links">
+          <a href="./">Home</a>
+          <a href="windows-debloater.html">Debloater &amp; LTSC</a>
+          <a href="virus-rescue.html">Virus Rescue</a>
+          <a href="mobile-drivers.html">Mobile Drivers</a>
+          <a href="ar/mobile-drivers.html" lang="ar" dir="rtl">النسخة العربية</a>
+          <a href="https://github.com/mostafasalem423/iBogy/issues" target="_blank" rel="noopener">Report a Bug</a>
+        </div>
+      </div>
+    </div>
+  </footer>
+  <script src="assets/site.js" defer></script>
+</body>
+</html>

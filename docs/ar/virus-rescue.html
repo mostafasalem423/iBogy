@@ -1,0 +1,207 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="google-site-verification" content="2Z2i4WSpS3f9L0P5VJc-Etjv_abhC2iuTH_WaWvIjZU" />
+  <title>إنقاذ الويندوز من الفيروسات وإصلاح ملفات DLL — iBOGY</title>
+  <meta name="description" content="إنقاذ ويندوز 10 و 11 من الفيروسات بدون فورمات: فك حظر Defender و Task Manager، أرشفة الاستثناءات المخفية، وإصلاح ملفات DLL وحزم Visual C++ و DirectX." />
+  <meta name="author" content="مصطفى سالم (بوجي) — Mostafa Salem (BOGY)" />
+  <meta name="robots" content="index, follow, max-image-preview:large" />
+  <meta name="theme-color" content="#0f1117" />
+
+  <link rel="canonical" href="https://mostafasalem423.github.io/iBogy/ar/virus-rescue.html" />
+  <link rel="alternate" hreflang="ar" href="https://mostafasalem423.github.io/iBogy/ar/virus-rescue.html" />
+  <link rel="alternate" hreflang="en" href="https://mostafasalem423.github.io/iBogy/virus-rescue.html" />
+  <link rel="alternate" hreflang="x-default" href="https://mostafasalem423.github.io/iBogy/virus-rescue.html" />
+
+  <link rel="icon" href="../favicon.ico" sizes="any" />
+  <link rel="icon" type="image/png" sizes="192x192" href="../assets/icon-192.png" />
+  <link rel="apple-touch-icon" href="../assets/apple-touch-icon.png" />
+
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800&display=swap" rel="stylesheet" />
+
+  <meta property="og:type" content="article" />
+  <meta property="og:site_name" content="أداة iBOGY" />
+  <meta property="og:url" content="https://mostafasalem423.github.io/iBogy/ar/virus-rescue.html" />
+  <meta property="og:title" content="إنقاذ الويندوز من الفيروسات وإصلاح Windows Defender وملفات DLL بدون فورمات — iBOGY" />
+  <meta property="og:description" content="فك حظر Windows Defender و Task Manager، مسح استثناءات الفيروسات المخفية مع حفظ أرشيف آمن، وإصلاح ملفات النظام وملفات DLL التالفة." />
+  <meta property="og:image" content="https://mostafasalem423.github.io/iBogy/assets/og-card-ar.png" />
+  <meta property="og:image:width" content="1200" />
+  <meta property="og:image:height" content="630" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:image" content="https://mostafasalem423.github.io/iBogy/assets/og-card-ar.png" />
+
+  <link rel="stylesheet" href="../assets/site.css" />
+
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@graph": [
+      {
+        "@type": "BreadcrumbList",
+        "itemListElement": [
+          { "@type": "ListItem", "position": 1, "name": "أداة iBOGY الرئيسية", "item": "https://mostafasalem423.github.io/iBogy/ar/" },
+          { "@type": "ListItem", "position": 2, "name": "إنقاذ الويندوز من الفيروسات وإصلاح DLL", "item": "https://mostafasalem423.github.io/iBogy/ar/virus-rescue.html" }
+        ]
+      },
+      {
+        "@type": "HowTo",
+        "name": "طريقة إنقاذ ويندوز 10 و 11 من الفيروسات وإصلاح ملفات DLL بدون فورمات",
+        "step": [
+          { "@type": "HowToStep", "name": "تشغيل أداة iBogy.exe", "text": "حمّل ملف iBogy.exe المحمول (~937 كيلوبايت) وشغّله مباشرة كمسؤول بدون تثبيت." },
+          { "@type": "HowToStep", "name": "الضغط على زر إنقاذ من الفيروسات", "text": "اضغط الزر الأحمر (إنقاذ من الفيروسات) الموجود في شريط الأوضاع العلوي." },
+          { "@type": "HowToStep", "name": "التنظيف والإصلاح التلقائي", "text": "تقوم الأداة بفك حظر Windows Defender و Task Manager، حفظ ومسح الاستثناءات المخفية، تحديث قاعدة الفيروسات وعمل فحص سريع، إصلاح ملفات النظام عبر SFC/DISM، إيقاف Test Mode، وإعادة تثبيت حزم Visual C++ و .NET و DirectX." },
+          { "@type": "HowToStep", "name": "استرجاع استثناءاتك الآمنة إن احتجت", "text": "بعد تنظيف الجهاز يمكنك فتح أرشيف الاستثناءات واسترجاع مجلدات ألعابك أو برامج الصيانة الموثوقة بضغطة واحدة." }
+        ]
+      },
+      {
+        "@type": "FAQPage",
+        "mainEntity": [
+          {
+            "@type": "Question",
+            "name": "هل يمسح وضع إنقاذ الفيروسات ملفاتي الشخصية أو الألعاب؟",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "لا نهائياً؛ وضع الإنقاذ يزيل مفاتيح تعطيل الحماية، ويحفظ الاستثناءات في أرشيف دائم ثم يفحص الجهاز بـ Windows Defender ويصلح ملفات الويندوز وملفات DLL فقط."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "ماذا لو كنت أستخدم برنامج حماية خارجي مثل Kaspersky أو ESET أو Bitdefender؟",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "تتعرف أداة iBOGY تلقائياً على برامج الحماية الخارجية المفعّلة وتحترم وجودها، مع إكمال إصلاح مفاتيح التخريب وملفات النظام وحزم التشغيل بسلاسة."
+            }
+          }
+        ]
+      }
+    ]
+  }
+  </script>
+</head>
+<body>
+  <header class="site-header">
+    <div class="wrap header-inner">
+      <a class="brand-link" href="./">
+        <img src="../assets/logo-dark.png" alt="شعار أداة iBOGY" width="108" height="46" />
+        <span class="brand-sub"><strong>أداة <bdi>iBOGY</bdi></strong>تطوير مصطفى سالم (بوجي)</span>
+      </a>
+      <nav class="main-nav" aria-label="القائمة الرئيسية">
+        <a class="nav-item" href="./">الرئيسية</a>
+        <a class="nav-item" href="windows-debloater.html">حذف الزوائد و <bdi>LTSC</bdi></a>
+        <a class="nav-item active" href="virus-rescue.html">إنقاذ الفيروسات</a>
+        <a class="nav-item" href="mobile-drivers.html">تعريفات الموبايل</a>
+        <a class="nav-item" href="./#donate">ادعم البرنامج</a>
+      </nav>
+      <div class="header-actions">
+        <a class="btn btn-teal btn-sm" href="../virus-rescue.html" lang="en" dir="ltr">English</a>
+        <a class="btn btn-orange btn-sm" href="https://github.com/mostafasalem423/iBogy/releases/latest/download/iBogy.exe">تحميل الآن</a>
+      </div>
+    </div>
+  </header>
+
+  <main class="wrap">
+    <nav class="breadcrumb" aria-label="مسار التنقل">
+      <a href="./">أداة <bdi>iBOGY</bdi> الرئيسية</a> &lsaquo; <span aria-current="page">إنقاذ الويندوز من الفيروسات وإصلاح <bdi>DLL</bdi></span>
+    </nav>
+
+    <section class="hero">
+      <span class="hero-eyebrow">بدون فورمات &bull; أرشيف استثناءات دائم &bull; إصلاح ملفات <bdi>DLL</bdi> للألعاب والبرامج</span>
+      <h1><span class="accent">إنقاذ الويندوز من الفيروسات</span> وإصلاح <bdi>Defender</bdi> وملفات <bdi>DLL</bdi></h1>
+      <p class="hero-lead">
+        الفيروسات الحديثة تعطّل <bdi>Windows Defender</bdi>، وتُخفي نفسها داخل استثناءات الحماية، وتمنع فتح <bdi>Task Manager</bdi>، وتُتلف ملفات <bdi>VCRUNTIME140.dll</bdi> و <bdi>MSVCP140.dll</bdi>.
+        أداة <strong><bdi>iBOGY</bdi></strong> تعكس كل هذا التخريب تلقائياً بضغطة واحدة بدون فورمات.
+      </p>
+      <div class="cta-row">
+        <a class="btn btn-green" href="https://github.com/mostafasalem423/iBogy/releases/latest/download/iBogy.exe">تحميل <bdi>iBogy.exe</bdi> مجاناً</a>
+        <a class="btn btn-slate" href="mobile-drivers.html">قسم تعريفات صيانة الموبايل &larr;</a>
+      </div>
+    </section>
+
+    <section>
+      <div class="section-head">
+        <h2>خطوة بخطوة: ماذا يفعل وضع "إنقاذ من الفيروسات" داخل <bdi>iBOGY</bdi>؟</h2>
+      </div>
+      <div class="grid-2">
+        <article class="card">
+          <h3>1. إزالة مفاتيح التخريب وفك حظر الحماية</h3>
+          <ul>
+            <li>حذف مفاتيح تخريب التشغيل (<bdi>IFEO Debugger Hijacks</bdi>) التي تمنع فتح برامج الحماية وأدوات النظام.</li>
+            <li>مسح سياسات التعطيل التي تُظهر رسالة "يديره المسؤول" داخل <bdi>Windows Defender</bdi> وتمنع فتح <bdi>Task Manager</bdi> وجدار الحماية.</li>
+            <li>إعادة تشغيل خدمات الحماية وجدار الحماية وإيقاف وضع <bdi>Test Mode</bdi> العالق تلقائياً.</li>
+          </ul>
+        </article>
+
+        <article class="card">
+          <h3>2. مسح استثناءات الفيروسات + أرشيف الاسترجاع الآمن</h3>
+          <ul>
+            <li>كثير من الفيروسات تُضيف القرص <bdi><code>C:\</code></bdi> أو امتداد <bdi><code>.exe</code></bdi> في استثناءات الحماية حتى لا يكشفها الفحص.</li>
+            <li>تنظّف أداة <bdi>iBOGY</bdi> الاستثناءات المخفية قبل الفحص مع <strong>حفظ نسخة دائمة من كل استثناء داخل أرشيف الاستثناءات</strong>.</li>
+            <li>بعد تنظيف الجهاز، افتح <strong>أرشيف الاستثناءات</strong> لاسترجاع مجلدات ألعابك أو برامج صيانة الموبايل الموثوقة بضغطة واحدة.</li>
+          </ul>
+        </article>
+
+        <article class="card">
+          <h3>3. تحديث قاعدة الفيروسات، الفحص وإصلاح <bdi>SFC / DISM</bdi></h3>
+          <ul>
+            <li>تحديث تعريفات <bdi>Microsoft Defender</bdi> وتشغيل فحص سريع تلقائي (مع احترام برامج الحماية الخارجية المفعّلة مثل <bdi>Kaspersky</bdi> و <bdi>ESET</bdi> و <bdi>Bitdefender</bdi>).</li>
+            <li>تشغيل أوامر الإصلاح الذكية <bdi><code>DISM /RestoreHealth</code></bdi> و <bdi><code>SFC /scannow</code></bdi> لإعادة بناء ملفات النظام التالفة.</li>
+          </ul>
+        </article>
+
+        <article class="card">
+          <h3>4. إصلاح ملفات <bdi>DLL</bdi> التالفة للألعاب والبرامج</h3>
+          <ul>
+            <li>حل رسائل نقص ملفات <bdi><code>VCRUNTIME140.dll</code></bdi> و <bdi><code>MSVCP140.dll</code></bdi> و <bdi><code>api-ms-win-crt</code></bdi> و <bdi><code>d3dx9</code></bdi>.</li>
+            <li>إعادة تثبيت وإصلاح حزم <strong><bdi>Visual C++ 2005–2022</bdi></strong> (للنواتين <bdi>x86 / x64</bdi>)، وحزم <strong><bdi>.NET Desktop 5–10</bdi></strong>، و <strong><bdi>.NET Framework 3.5</bdi></strong>، و <strong><bdi>DirectX</bdi></strong>.</li>
+            <li>حماية كاملة ضد إعادة التشغيل المفاجئ أثناء عملية الإصلاح.</li>
+          </ul>
+        </article>
+      </div>
+    </section>
+
+    <section>
+      <div class="section-head">
+        <h2>الأسئلة الشائعة</h2>
+      </div>
+      <div class="faq-list">
+        <details>
+          <summary>هل يقوم وضع الإنقاذ بعمل فورمات أو حذف ملفاتي الشخصية؟</summary>
+          <p>لا نهائياً؛ لا يتم مسح أي ملفات شخصية أو صور أو مستندات، بل يقتصر العمل على إزالة مفاتيح التخريب وتشغيل الحماية وفحص الجهاز وإصلاح ملفات الويندوز وحزم التشغيل.</p>
+        </details>
+        <details>
+          <summary>هل ستُحذف استثناءات برامج صيانة الموبايل أو الألعاب التي أضفتها سابقاً؟</summary>
+          <p>تحفظ الأداة كل استثناء موجود في <strong>أرشيف الاستثناءات الدائم</strong> قبل الفحص، وبعد انتهاء الفحص يمكنك استرجاع أي مجلد موثوق بضغطة واحدة.</p>
+        </details>
+        <details>
+          <summary>لماذا يرفض <bdi>Windows Defender</bdi> الفتح ويظهر رسالة "يديره المسؤول"؟</summary>
+          <p>بسبب مفاتيح سجل (<bdi>Group Policy</bdi>) تتركها الفيروسات أو أدوات الإيقاف القديمة. تقوم أداة <bdi>iBOGY</bdi> بإزالة هذه المفاتيح وإعادة تشغيل خدمات الحماية فوراً.</p>
+        </details>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="wrap">
+      <div class="footer-grid">
+        <div>
+          <strong style="color:#fff;">أداة <bdi>iBOGY</bdi> لتظبيط الويندوز وصيانة الموبايل</strong><br />
+          تطوير <strong>مصطفى سالم (بوجي)</strong> — <bdi>Mostafa Salem (BOGY)</bdi> &bull; رخصة <bdi>MIT</bdi>
+        </div>
+        <div class="footer-links">
+          <a href="./">الرئيسية</a>
+          <a href="windows-debloater.html">حذف الزوائد و <bdi>LTSC</bdi></a>
+          <a href="virus-rescue.html">إنقاذ الفيروسات</a>
+          <a href="mobile-drivers.html">تعريفات الموبايل</a>
+          <a href="../virus-rescue.html" lang="en" dir="ltr">English Version</a>
+          <a href="https://github.com/mostafasalem423/iBogy/issues" target="_blank" rel="noopener">الإبلاغ عن مشكلة</a>
+        </div>
+      </div>
+    </div>
+  </footer>
+  <script src="../assets/site.js" defer></script>
+</body>
+</html>
