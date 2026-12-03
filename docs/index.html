@@ -1,0 +1,336 @@
+<!DOCTYPE html>
+<html lang="en" dir="ltr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>iBOGY — Windows 10/11 Optimizer, Windows Debloater, Virus Rescue &amp; Mobile Software Drivers Toolkit</title>
+  <meta name="description" content="iBOGY (by BOGY) is a free open-source portable Windows 10/11 Optimizer, Windows Debloater, Virus Rescue &amp; DLL Repair utility, and Mobile Software Drivers Toolkit (MediaTek, Qualcomm, SPD, Samsung, Apple iTunes, Huawei, ADB). أداة iBOGY المجانية لتظبيط الويندوز وحذف الزوائد وإنقاذ من الفيروسات وتعريفات صيانة الموبايل." />
+  <meta name="keywords" content="iBogy, iBOGY, iBogy Toolkit, by BOGY, Windows Debloater, Windows 10 Optimizer, Windows 11 Optimizer, Virus Rescue, Windows DLL Repair, Mobile Software Drivers, MediaTek Driver, Qualcomm QDLoader 9008, SPD Unisoc Driver, Samsung USB Driver, Apple iTunes Mobile Device, ADB Fastboot, LTSC Repair, إنقاذ من فيروس, إنقاذ الويندوز من الفيروسات, تعريفات صيانة الموبايل, تظبيط الويندوز, حذف برامج الويندوز الزائدة" />
+  <meta name="author" content="BOGY" />
+  <meta name="robots" content="index, follow, max-image-preview:large" />
+  <link rel="canonical" href="https://mostafasalem423.github.io/iBogy/" />
+
+  <!-- OpenGraph (Facebook / WhatsApp / Telegram rich link preview) -->
+  <meta property="og:type" content="website" />
+  <meta property="og:url" content="https://mostafasalem423.github.io/iBogy/" />
+  <meta property="og:title" content="iBOGY — Windows Debloater, Virus Rescue &amp; Mobile Software Drivers Toolkit" />
+  <meta property="og:description" content="Free portable Windows 10/11 setup optimizer, safe debloater, Virus Rescue &amp; DLL repair, and merged 24-setup Mobile Software Drivers hub (by BOGY)." />
+  <meta property="og:image" content="https://raw.githubusercontent.com/mostafasalem423/iBogy/main/iBogy_App/assets/screenshots/tab1_windows_en.png" />
+  <meta property="og:locale" content="en_US" />
+  <meta property="og:locale:alternate" content="ar_EG" />
+
+  <!-- Twitter Card -->
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:title" content="iBOGY — Windows Debloater, Virus Rescue &amp; Mobile Software Drivers" />
+  <meta name="twitter:description" content="Free open-source portable Windows 10/11 Optimizer, Virus Rescue &amp; Mobile Tech Drivers Toolkit by BOGY." />
+  <meta name="twitter:image" content="https://raw.githubusercontent.com/mostafasalem423/iBogy/main/iBogy_App/assets/screenshots/tab1_windows_en.png" />
+
+  <!-- Structured Data (Schema.org SoftwareApplication for Google Rich Results) -->
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@type": "SoftwareApplication",
+    "name": "iBOGY Optimizer & Mobile Tech Toolkit",
+    "alternateName": ["iBogy", "iBOGY by BOGY", "iBogy Windows Debloater", "iBogy Virus Rescue"],
+    "applicationCategory": "UtilitiesApplication",
+    "operatingSystem": "Windows 10, Windows 11",
+    "softwareVersion": "2.1.3-Beta",
+    "fileSize": "937KB",
+    "url": "https://mostafasalem423.github.io/iBogy/",
+    "downloadUrl": "https://github.com/mostafasalem423/iBogy/releases/latest/download/iBogy.exe",
+    "codeRepository": "https://github.com/mostafasalem423/iBogy",
+    "license": "https://github.com/mostafasalem423/iBogy/blob/main/LICENSE",
+    "screenshot": "https://raw.githubusercontent.com/mostafasalem423/iBogy/main/iBogy_App/assets/screenshots/tab1_windows_en.png",
+    "description": "Free, open-source, portable Windows 10 and Windows 11 optimizer, safe Windows debloater, Virus Rescue and DLL repair utility, and Mobile Software Drivers toolkit for MediaTek, Qualcomm, SPD/Unisoc, Samsung, Apple iTunes, Huawei, Rockchip, and Google ADB.",
+    "inLanguage": ["en", "ar"],
+    "author": {
+      "@type": "Person",
+      "name": "BOGY",
+      "url": "https://github.com/mostafasalem423"
+    },
+    "offers": {
+      "@type": "Offer",
+      "price": "0",
+      "priceCurrency": "USD"
+    }
+  }
+  </script>
+
+  <style>
+    :root {
+      --bg: #111318;
+      --card: #1a1d26;
+      --border: #2c3140;
+      --orange: #ff6600;
+      --orange-deep: #dc5200;
+      --green: #188e52;
+      --teal: #12808c;
+      --text: #eef1f6;
+      --muted: #9ca5b8;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: "Segoe UI", system-ui, -apple-system, Tahoma, Arial, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.65;
+    }
+    a { color: var(--orange); text-decoration: none; }
+    a:hover { text-decoration: underline; }
+    header {
+      background: #151821;
+      border-bottom: 3px solid var(--orange);
+      padding: 18px 20px;
+    }
+    .wrap { max-width: 1080px; margin: 0 auto; padding: 0 18px; }
+    .nav {
+      display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap;
+    }
+    .brand { display: flex; align-items: center; gap: 14px; }
+    .brand img { height: 46px; width: auto; }
+    .brand-tag { color: var(--muted); font-size: 0.92rem; }
+    .nav-links { display: flex; gap: 10px; flex-wrap: wrap; }
+    .btn {
+      display: inline-block; padding: 10px 18px; border-radius: 6px;
+      font-weight: 600; font-size: 0.94rem; color: #fff; border: none; cursor: pointer;
+    }
+    .btn:hover { text-decoration: none; opacity: 0.92; }
+    .btn-orange { background: var(--orange); }
+    .btn-green { background: var(--green); }
+    .btn-teal { background: var(--teal); }
+    .btn-slate { background: #2c3140; }
+
+    .hero {
+      padding: 48px 0 34px;
+      text-align: center;
+      border-bottom: 1px solid var(--border);
+    }
+    .hero h1 { font-size: clamp(1.7rem, 3.2vw, 2.45rem); margin: 0 0 12px; line-height: 1.25; }
+    .hero h1 span { color: var(--orange); }
+    .hero p { max-width: 780px; margin: 0 auto 22px; color: var(--muted); font-size: 1.05rem; }
+    .badges { display: flex; justify-content: center; gap: 8px; flex-wrap: wrap; margin-bottom: 24px; }
+    .badge {
+      background: #202430; border: 1px solid var(--border); color: #dce2ee;
+      padding: 4px 11px; border-radius: 999px; font-size: 0.82rem; font-weight: 600;
+    }
+    .cta-row { display: flex; justify-content: center; gap: 12px; flex-wrap: wrap; }
+
+    section { padding: 38px 0; border-bottom: 1px solid var(--border); }
+    h2 { color: var(--orange); margin: 0 0 18px; font-size: 1.45rem; }
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(245px, 1fr));
+      gap: 16px;
+    }
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-left: 4px solid var(--orange);
+      border-radius: 8px;
+      padding: 18px;
+    }
+    .card h3 { margin: 0 0 8px; font-size: 1.08rem; color: #fff; }
+    .card p, .card li { color: var(--muted); font-size: 0.93rem; margin: 0 0 8px; }
+    .card ul { padding-left: 18px; margin: 6px 0 0; }
+
+    .shots {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+      gap: 16px;
+    }
+    .shot {
+      background: var(--card); border: 1px solid var(--border); border-radius: 8px; padding: 10px;
+    }
+    .shot img { width: 100%; height: auto; border-radius: 5px; display: block; }
+    .shot figcaption { color: var(--muted); font-size: 0.86rem; text-align: center; margin-top: 8px; }
+
+    .ar-section {
+      direction: rtl; text-align: right;
+    }
+    .ar-section .card {
+      border-left: 1px solid var(--border);
+      border-right: 4px solid var(--orange);
+    }
+    .ar-section .card ul { padding-left: 0; padding-right: 18px; }
+
+    .faq details {
+      background: var(--card); border: 1px solid var(--border); border-radius: 8px;
+      padding: 14px 16px; margin-bottom: 10px;
+    }
+    .faq summary { cursor: pointer; font-weight: 600; color: #fff; }
+    .faq p { color: var(--muted); margin: 8px 0 0; font-size: 0.93rem; }
+
+    footer {
+      padding: 28px 0 38px; text-align: center; color: var(--muted); font-size: 0.9rem;
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="wrap nav">
+      <div class="brand">
+        <img src="https://raw.githubusercontent.com/mostafasalem423/iBogy/main/iBogy_App/assets/logo_dark.png" alt="iBOGY Logo" />
+        <div class="brand-tag">Windows Debloater, Virus Rescue &amp; Mobile Software Drivers — by BOGY</div>
+      </div>
+      <div class="nav-links">
+        <a class="btn btn-teal" href="#arabic">الشرح بالعربية</a>
+        <a class="btn btn-slate" href="https://github.com/mostafasalem423/iBogy" target="_blank" rel="noopener">GitHub Source</a>
+        <a class="btn btn-orange" href="https://github.com/mostafasalem423/iBogy/releases/latest/download/iBogy.exe">Download iBogy.exe</a>
+      </div>
+    </div>
+  </header>
+
+  <main class="wrap">
+    <section class="hero">
+      <h1><span>iBOGY</span> — Free Portable Windows Debloater, Virus Rescue &amp; Mobile Software Drivers Toolkit</h1>
+      <p>
+        Lightweight (~937 KB), open-source, zero-install desktop utility for <strong>Windows 10</strong> (including <strong>LTSC</strong> &amp; lite/modded builds) and <strong>Windows 11</strong>.
+        Optimize fresh Windows setups, remove bloatware safely, rescue virus-damaged PCs without formatting, and install 24 merged mobile phone servicing drivers in one place.
+      </p>
+      <div class="badges">
+        <span class="badge">Windows 10 &amp; 11 (x64 / LTSC)</span>
+        <span class="badge">Portable ~937 KB (.NET 4.x)</span>
+        <span class="badge">English &amp; Arabic (RTL)</span>
+        <span class="badge">Auto-Update + SHA-256</span>
+        <span class="badge">100% Free &amp; Open Source (MIT)</span>
+      </div>
+      <div class="cta-row">
+        <a class="btn btn-green" href="https://github.com/mostafasalem423/iBogy/releases/latest/download/iBogy.exe">Download Latest iBogy.exe (v2.1.3-Beta)</a>
+        <a class="btn btn-orange" href="https://github.com/mostafasalem423/iBogy/releases/latest" target="_blank" rel="noopener">View Release Notes &amp; SHA-256</a>
+        <a class="btn btn-slate" href="https://github.com/mostafasalem423/iBogy" target="_blank" rel="noopener">Browse Source Code on GitHub</a>
+      </div>
+    </section>
+
+    <section id="features">
+      <h2>Core Features of iBOGY Toolkit</h2>
+      <div class="grid">
+        <article class="card">
+          <h3>Safe Windows Debloater &amp; Optimizer</h3>
+          <p>Cleanly removes OneDrive and pre-installed ad/bloat apps while strictly protecting Paint, Snipping Tool, Sound Recorder, Calculator, Photos, Widgets, Phone Link, Microsoft Store, and media codecs.</p>
+          <ul>
+            <li>Preserves your Default Apps &amp; Start Menu layout</li>
+            <li>Repairs 37 core services on LTSC / modded Windows</li>
+            <li>Network tuning &amp; Microsoft KB929852 IPv4 preference</li>
+            <li>One-click Microsoft Store &amp; winget repair</li>
+          </ul>
+        </article>
+
+        <article class="card">
+          <h3>Virus Rescue &amp; Windows DLL Repair</h3>
+          <p>Recover virus-damaged Windows PCs without losing personal files or reinstalling Windows:</p>
+          <ul>
+            <li>Removes malware IFEO debugger hijacks &amp; locked policies</li>
+            <li>Restores Windows Defender &amp; Firewall cleanly</li>
+            <li>Archives &amp; clears hidden antivirus exclusions safely</li>
+            <li>Runs Defender Quick Scan, smart SFC/DISM &amp; force-repairs VC++/.NET/DirectX runtime DLLs</li>
+          </ul>
+        </article>
+
+        <article class="card">
+          <h3>Mobile Software Drivers Hub (24 Setups)</h3>
+          <p>Dedicated hub for mobile phone software repair technicians with live health detection and interactive Setup launch:</p>
+          <ul>
+            <li><strong>MediaTek (v1–v6)</strong> &amp; <strong>Qualcomm QDLoader 9008 (v1–v3)</strong></li>
+            <li><strong>SPD / Unisoc (v1–v3)</strong>, <strong>Huawei (v1–v2)</strong>, <strong>Rockchip (v1–v2)</strong></li>
+            <li><strong>Samsung Smart Switch</strong>, <strong>Apple iTunes 64-bit</strong>, <strong>Google ADB</strong>, <strong>Motorola</strong>, <strong>LibUSB</strong>, <strong>UsbDk</strong>, <strong>AllWinner</strong></li>
+            <li>Fixes USB cable disconnects on modded Windows &amp; disables Driver Signature cleanly without Test Mode</li>
+          </ul>
+        </article>
+
+        <article class="card">
+          <h3>Hybrid Offline/Online Apps &amp; Auto-Update</h3>
+          <p>Installs Visual C++ 2005–2022, .NET Desktop Runtimes 5–10, DirectX, WebView2, Chrome, 7-Zip, WinRAR, VLC, and optional Developer SDKs (Python, Java, Node.js, .NET SDK).</p>
+          <ul>
+            <li>Built-in GitHub auto-updater with SHA-256 verification</li>
+            <li>Zero accidental restarts (2-stage restart safeguard)</li>
+            <li>Recognizes active third-party antivirus suites</li>
+          </ul>
+        </article>
+      </div>
+    </section>
+
+    <section id="screenshots">
+      <h2>Interface Screenshots (English &amp; Arabic RTL)</h2>
+      <div class="shots">
+        <figure class="shot">
+          <img src="https://raw.githubusercontent.com/mostafasalem423/iBogy/main/iBogy_App/assets/screenshots/tab1_windows_en.png" alt="iBOGY Windows Setup, Windows Debloater and Virus Rescue interface in English" loading="lazy" />
+          <figcaption>Tab 1 — Windows Setup, Safe Debloater &amp; Virus Rescue (English Dark Mode)</figcaption>
+        </figure>
+        <figure class="shot">
+          <img src="https://raw.githubusercontent.com/mostafasalem423/iBogy/main/iBogy_App/assets/screenshots/tab2_mobile_en.png" alt="iBOGY Mobile Software Drivers Hub in English" loading="lazy" />
+          <figcaption>Tab 2 — Mobile Software Drivers Hub &amp; USB Cable Fix (English)</figcaption>
+        </figure>
+        <figure class="shot">
+          <img src="https://raw.githubusercontent.com/mostafasalem423/iBogy/main/iBogy_App/assets/screenshots/tab1_windows_ar.png" alt="واجهة أداة iBOGY لتظبيط الويندوز والإنقاذ من الفيروسات باللغة العربية" loading="lazy" />
+          <figcaption>التبويب الأول — تظبيط الويندوز وحذف الزوائد والإنقاذ من الفيروسات (عربي)</figcaption>
+        </figure>
+        <figure class="shot">
+          <img src="https://raw.githubusercontent.com/mostafasalem423/iBogy/main/iBogy_App/assets/screenshots/tab2_mobile_ar.png" alt="قسم تعريفات صيانة الموبايل في أداة iBOGY باللغة العربية" loading="lazy" />
+          <figcaption>التبويب الثاني — فنيين صيانة الموبايل وتعريفات السوفت وير (عربي)</figcaption>
+        </figure>
+      </div>
+    </section>
+
+    <section id="arabic" class="ar-section" lang="ar" dir="rtl">
+      <h2>أداة iBOGY — تظبيط الويندوز، حذف الزوائد (Windows Debloater)، الإنقاذ من الفيروسات وتعريفات صيانة الموبايل</h2>
+      <p style="color: var(--muted); margin-top: 0;">
+        <strong>iBOGY (by BOGY)</strong> هي أداة مجانية ومفتوحة المصدر على GitHub، محمولة بحجم خفيف (~937 كيلوبايت بدون تثبيت) لنظام <strong>ويندوز 10 وويندوز 11</strong> ونسخ <strong>LTSC</strong> والنسخ المعدّلة، وتعمل بواجهة عربية وإنجليزية كاملة مع فحص وتحديث تلقائي مدمج.
+      </p>
+      <div class="grid">
+        <article class="card">
+          <h3>تظبيط الويندوز وحذف البرامج الزائدة بأمان</h3>
+          <ul>
+            <li>حذف OneDrive والبرامج الإعلانية الزائدة مع الحفاظ التام على الرسام، أداة القص، مسجل الصوت، الآلة الحاسبة، الصور، والمتجر.</li>
+            <li>الحفاظ على برامجك الافتراضية وتفضيلاتك الشخصية دون أي إعادة ضبط.</li>
+            <li>ضبط دولة مصر وتوقيت القاهرة وكيبورد Arabic 101 وإصلاح الحروف العربية في البرامج القديمة.</li>
+            <li>إصلاح 37 خدمة معطّلة في نسخ الويندوز الخفيفة والمعدّلة مع إيقاف Test Mode تلقائياً وإصلاح متجر مايكروسوفت.</li>
+          </ul>
+        </article>
+        <article class="card">
+          <h3>إنقاذ الويندوز من الفيروسات وإصلاح ملفات DLL بدون فورمات</h3>
+          <ul>
+            <li>إعادة تشغيل حماية الويندوز وجدار الحماية وإزالة مفاتيح التخريب التي تمنع فتح Task Manager و Defender.</li>
+            <li>مسح استثناءات الحماية المخفية مؤقتاً مع حفظ أرشيف دائم لبرامجك وألعابك لاسترجاعها بضغطة واحدة بعد الفحص.</li>
+            <li>تحديث قاعدة الفيروسات وعمل فحص سريع، ثم إصلاح ملفات النظام (SFC/DISM) وإعادة تثبيت حزم Visual C++ و .NET و DirectX لإصلاح ملفات الـ DLL التالفة.</li>
+          </ul>
+        </article>
+        <article class="card">
+          <h3>قسم فنيين صيانة الموبايل وتعريفات السوفت وير (24 تعريف)</h3>
+          <ul>
+            <li>قائمة مدمجة شاملة بجميع تعريفات الموبايل بترقيم <strong>v1 / v2 / v3</strong>: ميدياتك (v1–v6)، كوالكوم (v1–v3)، سبريد ويونيسوك (v1–v3)، هواوي (v1–v2)، روكشيب (v1–v2)، سامسونج، آبل آيفون iTunes، جوجل أندرويد و ADB، موتورولا، LibUSB، UsbDk، وأول وينر.</li>
+            <li>فحص حي مباشر للتعريفات، وفتح ملف السيت أب التفاعلي لكل تعريف بضغطة واحدة.</li>
+            <li>إصلاح مشكلة فصل الموبايل على كابل USB في نسخ الويندوز المعدّلة، وتعطيل توقيع التعريفات بالأوامر الثلاثة مع إبقاء Test Mode مغلقاً.</li>
+            <li>استثناء مجلدات برامج الصيانة بأمان مع بقاء مضاد الفيروسات شغالاً لحماية الجهاز.</li>
+          </ul>
+        </article>
+      </div>
+      <div style="margin-top: 20px;">
+        <a class="btn btn-green" href="https://github.com/mostafasalem423/iBogy/releases/latest/download/iBogy.exe">تحميل أحدث إصدار مجاناً (iBogy.exe)</a>
+        <a class="btn btn-slate" style="margin-right: 10px;" href="https://github.com/mostafasalem423/iBogy/releases/latest" target="_blank" rel="noopener">صفحة الإصدارات وبصمة SHA-256</a>
+      </div>
+    </section>
+
+    <section id="faq" class="faq">
+      <h2>Frequently Asked Questions / الأسئلة الشائعة</h2>
+      <details>
+        <summary>Is iBOGY safe and free? Why does Windows SmartScreen show an Unknown Publisher notice?</summary>
+        <p>Yes — iBOGY is 100% free and open-source under the MIT License. Every line of C# source code is public on GitHub and compiles directly with Windows' built-in .NET compiler. Because independent free utilities do not carry a paid commercial EV signing certificate, Windows SmartScreen may show an "Unknown Publisher" prompt on first run; you can verify the exact SHA-256 checksum published on every GitHub Release.</p>
+      </details>
+      <details>
+        <summary>هل أداة iBOGY مجانية وآمنة؟ وهل تحذف ملفاتي أو تعدّل برامجي الافتراضية؟</summary>
+        <p dir="rtl" style="text-align:right;">نعم، الأداة مجانية ومفتوحة المصدر بالكامل على GitHub، ولا تمس ملفاتك الشخصية أو صورك أو برامجك الافتراضية (مثل WinRAR أو المتصفح)، كما تحتوي على نظام حماية ضد إعادة التشغيل المفاجئ وفحص تلقائي للتحديثات عبر GitHub مع التحقق من بصمة SHA-256.</p>
+      </details>
+    </section>
+  </main>
+
+  <footer>
+    <div class="wrap">
+      <strong>iBOGY Optimizer &amp; Mobile Tech Toolkit</strong> — Developed by <strong>BOGY</strong> &bull;
+      <a href="https://github.com/mostafasalem423/iBogy" target="_blank" rel="noopener">GitHub Repository</a> &bull;
+      <a href="https://github.com/mostafasalem423/iBogy/releases/latest" target="_blank" rel="noopener">Latest Release</a> &bull;
+      <a href="https://github.com/mostafasalem423/iBogy/issues" target="_blank" rel="noopener">Report an Issue</a>
+    </div>
+  </footer>
+</body>
+</html>

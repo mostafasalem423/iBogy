@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://mostafasalem423.github.io/iBogy/sitemap.xml

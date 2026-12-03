@@ -4,7 +4,9 @@
 
 # iBOGY Optimizer & Mobile Tech Toolkit (`2.1.3-Beta`)
 
-**Portable Windows 10 / 11 Post-Install Optimizer, Virus Rescue Utility & Mobile Software Technician Toolkit — `by BOGY`**
+**Portable Windows 10 / 11 Optimizer, Safe Windows Debloater, Virus Rescue & DLL Repair Utility, and Mobile Software Drivers Toolkit — `by BOGY`**
+
+**[Official Website](https://mostafasalem423.github.io/iBogy/)** • **[Direct Download (`iBogy.exe`)](https://github.com/mostafasalem423/iBogy/releases/latest/download/iBogy.exe)** • **[All Releases & SHA-256](https://github.com/mostafasalem423/iBogy/releases/latest)**
 
 ![Platform](https://img.shields.io/badge/Platform-Windows%2010%20%7C%20Windows%2011-0078D6?style=flat-square)
 ![Framework](https://img.shields.io/badge/.NET%20Framework-4.x%20(Built--in)-512BD4?style=flat-square)
@@ -141,9 +143,9 @@ The standalone binary is built directly to `..\iBogy.exe`.
 
 ---
 
-## نبذة سريعة بالعربية
+## نبذة سريعة بالعربية (تظبيط الويندوز، حذف الزوائد، إنقاذ من فيروس وتعريفات صيانة الموبايل)
 
-**`iBOGY` (`2.1.3-Beta`)** هي أداة محمولة مجانية (~937 كيلوبايت، بدون تثبيت) لتجهيز وتحسين **ويندوز 10 وويندوز 11** مع فحص وتحديث تلقائي مدمج عبر GitHub، والحفاظ على تفضيلات المستخدم وربط الملفات دون تعديل، وإنقاذ الأجهزة المصابة بالفيروسات وإصلاح ملفات الـ DLL وحزم التشغيل (مع إيقاف `Test Mode` تلقائياً أثناء إصلاح الويندوز وخدماته)، بالإضافة لقسم مخصص **لفنيي صيانة الموبايل** (فحص حي + دمج حزمتي التعريفات في 24 إصداراً `v1 / v2 / v3` مع فتح ملف السيت أب مباشرة، إصلاح فصل كابل USB في النسخ المعدّلة، تعطيل توقيع التعريفات بالأوامر الثلاثة مع إبقاء وضع الاختبار مغلقاً وشاشة الإقلاع `F7`، واستثناء برامج الصيانة بأمان مع بقاء مضاد الفيروسات وجدار الحماية شغالين).
+**`iBOGY` (`2.1.3-Beta`)** هي أداة محمولة مجانية (~937 كيلوبايت، بدون تثبيت) لتجهيز وتحسين **ويندوز 10 وويندوز 11** وحذف البرامج الزائدة بأمان (**Windows Debloater**)، مع فحص وتحديث تلقائي مدمج عبر GitHub، والحفاظ على تفضيلات المستخدم وربط الملفات دون تعديل، ووضع **الإنقاذ من الفيروسات (`Virus Rescue`)** لإصلاح ملفات الـ DLL وحزم التشغيل بدون فورمات (مع إيقاف `Test Mode` تلقائياً أثناء إصلاح الويندوز وخدماته)، بالإضافة لقسم مخصص **لفنيي صيانة الموبايل وتعريفات السوفت وير (`Mobile Software Drivers`)** (فحص حي + دمج حزمتي التعريفات في 24 إصداراً `v1 / v2 / v3` مع فتح ملف السيت أب مباشرة، إصلاح فصل كابل USB في النسخ المعدّلة، تعطيل توقيع التعريفات بالأوامر الثلاثة مع إبقاء وضع الاختبار مغلقاً وشاشة الإقلاع `F7`، واستثناء برامج الصيانة بأمان مع بقاء مضاد الفيروسات وجدار الحماية شغالين).
 
 * **التحميل الجاهز:** حمّل آخر إصدار من ملف `iBogy.exe` مباشرة من قسم **Releases** في هذه الصفحة وتأكد من بصمة `SHA-256`.
 * **الإبلاغ عن الأخطاء:** في حالة وجود مشكلة تقنية، افتح تقريراً جديداً في قسم **Issues** مع إرفاق السطور المتعلقة بالمشكلة من ملف التقرير داخل مجلد `Logs\`.
