@@ -15,7 +15,7 @@
 ![Platform](https://img.shields.io/badge/Platform-Windows%2010%20%7C%20Windows%2011-0078D6?style=flat-square)
 ![Framework](https://img.shields.io/badge/.NET%20Framework-4.x%20(Built--in)-512BD4?style=flat-square)
 ![Languages](https://img.shields.io/badge/UI-English%20%26%20Arabic%20(RTL)-FF6600?style=flat-square)
-![License](https://img.shields.io/badge/License-MIT-248E52?style=flat-square)
+![License](https://img.shields.io/badge/License-GPL--3.0-248E52?style=flat-square)
 
 </div>
 
@@ -29,7 +29,7 @@ Designed for both everyday Windows post-install setup and mobile phone servicing
 
 > **Emergency / Safe Mode Fallback (`iBogy_Emergency_Repair.bat`):** If you encounter a severely damaged PC where Windows' built-in `.NET Framework 4.x` itself is broken or you are booting into **offline Safe Mode (no Wi-Fi)**, run the included zero-dependency [`iBogy_Emergency_Repair.bat`](iBogy_Emergency_Repair.bat) first — it automatically detects Safe Mode and Online/Offline status, unlocks malware policies, repairs `.NET` & core Windows files locally (`SFC` / offline `DISM` + local `Installers\` fallback), and hands off to `iBogy.exe`.
 
-> **Licensing & Cost:** `iBOGY 2.1.4-Beta` is free under the MIT License (`Copyright (c) 2026 Mostafa Salem (BOGY)`), with no ads or paid locks. Optional donation options are provided inside the app and website for anyone who wishes to support ongoing updates. All supported apps, runtimes, and drivers are installed from their official upstream sources or designated local/cloud installers.
+> **Licensing & Cost:** `iBOGY 2.1.4-Beta` is free and open-source under the **GNU General Public License v3.0 (`GPL-3.0`)** — `Copyright (C) 2026 Mostafa Salem (BOGY)`, with no ads or paid locks. Optional donation options are provided inside the app and website for anyone who wishes to support ongoing updates. All supported apps, runtimes, and drivers are installed from their official upstream sources or designated local/cloud installers.
 
 ---
 
@@ -160,5 +160,5 @@ The standalone binary is built directly to `..\iBogy.exe`.
 
 ## License & Developer
 
-* Released under the [MIT License](LICENSE).
+* `Copyright (C) 2026 Mostafa Salem (BOGY)` — Released under the [GNU General Public License v3.0 (`GPL-3.0`)](LICENSE). Any modified or redistributed version must also remain free and open-source under GPL-3.0.
 * **Developer:** `by BOGY` (`iBOGY — For Mobile Services`).
