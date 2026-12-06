@@ -20,8 +20,8 @@ echo ========================================================
     /out:"%OUT%" ^
     /win32icon:"%~dp0assets\iBogy.ico" ^
     /win32manifest:"%~dp0src\app.manifest" ^
-    /resource:"%~dp0assets\logo_light.png",logo_light.png ^
-    /resource:"%~dp0assets\logo_dark.png",logo_dark.png ^
+    /resource:"%~dp0assets\logo_light_hd.png",logo_light.png ^
+    /resource:"%~dp0assets\logo_dark_hd.png",logo_dark.png ^
     /resource:"%~dp0assets\bg_light.png",bg_light.png ^
     /resource:"%~dp0assets\bg_dark.png",bg_dark.png ^
     /resource:"%~dp0assets\qr_vfcash.png",qr_vfcash.png ^

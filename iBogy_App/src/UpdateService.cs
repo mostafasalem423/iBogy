@@ -330,11 +330,6 @@ namespace iBogy
             return "";
         }
 
-        private static string PsEscapeSingleQuotes(string text)
-        {
-            return (text ?? "").Replace("'", "''");
-        }
-
         /// <summary>
         /// Downloads the new iBogy release cleanly alongside the current EXE (or Downloads if read-only),
         /// verifies PE header + exact SHA-256 checksum, and opens Windows Explorer pointing to the verified file.

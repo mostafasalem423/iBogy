@@ -583,12 +583,48 @@ namespace iBogy
             });
         }
 
+        private static string MakeSingleQuotedUnicodeSafeForAsciiStdin(string script)
+        {
+            if (string.IsNullOrEmpty(script)) return "";
+            bool hasNonAscii = false;
+            for (int i = 0; i < script.Length; i++)
+            {
+                if (script[i] > 127) { hasNonAscii = true; break; }
+            }
+            if (!hasNonAscii) return script;
+
+            // Convert single-quoted string literals containing non-ASCII characters (e.g. Arabic folder paths on raw CP437 Windows)
+            // into pure 7-bit ASCII (-join [char[]]@(...)) so stdin never loses Unicode regardless of console OEM codepage!
+            return Regex.Replace(script, @"'(?:''|[^'])*'", m =>
+            {
+                string raw = m.Value;
+                bool litNonAscii = false;
+                for (int k = 0; k < raw.Length; k++)
+                {
+                    if (raw[k] > 127) { litNonAscii = true; break; }
+                }
+                if (!litNonAscii) return raw;
+
+                string inner = raw.Substring(1, raw.Length - 2).Replace("''", "'");
+                StringBuilder sb = new StringBuilder();
+                sb.Append("(-join [char[]]@(");
+                for (int c = 0; c < inner.Length; c++)
+                {
+                    if (c > 0) sb.Append(',');
+                    sb.Append((int)inner[c]);
+                }
+                sb.Append("))");
+                return sb.ToString();
+            });
+        }
+
         public static async Task<ProcResult> RunPowerShellAsync(string psScript, int timeoutSec, AppLogger logger, string liveLabel)
         {
             string psExe = ResolvePowerShellPath();
             // Standard transparent stdin execution for Windows PowerShell
+            string safeScript = MakeSingleQuotedUnicodeSafeForAsciiStdin(psScript ?? "");
             string wrapped = "& {\r\n$ErrorActionPreference='Continue'; [Console]::OutputEncoding=[System.Text.Encoding]::UTF8;\r\n"
-                           + (psScript ?? "")
+                           + safeScript
                            + "\r\n}\r\n\r\n";
             return await RunProcessAsync(psExe, "-NoProfile -NonInteractive -Command -", timeoutSec, logger, liveLabel, true, wrapped);
         }

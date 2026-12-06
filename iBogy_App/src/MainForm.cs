@@ -792,7 +792,7 @@ namespace iBogy
             _pnlOpt.BackColor = Color.Transparent;
             if (_pnlSigBanner != null) { _pnlSigBanner.BackColor = _cCard; _pnlSigBanner.Invalidate(); }
 
-            if (_picLogo != null) _picLogo.Image = dark ? _logoDark : _logoLight;
+            if (_picLogo != null) _picLogo.Invalidate();
             _lblTagline.ForeColor = _cMuted;
             _lblOs.ForeColor = _cText;
             _lblLiveState.ForeColor = cOrange;
@@ -1325,7 +1325,21 @@ namespace iBogy
             };
             Controls.Add(_pnlHeader);
 
-            _picLogo = new PictureBox { Location = new Point(16, 7), Size = new Size(120, 46), SizeMode = PictureBoxSizeMode.Zoom, BackColor = Color.Transparent };
+            _picLogo = new PictureBox { Location = new Point(16, 7), Size = new Size(120, 46), SizeMode = PictureBoxSizeMode.Normal, BackColor = Color.Transparent };
+            _picLogo.Paint += (s, e) =>
+            {
+                Image img = _darkMode ? _logoDark : _logoLight;
+                if (img == null) return;
+                e.Graphics.InterpolationMode = System.Drawing.Drawing2D.InterpolationMode.HighQualityBicubic;
+                e.Graphics.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.HighQuality;
+                e.Graphics.PixelOffsetMode = System.Drawing.Drawing2D.PixelOffsetMode.HighQuality;
+                float scale = Math.Min((float)_picLogo.Width / img.Width, (float)_picLogo.Height / img.Height);
+                float dw = img.Width * scale;
+                float dh = img.Height * scale;
+                float dx = (_picLogo.Width - dw) * 0.5f;
+                float dy = (_picLogo.Height - dh) * 0.5f;
+                e.Graphics.DrawImage(img, dx, dy, dw, dh);
+            };
             _pnlHeader.Controls.Add(_picLogo);
 
             _lblTagline = NewLabel(_pnlHeader, "", 140, 20, new Font("Segoe UI Semibold", 8.0f), _cMuted, false, 268, 22);

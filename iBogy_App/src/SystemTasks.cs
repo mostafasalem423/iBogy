@@ -583,64 +583,88 @@ namespace iBogy
             {
                 string ultGuid = "e9a42b02-d5df-448d-aa00-03f14749eb61";
                 string guid = null;
+                HashSet<string> listedGuids = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
-                // 1) Language-independent registry check (prevents creating duplicate "الأداء الفائق" plans on Arabic/localized Windows!)
-                try
+                // 1) Query powercfg /list FIRST to see which power schemes are actually visible/activatable
+                //    (Windows 10/11 Pro/Home keeps template e9a42b02-... hidden in Registry until duplicated;
+                //     calling /setactive on the hidden template fails unless it is in powercfg /list!)
+                ProcResult listR = await NativeHelpers.RunProcessAsync("powercfg.exe", "/list", 15, null, null, true);
+                foreach (string line in listR.StdOut.Split('\n'))
                 {
-                    RegistryView view = Environment.Is64BitOperatingSystem ? RegistryView.Registry64 : RegistryView.Default;
-                    using (RegistryKey root = RegistryKey.OpenBaseKey(RegistryHive.LocalMachine, view))
-                    using (RegistryKey schemes = root.OpenSubKey(@"SYSTEM\CurrentControlSet\Control\Power\User\PowerSchemes", false))
+                    Match m = Regex.Match(line, @"[0-9a-fA-F]{8}-(?:[0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12}");
+                    if (!m.Success) continue;
+                    listedGuids.Add(m.Value);
+
+                    if (guid == null && (line.IndexOf("Ultimate Performance", StringComparison.OrdinalIgnoreCase) >= 0
+                        || line.IndexOf("الأداء الفائق", StringComparison.OrdinalIgnoreCase) >= 0
+                        || string.Equals(m.Value, ultGuid, StringComparison.OrdinalIgnoreCase)))
                     {
-                        if (schemes != null)
+                        guid = m.Value;
+                    }
+                }
+
+                // 2) Language-independent registry check across ONLY visible/listed schemes
+                //    (prevents creating duplicate plans on localized Windows while ignoring the un-activatable hidden template)
+                if (string.IsNullOrEmpty(guid) && listedGuids.Count > 0)
+                {
+                    try
+                    {
+                        RegistryView view = Environment.Is64BitOperatingSystem ? RegistryView.Registry64 : RegistryView.Default;
+                        using (RegistryKey root = RegistryKey.OpenBaseKey(RegistryHive.LocalMachine, view))
+                        using (RegistryKey schemes = root.OpenSubKey(@"SYSTEM\CurrentControlSet\Control\Power\User\PowerSchemes", false))
                         {
-                            foreach (string sub in schemes.GetSubKeyNames())
+                            if (schemes != null)
                             {
-                                if (string.Equals(sub, ultGuid, StringComparison.OrdinalIgnoreCase)) { guid = sub; break; }
-                                using (RegistryKey sk = schemes.OpenSubKey(sub, false))
+                                foreach (string sub in schemes.GetSubKeyNames())
                                 {
-                                    if (sk == null) continue;
-                                    string fn = Convert.ToString(sk.GetValue("FriendlyName") ?? "");
-                                    if (fn.IndexOf("powrprof.dll,-19", StringComparison.OrdinalIgnoreCase) >= 0
-                                        || fn.IndexOf("Ultimate Performance", StringComparison.OrdinalIgnoreCase) >= 0
-                                        || fn.IndexOf("الأداء الفائق", StringComparison.OrdinalIgnoreCase) >= 0)
+                                    if (!listedGuids.Contains(sub)) continue;
+                                    if (string.Equals(sub, ultGuid, StringComparison.OrdinalIgnoreCase)) { guid = sub; break; }
+                                    using (RegistryKey sk = schemes.OpenSubKey(sub, false))
                                     {
-                                        guid = sub;
-                                        break;
+                                        if (sk == null) continue;
+                                        string fn = Convert.ToString(sk.GetValue("FriendlyName") ?? "");
+                                        if (fn.IndexOf("powrprof.dll,-19", StringComparison.OrdinalIgnoreCase) >= 0
+                                            || fn.IndexOf("Ultimate Performance", StringComparison.OrdinalIgnoreCase) >= 0
+                                            || fn.IndexOf("الأداء الفائق", StringComparison.OrdinalIgnoreCase) >= 0)
+                                        {
+                                            guid = sub;
+                                            break;
+                                        }
                                     }
                                 }
                             }
                         }
                     }
+                    catch { }
                 }
-                catch { }
 
-                if (string.IsNullOrEmpty(guid))
-                {
-                    ProcResult listR = await NativeHelpers.RunProcessAsync("powercfg.exe", "/list", 15, null, null, true);
-                    foreach (string line in listR.StdOut.Split('\n'))
-                    {
-                        if (line.IndexOf("Ultimate Performance", StringComparison.OrdinalIgnoreCase) >= 0
-                            || line.IndexOf("الأداء الفائق", StringComparison.OrdinalIgnoreCase) >= 0
-                            || line.IndexOf(ultGuid, StringComparison.OrdinalIgnoreCase) >= 0)
-                        {
-                            Match m = Regex.Match(line, @"[0-9a-fA-F]{8}-(?:[0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12}");
-                            if (m.Success) { guid = m.Value; break; }
-                        }
-                    }
-                }
+                // 3) If no visible Ultimate Performance plan exists yet, duplicate Microsoft's built-in template
                 if (string.IsNullOrEmpty(guid))
                 {
                     ProcResult dup = await NativeHelpers.RunProcessAsync("powercfg.exe", "/duplicatescheme " + ultGuid, 15, null, null, true);
                     Match m = Regex.Match(dup.StdOut, @"[0-9a-fA-F]{8}-(?:[0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12}");
                     if (m.Success) guid = m.Value;
                 }
+
                 if (!string.IsNullOrEmpty(guid))
                 {
                     ProcResult act = await NativeHelpers.RunProcessAsync("powercfg.exe", "/setactive " + guid, 15, null, null, true);
+                    if (act.ExitCode != 0 && !string.Equals(guid, ultGuid, StringComparison.OrdinalIgnoreCase))
+                    {
+                        // Recovery attempt in case an existing custom/duplicated scheme was corrupted
+                        ProcResult dup2 = await NativeHelpers.RunProcessAsync("powercfg.exe", "/duplicatescheme " + ultGuid, 15, null, null, true);
+                        Match m2 = Regex.Match(dup2.StdOut, @"[0-9a-fA-F]{8}-(?:[0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12}");
+                        if (m2.Success)
+                        {
+                            guid = m2.Value;
+                            act = await NativeHelpers.RunProcessAsync("powercfg.exe", "/setactive " + guid, 15, null, null, true);
+                        }
+                    }
                     if (act.ExitCode == 0)
                     {
                         logger.Ok("Desktop detected - Ultimate Performance power plan enabled (" + guid + ").");
                         logger.AddResult("Ultimate Performance (Desktop only)", "OK", "Active (" + guid + ")");
+                        await Task.Run(() => NativeHelpers.BroadcastSettingChange());
                         logger.SetSubProgress(1.0);
                         return;
                     }
@@ -873,17 +897,31 @@ try {
                     string[] caps = new string[]
                     {
                         "Language.Basic~~~ar-SA~0.0.1.0",
-                        "Language.Handwriting~~~ar-EG~0.0.1.0",
+                        "Language.Handwriting~~~ar-SA~0.0.1.0",
                         "Language.TextToSpeech~~~ar-EG~0.0.1.0",
                         "Language.OCR~~~ar-SA~0.0.1.0",
                         "Language.Basic~~~en-US~0.0.1.0"
                     };
+                    string dismExe = Path.Combine(Environment.SystemDirectory, "dism.exe");
+                    logger.SetStatus("Checking installed Ar/En language capabilities ...");
+                    ProcResult listRes = await NativeHelpers.RunProcessAsync(dismExe, "/Online /Get-Capabilities /LimitAccess", 45, null, null, true);
+                    string capOut = listRes.StdOut ?? "";
+
                     int okCaps = 0;
                     for (int i = 0; i < caps.Length; i++)
                     {
-                        logger.SetStatus(string.Format("Checking language feature [{0}/{1}] ...", i + 1, caps.Length));
+                        // Fast skip if DISM reports this capability is already Installed (~2s vs 8+ min!)
+                        string rxInstalled = Regex.Escape(caps[i]) + @"[\s\S]{0,140}?State\s*:\s*Installed";
+                        if (!string.IsNullOrEmpty(capOut) && Regex.IsMatch(capOut, rxInstalled, RegexOptions.IgnoreCase))
+                        {
+                            okCaps++;
+                            logger.SetSubProgress(0.65 + 0.30 * ((double)(i + 1) / caps.Length));
+                            continue;
+                        }
+
+                        logger.SetStatus(string.Format("Installing language feature [{0}/{1}] ...", i + 1, caps.Length));
                         ProcResult dr = await NativeHelpers.RunProcessAsync(
-                            Path.Combine(Environment.SystemDirectory, "dism.exe"),
+                            dismExe,
                             "/Online /Add-Capability /CapabilityName:" + caps[i] + " /NoRestart",
                             600, logger, "Language Feature " + (i + 1) + "/" + caps.Length, true);
                         if (dr.ExitCode == 0 || dr.ExitCode == 3010) okCaps++;
@@ -1184,13 +1222,20 @@ Write-Output ('SUMMARY:' + $rA + ',' + $rP)
             string ps = @"
 try { Set-NetTeredoConfiguration -Type Disabled -ErrorAction SilentlyContinue } catch {}
 $ok=0; $fail=0
-foreach ($ad in @(Get-NetAdapter -ErrorAction SilentlyContinue)) {
+$binds = @(Get-NetAdapterBinding -Name '*' -ComponentID ms_tcpip6 -ErrorAction SilentlyContinue)
+$enabledNames = @($binds | Where-Object { $_.Enabled } | Select-Object -ExpandProperty Name -Unique)
+if ($enabledNames.Count -gt 0) {
     try {
-        $b = Get-NetAdapterBinding -Name $ad.Name -ComponentID ms_tcpip6 -ErrorAction SilentlyContinue
-        if (-not $b) { continue }
-        if ($b.Enabled) { Disable-NetAdapterBinding -Name $ad.Name -ComponentID ms_tcpip6 -ErrorAction Stop; Write-Output ('UNBOUND:' + $ad.Name) }
-        $ok++
-    } catch { $fail++ }
+        Disable-NetAdapterBinding -Name $enabledNames -ComponentID ms_tcpip6 -NoRestart -ErrorAction Stop
+        foreach ($n in $enabledNames) { Write-Output ('UNBOUND:' + $n) }
+        $ok = $binds.Count
+    } catch {
+        foreach ($n in $enabledNames) {
+            try { Disable-NetAdapterBinding -Name $n -ComponentID ms_tcpip6 -NoRestart -ErrorAction Stop; Write-Output ('UNBOUND:' + $n); $ok++ } catch { $fail++ }
+        }
+    }
+} else {
+    $ok = $binds.Count
 }
 Write-Output ('BIND:' + $ok + ',' + $fail)
 ";
@@ -1512,6 +1557,14 @@ Write-Output 'FAIL'
             if (hevc == null) return;
 
             Version remoteVer = NativeHelpers.ParseLooseVersion(hevc.FileName);
+            int curOsBuild = Environment.OSVersion.Version.Build;
+            // HEVC 2.5.48+ Store bundle carries TargetDeviceFamily MinVersion="10.0.26200.0" (Windows 11 25H2+)
+            if (remoteVer >= new Version(2, 5, 0) && curOsBuild < 26200)
+            {
+                logger.Info(string.Format("HEVC Store bundle ({0}) targets Windows 11 Build 26200+ (this OS is Build {1}) - skipped (VLC plays HEVC videos natively).", hevc.FileName, curOsBuild));
+                logger.AddResult("Cloud HEVC Video Extension", "SKIP", "Requires Win11 26200+ (covered by VLC)");
+                return;
+            }
             string psCheck = @"
 $p = Get-AppxPackage -Name '*HEVCVideoExtension*' -ErrorAction SilentlyContinue | Select-Object -First 1
 if ($p) { Write-Output ('CUR:' + $p.Version) } else { Write-Output 'NONE' }
@@ -2090,9 +2143,9 @@ if ($p) { Write-Output ('CUR:' + $p.Version) } else { Write-Output 'NONE' }
                             catch (Exception ex) { note = ex.Message; }
                         }
                     }
-                    else
+                    if (!ok)
                     {
-                        // Direct official fallbacks when winget is missing on stripped/LTSC builds
+                        // Direct official fallbacks whenever winget is missing OR returns a transient download/source error
                         if (p.Item2.Contains("Google.PlatformTools") && await InstallGooglePlatformToolsDirectAsync(logger))
                         { ok = true; note = "dl.google.com (C:\\platform-tools)"; }
                         else if (p.Item2.Contains("Microsoft.VCRedist.2008.x86") && await InstallVisualCpp2008DirectAsync(false, logger))
@@ -2839,6 +2892,21 @@ Write-Output ('USB_PWR_FIXED:' + $cnt)
             HashSet<string> foundSet = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             List<string> foundList = new List<string>();
 
+            Func<string, bool> hasBinary = folder =>
+            {
+                try
+                {
+                    foreach (string f in Directory.EnumerateFiles(folder, "*.*", SearchOption.AllDirectories))
+                    {
+                        string ext = Path.GetExtension(f);
+                        if (string.Equals(ext, ".exe", StringComparison.OrdinalIgnoreCase) || string.Equals(ext, ".dll", StringComparison.OrdinalIgnoreCase))
+                            return true;
+                    }
+                }
+                catch { }
+                return false;
+            };
+
             await Task.Run(() =>
             {
                 try
@@ -2859,7 +2927,7 @@ Write-Output ('USB_PWR_FIXED:' + $cnt)
                             if (string.IsNullOrWhiteSpace(name)) continue;
                             res.ScannedCandidates++;
 
-                            if (toolRx.IsMatch(name) && !IsDangerousDefenderExclusion("Path", dir))
+                            if (toolRx.IsMatch(name) && !IsDangerousDefenderExclusion("Path", dir) && hasBinary(dir))
                             {
                                 if (foundSet.Add(dir)) foundList.Add(dir);
                             }
@@ -2882,7 +2950,7 @@ Write-Output ('USB_PWR_FIXED:' + $cnt)
                                         string sn = Path.GetFileName(sub);
                                         if (string.IsNullOrWhiteSpace(sn)) continue;
                                         res.ScannedCandidates++;
-                                        if (toolRx.IsMatch(sn) && !IsDangerousDefenderExclusion("Path", sub))
+                                        if (toolRx.IsMatch(sn) && !IsDangerousDefenderExclusion("Path", sub) && hasBinary(sub))
                                         {
                                             if (foundSet.Add(sub)) foundList.Add(sub);
                                         }
@@ -2909,7 +2977,7 @@ Write-Output ('USB_PWR_FIXED:' + $cnt)
                             string sn = Path.GetFileName(sub);
                             if (string.IsNullOrWhiteSpace(sn)) continue;
                             res.ScannedCandidates++;
-                            if (toolRx.IsMatch(sn) && !IsDangerousDefenderExclusion("Path", sub))
+                            if (toolRx.IsMatch(sn) && !IsDangerousDefenderExclusion("Path", sub) && hasBinary(sub))
                             {
                                 if (foundSet.Add(sub)) foundList.Add(sub);
                             }
@@ -3861,6 +3929,15 @@ Write-Output ('USB_PWR_FIXED:' + $cnt)
                         if (hasNewerQud11 && Regex.IsMatch(fn, @"^(QDLoader\s+HS-USB\s+Driver|QualcommDrivers\.exe$)", RegexOptions.IgnoreCase))
                         {
                             logger.Info("  Skipping legacy '" + fn + "' (superseded by newer QUD 1.1+ driver in pack; avoids Test Mode watermark).");
+                            okCnt++;
+                            logger.SetSubProgress(0.62 + 0.38 * ((double)done / Math.Max(1, total)));
+                            continue;
+                        }
+
+                        // Skip legacy MTK_Driver_Setup.exe (blocks silently for 600s) & older MTK Serial MSI once modern QcomMtk 4.x succeeded
+                        if (installedNewerQcomMtk && Regex.IsMatch(fn, @"^(MTK_Driver_Setup\.exe|MTK_USB\s+Serial\s+Port\s+Driver.*\.msi)$", RegexOptions.IgnoreCase))
+                        {
+                            logger.Info("  Skipping legacy '" + fn + "' in batch mode (already covered by QcomMtk 4.x; still available interactively in Drivers Hub).");
                             okCnt++;
                             logger.SetSubProgress(0.62 + 0.38 * ((double)done / Math.Max(1, total)));
                             continue;
@@ -5697,6 +5774,10 @@ try {
             logger.SetSubProgress(0.55);
 
             // --- Step E: Run Windows Defender Quick Scan & Auto-Remediation ---
+            long scanStartUtcTicks = DateTime.UtcNow.AddSeconds(-15).Ticks;
+            bool scanFinishedClean = false;
+            string scanCleanDetail = "0 threats detected";
+
             logger.SetStatus("Running Windows Defender Quick Scan ...");
             logger.Info("Running Windows Defender Quick Scan (MpCmdRun -Scan -ScanType 1) ...");
             ProcResult scanR = await NativeHelpers.RunProcessAsync(mpCmd, "-Scan -ScanType 1", 1800, logger, "Defender Quick Scan", true);
@@ -5705,7 +5786,7 @@ try {
             if (scanR.ExitCode == 0)
             {
                 logger.Ok("Windows Defender Quick Scan finished: no active threats reported by Quick Scan.");
-                logger.AddResult("Defender Quick Scan", "OK", "0 threats detected");
+                scanFinishedClean = true;
             }
             else if (scanR.ExitCode == 2)
             {
@@ -5721,40 +5802,41 @@ try {
                 if (psScan.StdOut.Contains("PS_SCAN_OK"))
                 {
                     logger.Ok("Windows Defender Quick Scan completed via Start-MpScan fallback.");
-                    logger.AddResult("Defender Quick Scan", "OK", "Completed (Start-MpScan fallback)");
+                    scanFinishedClean = true;
+                    scanCleanDetail = "0 threats (Start-MpScan fallback)";
                 }
                 else
                 {
                     logger.Warn("Start-MpScan fallback note: " + psScan.CombinedOutput);
-                    logger.AddResult("Defender Quick Scan", "WARN", "Exit " + scanR.ExitCode);
                 }
             }
             logger.SetSubProgress(0.85);
 
-            // Query recent/active threat detections from Defender (last 24 hours) using a single O(1) Hashtable lookup (never times out on 200+ threats!)
-            string psThreats = @"
-try {
-    $cutoff = (Get-Date).AddHours(-24)
-    $dets = @(Get-MpThreatDetection -ErrorAction Stop | Where-Object { $_.InitialDetectionTime -ge $cutoff })
+            // Query ONLY threats detected during THIS scan (since scanStartUtcTicks) or still currently active (IsActive == true)
+            // Avoids false WARN on historical threats that were already cleaned hours/days earlier, and emits a single summary row!
+            string psThreats = string.Format(CultureInfo.InvariantCulture, @"
+try {{
+    $cutoffUtc = New-Object System.DateTime({0}, [System.DateTimeKind]::Utc)
+    $dets = @(Get-MpThreatDetection -ErrorAction Stop | Where-Object {{ $_.InitialDetectionTime -ne $null -and $_.InitialDetectionTime.ToUniversalTime() -ge $cutoffUtc }})
     $allThreats = @(Get-MpThreat -ErrorAction SilentlyContinue)
-    $threatMap = @{}
+    $threatMap = @{{}}
     $activeCount = 0
     $names = New-Object System.Collections.Generic.HashSet[string]
-    foreach ($t in $allThreats) {
-        if ($null -ne $t.ThreatID -and $t.ThreatName) { $threatMap[[string]$t.ThreatID] = [string]$t.ThreatName }
-        if ($t.IsActive -eq $true) {
+    foreach ($t in $allThreats) {{
+        if ($null -ne $t.ThreatID -and $t.ThreatName) {{ $threatMap[[string]$t.ThreatID] = [string]$t.ThreatName }}
+        if ($t.IsActive -eq $true) {{
             $activeCount++
-            if ($t.ThreatName) { [void]$names.Add([string]$t.ThreatName) }
-        }
-    }
-    foreach ($d in $dets) {
+            if ($t.ThreatName) {{ [void]$names.Add([string]$t.ThreatName) }}
+        }}
+    }}
+    foreach ($d in $dets) {{
         $tid = [string]$d.ThreatID
-        if ($threatMap.ContainsKey($tid)) { [void]$names.Add($threatMap[$tid]) }
-    }
+        if ($threatMap.ContainsKey($tid)) {{ [void]$names.Add($threatMap[$tid]) }}
+    }}
     Write-Output ('THREAT_COUNT:' + [math]::Max($dets.Count, $activeCount))
-    foreach ($nm in $names) { Write-Output ('THREAT_NAME:' + $nm) }
-} catch { Write-Output 'THREAT_COUNT:0' }
-";
+    foreach ($nm in $names) {{ Write-Output ('THREAT_NAME:' + $nm) }}
+}} catch {{ Write-Output 'THREAT_COUNT:0' }}
+", scanStartUtcTicks);
             ProcResult tr = await NativeHelpers.RunPowerShellAsync(psThreats, 45, null, null);
             foreach (string line in tr.StdOut.Split(new char[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries))
             {
@@ -5775,8 +5857,16 @@ try {
 
             if (rep.ThreatsDetected > 0)
             {
-                logger.Warn(string.Format("Total threats detected in scan/24h: {0} (Severe file-infector: {1})", rep.ThreatsDetected, rep.SevereMalwareFound));
+                logger.Warn(string.Format("Total active/current-scan threats detected: {0} (Severe file-infector: {1})", rep.ThreatsDetected, rep.SevereMalwareFound));
                 logger.AddResult("Defender Quick Scan", "WARN", rep.ThreatsDetected + " threat(s) detected & processed");
+            }
+            else if (scanFinishedClean)
+            {
+                logger.AddResult("Defender Quick Scan", "OK", scanCleanDetail);
+            }
+            else
+            {
+                logger.AddResult("Defender Quick Scan", "WARN", "Exit " + scanR.ExitCode);
             }
             logger.SetSubProgress(1.0);
             return rep;
@@ -5903,6 +5993,8 @@ try {
                         }
                         catch (Exception ex) { note = ex.Message; }
                     }
+                    if (!ok && p.Item2.Contains("Google.PlatformTools") && await InstallGooglePlatformToolsDirectAsync(logger))
+                    { ok = true; note = "dl.google.com (C:\\platform-tools)"; }
                     if (ok) { logger.Ok("SDK/DLL Repair: " + p.Item1 + " -> OK [" + note + "]"); logger.AddResult("Repair " + p.Item1, "OK", note); }
                     else { logger.Warn("SDK/DLL Repair: " + p.Item1 + " -> exit " + lastCode); logger.AddResult("Repair " + p.Item1, "WARN", "exit " + lastCode); }
                 }

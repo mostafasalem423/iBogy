@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using System.Management;
+using System.Runtime.InteropServices;
 using System.ServiceProcess;
 using System.Text;
 using System.Text.RegularExpressions;
@@ -39,6 +40,22 @@ namespace iBogy
 
     public static class DiagnosticsService
     {
+        [DllImport("powrprof.dll", ExactSpelling = true)]
+        private static extern uint PowerDeterminePlatformRoleEx(uint Version);
+
+        private static int GetNativePlatformRole()
+        {
+            try
+            {
+                // Version 2 = POWER_PLATFORM_ROLE_V2 (Windows 8 / 10 / 11)
+                uint role = PowerDeterminePlatformRoleEx(2);
+                if (role == 2 || role == 8) return 2; // Mobile / Slate
+                if (role == 1 || role == 3 || role == 4 || role == 5 || role == 7) return 1; // Desktop / Workstation / Server
+            }
+            catch { }
+            return 0;
+        }
+
         private static ManagementObjectSearcher CreateSafeSearcher(string query)
         {
             EnumerationOptions opts = new EnumerationOptions
@@ -84,53 +101,32 @@ namespace iBogy
             sp.OSName = sp.IsWin11 ? "Windows 11" : "Windows 10";
             sp.OSTag = sp.IsLTSC ? (sp.OSName + " LTSC") : sp.OSName;
 
-            try
+            int nativeRole = GetNativePlatformRole();
+            if (nativeRole == 2)
             {
-                PowerStatus ps = SystemInformation.PowerStatus;
-                if (ps != null && (ps.BatteryChargeStatus & BatteryChargeStatus.NoSystemBattery) == 0 && ps.BatteryChargeStatus != BatteryChargeStatus.Unknown)
-                    sp.IsLaptop = true;
+                sp.IsLaptop = true;
             }
-            catch { }
+            else if (nativeRole == 0)
+            {
+                try
+                {
+                    PowerStatus ps = SystemInformation.PowerStatus;
+                    if (ps != null && (ps.BatteryChargeStatus & BatteryChargeStatus.NoSystemBattery) == 0 && ps.BatteryChargeStatus != BatteryChargeStatus.Unknown)
+                        sp.IsLaptop = true;
+                }
+                catch { }
+            }
             sp.DeviceType = sp.IsLaptop ? "Laptop / Mobile" : "Desktop";
             return sp;
         }
 
         public static bool DetectLaptop()
         {
-            try
-            {
-                PowerStatus ps = SystemInformation.PowerStatus;
-                if (ps != null && (ps.BatteryChargeStatus & BatteryChargeStatus.NoSystemBattery) == 0 && ps.BatteryChargeStatus != BatteryChargeStatus.Unknown)
-                    return true;
-            }
-            catch { }
-            try
-            {
-                using (ManagementObjectSearcher s = CreateSafeSearcher("SELECT DeviceID FROM Win32_Battery"))
-                using (ManagementObjectCollection col = s.Get())
-                {
-                    foreach (ManagementObject o in col) { using (o) { return true; } }
-                }
-            }
-            catch { }
-            try
-            {
-                using (ManagementObjectSearcher s = CreateSafeSearcher("SELECT PCSystemType FROM Win32_ComputerSystem"))
-                using (ManagementObjectCollection col = s.Get())
-                {
-                    foreach (ManagementObject o in col)
-                    {
-                        using (o)
-                        {
-                            if (o["PCSystemType"] != null && Convert.ToInt32(o["PCSystemType"]) == 2) return true;
-                        }
-                    }
-                }
-            }
-            catch { }
+            // 1) Check physical SMBIOS Chassis & PCSystemType first so a Desktop Tower connected to an external USB UPS battery is NEVER misidentified as a Laptop!
             try
             {
                 int[] mobile = new int[] { 8, 9, 10, 11, 14, 30, 31, 32 };
+                int[] desktop = new int[] { 3, 4, 5, 6, 7, 13, 15, 16, 35 };
                 using (ManagementObjectSearcher s = CreateSafeSearcher("SELECT ChassisTypes FROM Win32_SystemEnclosure"))
                 using (ManagementObjectCollection col = s.Get())
                 {
@@ -145,10 +141,66 @@ namespace iBogy
                                 {
                                     if (Array.IndexOf(mobile, (int)ct) >= 0) return true;
                                 }
+                                foreach (ushort ct in arr)
+                                {
+                                    if (Array.IndexOf(desktop, (int)ct) >= 0) return false;
+                                }
                             }
                         }
                     }
                 }
+            }
+            catch { }
+
+            try
+            {
+                using (ManagementObjectSearcher s = CreateSafeSearcher("SELECT PCSystemType FROM Win32_ComputerSystem"))
+                using (ManagementObjectCollection col = s.Get())
+                {
+                    foreach (ManagementObject o in col)
+                    {
+                        using (o)
+                        {
+                            if (o["PCSystemType"] != null)
+                            {
+                                int pst = Convert.ToInt32(o["PCSystemType"]);
+                                if (pst == 2 || pst == 8) return true;
+                                if (pst == 1 || pst == 3 || pst == 4 || pst == 5 || pst == 7) return false;
+                            }
+                        }
+                    }
+                }
+            }
+            catch { }
+
+            int nativeRole = GetNativePlatformRole();
+            if (nativeRole == 2) return true;
+            if (nativeRole == 1) return false;
+
+            // 2) Fallback when SMBIOS / ACPI platform role is unspecified: check non-UPS batteries
+            try
+            {
+                using (ManagementObjectSearcher s = CreateSafeSearcher("SELECT Name, Description FROM Win32_Battery"))
+                using (ManagementObjectCollection col = s.Get())
+                {
+                    foreach (ManagementObject o in col)
+                    {
+                        using (o)
+                        {
+                            string nm = Convert.ToString(o["Name"] ?? "") + " " + Convert.ToString(o["Description"] ?? "");
+                            if (Regex.IsMatch(nm, @"\bUPS\b|Uninterruptible", RegexOptions.IgnoreCase)) continue;
+                            return true;
+                        }
+                    }
+                }
+            }
+            catch { }
+
+            try
+            {
+                PowerStatus ps = SystemInformation.PowerStatus;
+                if (ps != null && (ps.BatteryChargeStatus & BatteryChargeStatus.NoSystemBattery) == 0 && ps.BatteryChargeStatus != BatteryChargeStatus.Unknown)
+                    return true;
             }
             catch { }
             return false;

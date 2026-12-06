@@ -111,10 +111,22 @@ namespace iBogy
             }
         }
 
+        private static readonly string[] GenericWordsNotMaskedStandalone = new string[]
+        {
+            "user", "users", "admin", "administrator", "default", "public", "owner",
+            "pc", "desktop", "laptop", "windows", "win10", "win11", "home", "office", "system", "local"
+        };
+
         private static string MaskTokenSafe(string text, string token, string replacement)
         {
             if (string.IsNullOrWhiteSpace(token) || token.Length < 2) return text;
-            string pat = @"(?<![A-Za-z0-9_])" + Regex.Escape(token) + @"(?![A-Za-z0-9_])";
+            string clean = token.Trim();
+            for (int i = 0; i < GenericWordsNotMaskedStandalone.Length; i++)
+            {
+                if (string.Equals(clean, GenericWordsNotMaskedStandalone[i], StringComparison.OrdinalIgnoreCase))
+                    return text;
+            }
+            string pat = @"(?<![A-Za-z0-9_])" + Regex.Escape(clean) + @"(?![A-Za-z0-9_])";
             return Regex.Replace(text, pat, replacement, RegexOptions.IgnoreCase);
         }
 

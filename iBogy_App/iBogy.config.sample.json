@@ -1,12 +1,18 @@
 {
   "ManifestUrl": "",
+  "InstallersDriveFolderUrl": "",
   "MobileDriversPackUrl": "",
+  "MobileDriversEftPackUrl": "",
+  "MobileDriversFolderUrl": "",
   "LogUploadUrl": "",
   "LogUploadToken": "iBogy-Beta-2026",
   "BuyMeACoffeeUrl": "",
   "KoFiUrl": "",
   "PayPalUrl": "",
   "InstaPayHandle": "",
+  "InstaPayUrl": "",
   "VodafoneCashNumber": "",
-  "GitHubRepoUrl": ""
+  "VodafoneCashUrl": "",
+  "WhatsAppActivationUrl": "",
+  "GitHubRepoUrl": "https://github.com/mostafasalem423/iBogy"
 }

@@ -1,5 +1,7 @@
 @echo off
-setlocal EnableExtensions EnableDelayedExpansion
+setlocal EnableExtensions
+set "SCRIPT_DIR=%~dp0"
+setlocal EnableDelayedExpansion
 title iBOGY Emergency Pre-Flight Repair (Safe Mode / Offline / Online)
 
 echo ============================================================================
@@ -82,7 +84,7 @@ dism /Online /Enable-Feature /FeatureName:NetFx4-AdvSrvs /All /NoRestart >nul 2>
 
 :: Check if a local offline .NET 4.8 installer exists inside Installers\ next to this script
 set "LOCAL_NETFX="
-for %%F in ("%~dp0Installers\*ndp48*.exe" "%~dp0Installers\*NDP48*.exe" "%~dp0Installers\*dotnet48*.exe" "%~dp0*ndp48*.exe") do (
+for %%F in ("%SCRIPT_DIR%Installers\*ndp48*.exe" "%SCRIPT_DIR%Installers\*NDP48*.exe" "%SCRIPT_DIR%Installers\*dotnet48*.exe" "%SCRIPT_DIR%*ndp48*.exe") do (
     if exist "%%~fF" set "LOCAL_NETFX=%%~fF"
 )
 
@@ -109,9 +111,9 @@ if exist "%SystemRoot%\Microsoft.NET\Framework64\v4.0.30319\mscorlib.dll" (
 :: 6) Phase 4 - Hybrid DISM System Image Repair (Online vs Offline/Safe Mode)
 echo [4/5] Repairing Windows component store ^(DISM^)...
 set "LOCAL_SRC="
-if exist "%~dp0sources\install.wim" set "LOCAL_SRC=WIM:%~dp0sources\install.wim:1"
-if exist "%~dp0sources\install.esd" set "LOCAL_SRC=ESD:%~dp0sources\install.esd:1"
-if exist "%~dp0sources\sxs" set "LOCAL_SRC=%~dp0sources\sxs"
+if exist "%SCRIPT_DIR%sources\install.wim" set "LOCAL_SRC=WIM:%SCRIPT_DIR%sources\install.wim:1"
+if exist "%SCRIPT_DIR%sources\install.esd" set "LOCAL_SRC=ESD:%SCRIPT_DIR%sources\install.esd:1"
+if exist "%SCRIPT_DIR%sources\sxs" set "LOCAL_SRC=%SCRIPT_DIR%sources\sxs"
 
 if "%IN_SAFEMODE%"=="1" (
     echo       [SAFE MODE] Running offline WinSxS health check ^(no internet needed^)...
@@ -148,11 +150,11 @@ echo   - You can now launch iBogy.exe for full Virus Rescue, Debloat ^& Drivers.
 echo ============================================================================
 echo.
 
-if exist "%~dp0iBogy.exe" (
+if exist "%SCRIPT_DIR%iBogy.exe" (
     set "RUN_IBOGY="
     set /p "RUN_IBOGY=Launch iBogy.exe now? [Y/N]: "
     if /I "!RUN_IBOGY!"=="Y" (
-        start "" "%~dp0iBogy.exe"
+        start "" "%SCRIPT_DIR%iBogy.exe"
     )
 ) else (
     echo [INFO] Place iBogy.exe next to this script or download from:

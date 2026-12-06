@@ -110,8 +110,20 @@
         fix USB mode-switch disconnects on modded Windows, and disable Driver Signature cleanly without Test Mode.
       </p>
       <div class="cta-row">
-        <a class="btn btn-green" href="https://github.com/mostafasalem423/iBogy/releases/latest/download/iBogy.exe">Download iBogy.exe (Free)</a>
-        <a class="btn btn-slate" href="./#screenshots">See Tab 2 Screenshots &rarr;</a>
+        <a class="btn btn-green" href="https://github.com/mostafasalem423/iBogy/releases/latest/download/iBogy.exe">Download iBogy.exe (v2.1.5-Beta)</a>
+        <a class="btn btn-slate" href="#tab2-preview">View Tab 2 Interface &darr;</a>
+      </div>
+    </section>
+
+    <section id="tab2-preview">
+      <div class="shots-grid" style="grid-template-columns:minmax(0,780px); justify-content:center;">
+        <figure class="shot-card">
+          <button type="button" class="shot-trigger" data-lightbox-src="assets/shots/tab2-mobile-en.png" data-lightbox-cap="Tab 2 — Mobile Software Technicians Hub, Driver Signature Check &amp; USB Disconnect Fix (v2.1.5-Beta)">
+            <img src="assets/shots/tab2-mobile-en.png" alt="iBOGY Tab 2 Mobile Software Drivers Hub and USB Cable Fix interface" width="1036" height="795" />
+            <span class="shot-zoom-hint">Click to Zoom</span>
+          </button>
+          <figcaption>Tab 2 — Live Driver Signature Status, 24-Setup Drivers Health Checker, USB Disconnect Fix &amp; Safe Exclusions</figcaption>
+        </figure>
       </div>
     </section>
 
@@ -274,6 +286,13 @@
       </div>
     </div>
   </footer>
+  <div id="ibogy-lightbox" class="lightbox" role="dialog" aria-modal="true" aria-hidden="true" aria-label="Screenshot preview">
+    <div class="lightbox-inner">
+      <button id="ibogy-lightbox-close" class="lightbox-close" type="button" aria-label="Close preview">&times;</button>
+      <img id="ibogy-lightbox-img" class="lightbox-img" src="" alt="" />
+      <div id="ibogy-lightbox-cap" class="lightbox-cap"></div>
+    </div>
+  </div>
   <script src="assets/site.js" defer></script>
 </body>
 </html>
