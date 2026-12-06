@@ -82,9 +82,9 @@ echo       [OK] Core services configured and Test Mode set OFF.
 echo [3/5] Checking ^& repairing .NET Framework 4.x (needed by iBogy.exe)...
 dism /Online /Enable-Feature /FeatureName:NetFx4-AdvSrvs /All /NoRestart >nul 2>&1
 
-:: Check if a local offline .NET 4.8 installer exists inside Installers\ next to this script
+:: Check if a local offline .NET 4.8 installer exists inside Installers\ next to this script or parent folder
 set "LOCAL_NETFX="
-for %%F in ("%SCRIPT_DIR%Installers\*ndp48*.exe" "%SCRIPT_DIR%Installers\*NDP48*.exe" "%SCRIPT_DIR%Installers\*dotnet48*.exe" "%SCRIPT_DIR%*ndp48*.exe") do (
+for %%F in ("%SCRIPT_DIR%Installers\*ndp48*.exe" "%SCRIPT_DIR%Installers\*dotnet48*.exe" "%SCRIPT_DIR%*ndp48*.exe" "%SCRIPT_DIR%..\Installers\*ndp48*.exe" "%SCRIPT_DIR%..\Installers\*dotnet48*.exe") do (
     if exist "%%~fF" set "LOCAL_NETFX=%%~fF"
 )
 
@@ -111,6 +111,9 @@ if exist "%SystemRoot%\Microsoft.NET\Framework64\v4.0.30319\mscorlib.dll" (
 :: 6) Phase 4 - Hybrid DISM System Image Repair (Online vs Offline/Safe Mode)
 echo [4/5] Repairing Windows component store ^(DISM^)...
 set "LOCAL_SRC="
+if exist "%SCRIPT_DIR%..\sources\install.wim" set "LOCAL_SRC=WIM:%SCRIPT_DIR%..\sources\install.wim:1"
+if exist "%SCRIPT_DIR%..\sources\install.esd" set "LOCAL_SRC=ESD:%SCRIPT_DIR%..\sources\install.esd:1"
+if exist "%SCRIPT_DIR%..\sources\sxs" set "LOCAL_SRC=%SCRIPT_DIR%..\sources\sxs"
 if exist "%SCRIPT_DIR%sources\install.wim" set "LOCAL_SRC=WIM:%SCRIPT_DIR%sources\install.wim:1"
 if exist "%SCRIPT_DIR%sources\install.esd" set "LOCAL_SRC=ESD:%SCRIPT_DIR%sources\install.esd:1"
 if exist "%SCRIPT_DIR%sources\sxs" set "LOCAL_SRC=%SCRIPT_DIR%sources\sxs"
@@ -150,11 +153,15 @@ echo   - You can now launch iBogy.exe for full Virus Rescue, Debloat ^& Drivers.
 echo ============================================================================
 echo.
 
-if exist "%SCRIPT_DIR%iBogy.exe" (
+set "IBOGY_EXE="
+if exist "%SCRIPT_DIR%iBogy.exe" set "IBOGY_EXE=%SCRIPT_DIR%iBogy.exe"
+if not defined IBOGY_EXE if exist "%SCRIPT_DIR%..\iBogy.exe" set "IBOGY_EXE=%SCRIPT_DIR%..\iBogy.exe"
+
+if defined IBOGY_EXE (
     set "RUN_IBOGY="
     set /p "RUN_IBOGY=Launch iBogy.exe now? [Y/N]: "
     if /I "!RUN_IBOGY!"=="Y" (
-        start "" "%SCRIPT_DIR%iBogy.exe"
+        start "" "!IBOGY_EXE!"
     )
 ) else (
     echo [INFO] Place iBogy.exe next to this script or download from:

@@ -30,12 +30,13 @@ manifest.json
 *.log
 *.part
 
-# Legacy PowerShell scripts & unused local assets (kept locally, excluded from clean C# repo)
-Run_Optimizer.bat
-Win11_Optimizer.ps1
+# Internal admin/deployment templates & local-only docs (excluded from public repo)
 iBogy_App/src/ManualGuideHelper.cs
 iBogy_App/assets/guide_*
 iBogy_App/README_iBogy_Guide.md
+iBogy_App/iBogy_Beta_Logs_AppsScript.gs
+iBogy_App/iBogy.config.sample.json
+iBogy_App/manifest.sample.json
 
 # Build / IDE / OS junk
 bin/
