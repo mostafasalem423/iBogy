@@ -1555,7 +1555,28 @@ namespace iBogy
             Button btnOpenAct    = NewBilingualButton(cardMan, "Windows Activation","تفعيل الويندوز الأصلي", 162, 334, 140, 26, Color.FromArgb(30, 158, 82), 7.8f, false,
                 "Check if your Windows copy is activated, or get an official permanent Windows license.",
                 "معرفة هل نسخة الويندوز مفعّلة أم لا، والحصول على تفعيل رسمي دائم للويندوز.");
-            Button btnGotoMobQuick = NewBilingualButton(cardMan, "Mobile Software Technicians Section", "قسم فنيين صيانة الموبايل", 14, 365, 288, 28, cOrangeDeep, 8.0f, false, "", "");
+            Button btnOldVolMixer = NewBilingualButton(cardMan, "Old Volume Mixer", "مكسر الصوت القديم", 14, 365, 140, 27, cTeal, 7.8f, false,
+                "Restores the classic Windows 7/10 taskbar volume control (MTCUVC on Win10) and opens the classic SndVol.exe Volume Mixer immediately on Windows 10 & 11.",
+                "يرجّع مكسر الصوت القديم بتاع ويندوز 7 و 10 ويفتح نافذة مكسر الصوت الكلاسيكية (SndVol.exe) مباشرة على ويندوز 10 و 11.");
+            btnOldVolMixer.Click += (s, e) =>
+            {
+                try
+                {
+                    NativeHelpers.SetRegDword(@"HKLM:\Software\Microsoft\Windows NT\CurrentVersion\MTCUVC", "EnableMtcUvc", 0);
+                    string sndVol = Path.Combine(Environment.SystemDirectory, "SndVol.exe");
+                    if (File.Exists(sndVol))
+                        Process.Start(new ProcessStartInfo(sndVol) { UseShellExecute = true });
+                    else
+                        Process.Start(new ProcessStartInfo("SndVol.exe") { UseShellExecute = true });
+                    _logger.Ok("Classic Volume Mixer (Win7/10) restored (EnableMtcUvc=0) and launched (SndVol.exe).");
+                    SetBilingualStatus("Classic Volume Mixer opened.", "تم تفعيل وفتح مكسر الصوت القديم بنجاح.");
+                }
+                catch (Exception ex)
+                {
+                    _logger.Warn("Classic Volume Mixer launch note: " + ex.Message);
+                }
+            };
+            Button btnGotoMobQuick = NewBilingualButton(cardMan, "Mobile Tech Hub", "قسم فنيين الموبايل", 162, 365, 140, 27, cOrangeDeep, 7.9f, false, "", "");
             btnGotoMobQuick.Click += async (s, e) => { SwitchTab(1); await RefreshDriverSignatureBannerAsync(false); };
 
             NewBilingualMutedLabel(cardMan,
