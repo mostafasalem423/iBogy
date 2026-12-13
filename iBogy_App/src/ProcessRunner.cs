@@ -253,6 +253,25 @@ namespace iBogy
             return null;
         }
 
+        public static bool DeleteRegKeyTreeSafe(string path)
+        {
+            try
+            {
+                string sub;
+                using (RegistryKey root = OpenRoot(path, out sub))
+                {
+                    if (string.IsNullOrWhiteSpace(sub)) return false;
+                    using (RegistryKey check = root.OpenSubKey(sub, false))
+                    {
+                        if (check == null) return false;
+                    }
+                    root.DeleteSubKeyTree(sub, false);
+                    return true;
+                }
+            }
+            catch { return false; }
+        }
+
         public static bool RegKeyExists(string path)
         {
             try

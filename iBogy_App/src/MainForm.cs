@@ -43,9 +43,11 @@ namespace iBogy
         private bool _exitActivationPromptShown = false;
         private UpdateCheckResult _latestUpdateInfo;
 
-        private Panel _pnlHeader, _pnlTabs, _pnlTabWin, _pnlTabMobile, _pnlPresets, _pnlOpt;
-        private Button _btnTabWin, _btnTabMobile;
+        private Panel _pnlHeader, _pnlTabs, _pnlTabWin, _pnlTabManual, _pnlTabMobile, _pnlPresets, _pnlOpt;
+        private Button _btnTabWin, _btnTabManual, _btnTabMobile;
         private int _activeTab = 0;
+        private bool _mobileTechConfirmed = false;
+        private bool _skipWinUpdateOnRun = false;
 
         // Tab 2 (Mobile Tech Hub) live status controls
         private Panel _pnlSigBanner;
@@ -93,14 +95,13 @@ namespace iBogy
         private readonly List<LangCardMeta> _langCards = new List<LangCardMeta>();
         private readonly List<LangCtrlMeta> _langCtrls = new List<LangCtrlMeta>();
 
-        private RadioButton _rbWUKeep, _rbWUOn, _rbWUOff;
-        private RadioButton _rbDefKeep, _rbDefOn, _rbDefOff;
+        private RadioButton _rbWUOn, _rbWUOff;
         private RadioButton _rbWifi, _rbLan, _rbBoth;
 
-        private CheckBox _chkEgypt, _chkSysLocale, _chkLangFod;
-        private CheckBox _chkSvcFix, _chkRepair, _chkClean, _chkIPv6, _chkNet, _chkTweaks, _chkRenameC;
+        private CheckBox _chkEgypt, _chkSysLocale, _chkArabicKb;
+        private CheckBox _chkSvcFix, _chkRepair, _chkClean, _chkIPv6, _chkNet, _chkTweaks, _chkClassicStart, _chkOldVolMixer, _chkRenameC;
         private CheckBox _chkDebloat;
-        private CheckBox _chkInstall, _chkOnline, _chkWinget, _chkDevTools, _chkMobileDrv, _chkBetaUpload;
+        private CheckBox _chkInstall, _chkOnline, _chkWinget, _chkDevTools, _chkBetaUpload;
         private string _autoLocalDir;
         private int _cachedDrvFileCount = -1;
         private int _cachedLocalPkgCount = -1;
@@ -142,7 +143,8 @@ namespace iBogy
             BuildUi();
             ApplyTheme(_darkMode);
             ApplyLanguage(_arabicMode);
-            SwitchTab(_resumeMobileDrivers ? 1 : 0);
+            if (_resumeMobileDrivers) _mobileTechConfirmed = true;
+            SwitchTab(_resumeMobileDrivers ? 2 : 0);
             WireLogger();
             Load += MainForm_Load;
             FormClosing += MainForm_FormClosing;
@@ -342,9 +344,10 @@ namespace iBogy
 
             if (_resumeMobileDrivers)
             {
+                _mobileTechConfirmed = true;
                 _logger.Step("Auto-Resumed after Driver Signature reboot — clearing one-time scheduled task...");
                 await Task.Run(() => SystemTasks.ClearOneTimeMobileResumeTaskAsync(_logger));
-                SwitchTab(1);
+                SwitchTab(2);
             }
 
             SetUiBusy(true);
@@ -448,17 +451,61 @@ namespace iBogy
 
         public void SwitchTab(int tabIndex)
         {
-            if (tabIndex < 0 || tabIndex > 1) tabIndex = 0;
+            if (tabIndex < 0 || tabIndex > 2) tabIndex = 0;
             _activeTab = tabIndex;
             if (_pnlTabWin != null) _pnlTabWin.Visible = (tabIndex == 0);
-            if (_pnlTabMobile != null) _pnlTabMobile.Visible = (tabIndex == 1);
+            if (_pnlTabManual != null) _pnlTabManual.Visible = (tabIndex == 1);
+            if (_pnlTabMobile != null) _pnlTabMobile.Visible = (tabIndex == 2);
+            if (_btnStart != null) _btnStart.Visible = (tabIndex == 0);
+            LayoutBottomActionBar();
             UpdateTabButtonsStyle();
+        }
+
+        private void LayoutBottomActionBar()
+        {
+            if (_btnStart == null || _btnExit == null || _lblStatus == null || _lblPercent == null) return;
+            bool ar = _arabicMode;
+            bool showStart = (_activeTab == 0);
+            _btnStart.Location = new Point(ar ? 784 : 16, 578);
+            if (showStart)
+            {
+                _btnExit.Location    = new Point(ar ? 678 : 246, 578);
+                _lblStatus.Location  = new Point(ar ? 84  : 354, 584);
+                _lblStatus.Size      = new Size(582, 20);
+            }
+            else
+            {
+                _btnExit.Location    = new Point(ar ? 908 : 16,  578);
+                _lblStatus.Location  = new Point(ar ? 84  : 124, 584);
+                _lblStatus.Size      = new Size(812, 20);
+            }
+            _lblPercent.Location = new Point(ar ? 16 : 940, 584);
+            _lblPercent.TextAlign = ar ? ContentAlignment.MiddleLeft : ContentAlignment.MiddleRight;
+        }
+
+        private async Task TryEnterMobileTechTabAsync()
+        {
+            if (!_mobileTechConfirmed)
+            {
+                DialogResult ans = ShowMsg(
+                    "Mobile Software Technicians Only!\r\n\r\nAre you a mobile phone software repair technician?\r\n\r\nThe tools in this section (unsigned flashing drivers, F7 Driver Signature, USB servicing tweaks, and repair-tool exclusions) are designed strictly for mobile software repair benches and are NOT needed for regular home or office PCs.\r\n\r\nOpen Mobile Software Technicians Hub?",
+                    "قسم فنيين صيانة الموبايل فقط!\r\n\r\nهل أنت فني صيانة وسوفت وير موبايل؟\r\n\r\nالأدوات والتعديلات في هذا القسم (تعريفات التفليش، تعطيل توقيع التعريفات، تعديلات منافذ USB، واستثناء برامج السوفت وير) مخصّصة فقط لفنيي صيانة الموبايل ولا تناسب الاستخدام المنزلي أو المكتبي العادي.\r\n\r\nهل تريد الدخول إلى قسم فنيين صيانة الموبايل؟",
+                    "Mobile Software Technicians Only",
+                    "تنبيه — قسم فنيين صيانة الموبايل فقط",
+                    MessageBoxButtons.YesNo,
+                    MessageBoxIcon.Warning);
+                if (ans != DialogResult.Yes) return;
+                _mobileTechConfirmed = true;
+            }
+            SwitchTab(2);
+            UpdateFirewallBadge();
+            await RefreshDriverSignatureBannerAsync(false);
         }
 
         private void UpdateTabButtonsStyle()
         {
-            if (_btnTabWin == null || _btnTabMobile == null) return;
-            Button[] tabs = new Button[] { _btnTabWin, _btnTabMobile };
+            if (_btnTabWin == null || _btnTabManual == null || _btnTabMobile == null) return;
+            Button[] tabs = new Button[] { _btnTabWin, _btnTabManual, _btnTabMobile };
             for (int i = 0; i < tabs.Length; i++)
             {
                 bool active = (i == _activeTab);
@@ -743,6 +790,7 @@ namespace iBogy
             if (_pnlTabs != null) _pnlTabs.Enabled = !busy;
             if (_pnlPresets != null) _pnlPresets.Enabled = !busy;
             if (_pnlOpt != null) _pnlOpt.Enabled = !busy;
+            if (_pnlTabManual != null) _pnlTabManual.Enabled = !busy;
             if (_pnlTabMobile != null) _pnlTabMobile.Enabled = !busy;
             _btnStart.Enabled = !busy;
             _btnExit.Enabled = !busy;
@@ -787,6 +835,7 @@ namespace iBogy
             _pnlHeader.BackColor = _cHeader;
             if (_pnlTabs != null) _pnlTabs.BackColor = Color.Transparent;
             if (_pnlTabWin != null) _pnlTabWin.BackColor = Color.Transparent;
+            if (_pnlTabManual != null) _pnlTabManual.BackColor = Color.Transparent;
             if (_pnlTabMobile != null) _pnlTabMobile.BackColor = Color.Transparent;
             _pnlPresets.BackColor = _cCard;
             _pnlOpt.BackColor = Color.Transparent;
@@ -868,11 +917,12 @@ namespace iBogy
                 : string.Format("{0} (Build {1}) | Admin", _profile.OSTag, _profile.OSBuild);
             UpdateLiveBadge();
 
-            // 2-Tab Navigation Strip (RTL mirrors tab order right-to-left naturally!)
-            if (_btnTabWin != null && _btnTabMobile != null)
+            // 3-Tab Navigation Strip (RTL mirrors tab order right-to-left naturally!)
+            if (_btnTabWin != null && _btnTabManual != null && _btnTabMobile != null)
             {
-                _btnTabWin.Location    = new Point(ar ? 497 : 0, 0);
-                _btnTabMobile.Location = new Point(ar ? 0 : 497, 0);
+                _btnTabWin.Location    = new Point(ar ? 662 : 0,   0);
+                _btnTabManual.Location = new Point(ar ? 330 : 332, 0);
+                _btnTabMobile.Location = new Point(ar ? 0   : 664, 0);
             }
 
             // Presets bar (mirrors cleanly right-to-left in Arabic RTL!)
@@ -891,14 +941,7 @@ namespace iBogy
             }
 
             // Bottom Action Bar (mirrors START NOW / Exit / Status / % cleanly in Arabic RTL!)
-            if (_btnStart != null && _btnExit != null && _lblStatus != null && _lblPercent != null)
-            {
-                _btnStart.Location   = new Point(ar ? 784 : 16,  578);
-                _btnExit.Location    = new Point(ar ? 678 : 246, 578);
-                _lblStatus.Location  = new Point(ar ? 84  : 354, 584);
-                _lblPercent.Location = new Point(ar ? 16  : 940, 584);
-                _lblPercent.TextAlign = ar ? ContentAlignment.MiddleLeft : ContentAlignment.MiddleRight;
-            }
+            LayoutBottomActionBar();
 
             // Bilingual WinRE Blue Screen Path Hint on Tab 2 Card 1
             if (_lblF7Path != null)
@@ -958,7 +1001,7 @@ namespace iBogy
             // Beta Privacy '!' icon placement (LEFT in Arabic, RIGHT in English)
             if (_btnBetaInfo != null && _btnBetaInfo.Parent != null)
             {
-                _btnBetaInfo.Location = ar ? new Point(8, 94) : new Point(_btnBetaInfo.Parent.Width - 28, 94);
+                _btnBetaInfo.Location = ar ? new Point(8, 98) : new Point(_btnBetaInfo.Parent.Width - 28, 98);
                 _tip.SetToolTip(_btnBetaInfo, GetBetaPrivacyText(ar));
             }
 
@@ -1225,8 +1268,6 @@ namespace iBogy
             });
             _cachedDrvFileCount = counts.Item1;
             _cachedLocalPkgCount = counts.Item2;
-            if (applyInitialDriverCheck && _cachedDrvFileCount > 0 && _chkMobileDrv != null)
-                _chkMobileDrv.Checked = true;
             UpdateDetectedCount();
         }
 
@@ -1358,15 +1399,17 @@ namespace iBogy
             _btnUpdate.Click += async (s, e) => { if (!_running) await CheckForUpdateInteractiveAsync(true); };
             _btnDonate.Click += (s, e) => { using (DonateDialog dlg = new DonateDialog(_config, Icon, _darkMode, _arabicMode)) dlg.ShowDialog(this); };
 
-            // ---- 2-Tab Navigation Strip (y = 63, h = 30 — clean top tabs, zero tooltip clutter) ----
+            // ---- 3-Tab Navigation Strip (y = 63, h = 30 — clean top tabs, zero tooltip clutter) ----
             _pnlTabs = new Panel { Location = new Point(16, 63), Size = new Size(988, 30), BackColor = Color.Transparent };
             Controls.Add(_pnlTabs);
 
-            _btnTabWin    = NewBilingualButton(_pnlTabs, "Windows Setup & Optimizer", "تظبيط الويندوز والبرامج", 0, 0, 491, 28, cOrange, 9.2f, false, "", "");
-            _btnTabMobile = NewBilingualButton(_pnlTabs, "Mobile Software Technicians", "فنيين صيانة الموبايل", 497, 0, 491, 28, Color.White, 9.2f, false, "", "");
+            _btnTabWin    = NewBilingualButton(_pnlTabs, "Windows Setup & Optimizer",   "تظبيط الويندوز والبرامج", 0,   0, 326, 28, cOrange,     9.0f, false, "", "");
+            _btnTabManual = NewBilingualButton(_pnlTabs, "Manual Tools & Repair",       "أدوات سريعة وإصلاح",     332, 0, 326, 28, Color.White, 9.0f, false, "", "");
+            _btnTabMobile = NewBilingualButton(_pnlTabs, "Mobile Software Technicians", "فنيين صيانة الموبايل",   664, 0, 324, 28, Color.White, 9.0f, false, "", "");
 
             _btnTabWin.Click    += (s, e) => SwitchTab(0);
-            _btnTabMobile.Click += async (s, e) => { SwitchTab(1); UpdateFirewallBadge(); await RefreshDriverSignatureBannerAsync(false); };
+            _btnTabManual.Click += (s, e) => SwitchTab(1);
+            _btnTabMobile.Click += async (s, e) => await TryEnterMobileTechTabAsync();
 
             // ---- Tab 1 Container: Windows Setup & Optimizer (y = 96, h = 476) ----
             _pnlTabWin = new Panel { Location = new Point(0, 96), Size = new Size(1020, 476), BackColor = Color.Transparent };
@@ -1381,59 +1424,51 @@ namespace iBogy
             _btnPresetFull  = NewBilingualButton(_pnlPresets, "Full Setup", "الإعداد الكامل", 68, 4, 114, 26, cOrange, 8.2f, false, "", "");
             _btnPresetApps  = NewBilingualButton(_pnlPresets, "Apps Only", "البرامج فقط", 188, 4, 138, 26, cTeal, 8.2f, false, "", "");
             _btnPresetLtsc  = NewBilingualButton(_pnlPresets, "Fix Lite Windows", "إصلاح النسخ المعدلة", 332, 4, 144, 26, cPurple, 8.2f, false,
-                "Use this if you installed a light or modified Windows copy where some programs, printers, or updates fail to work.",
-                "استخدم هذا الوضع لو نسخة الويندوز عندك خفيفة أو معدّلة وفيها برامج أو خدمات مش راضية تشتغل.");
+                "Use this if you installed a light or modified Windows copy where services, Store, or settings policies are broken.",
+                "استخدم هذا الوضع لو نسخة الويندوز عندك خفيفة أو معدّلة وفيها خدمات أو متجر مايكروسوفت أو سياسات مقيّدة.");
             _btnVirusRescue = NewBilingualButton(_pnlPresets, "Virus Rescue & Repair", "إنقاذ من الفيروسات", 482, 4, 174, 26, Color.FromArgb(202, 34, 34), 8.2f, false,
-                "Rescues a virus-damaged PC without reinstalling Windows:\r\n1) Turns Windows Security & Firewall back ON and scans your PC for viruses.\r\n2) Temporarily clears hidden antivirus exceptions (saving a backup so you can restore your safe games/apps later).\r\n3) Repairs damaged Windows files and essential program support files so your apps open normally again.",
-                "ينقذ جهازك من الفيروسات من غير ما تعمل ويندوز جديد:\r\n١) يشغّل حماية الويندوز وجدار الحماية من جديد ويعمل فحص للفيروسات.\r\n٢) يمسح أي استثناءات مخفية مؤقتاً عشان الفيروس ميستخباش (مع حفظ قائمة ببرامجك وألعابك عشان ترجّعها بضغطة واحدة بعد الفحص).\r\n٣) يصلّح ملفات الويندوز وملفات تشغيل البرامج التالفة عشان برامجك تفتح طبيعي.");
+                "Rescues a virus-damaged PC without reinstalling Windows:\r\n1) Turns Windows Security & Firewall back ON and scans your PC for viruses.\r\n2) Temporarily clears hidden antivirus exceptions (saving a backup so you can restore your safe games/apps later).\r\n3) Repairs damaged Windows files, forced policies, and essential program support files.",
+                "ينقذ جهازك من الفيروسات من غير ما تعمل ويندوز جديد:\r\n١) يشغّل حماية الويندوز وجدار الحماية من جديد ويعمل فحص للفيروسات.\r\n٢) يمسح أي استثناءات مخفية مؤقتاً عشان الفيروس ميستخباش (مع حفظ قائمة ببرامجك وألعابك عشان ترجّعها بضغطة واحدة بعد الفحص).\r\n٣) يصلّح ملفات الويندوز والسياسات وملفات تشغيل البرامج التالفة.");
             _btnOpenLogTop  = NewBilingualButton(_pnlPresets, "Open Log", "فتح التقرير", 664, 4, 148, 26, Color.Gray, 8.2f, true, "", "");
             _btnUploadTop   = NewBilingualButton(_pnlPresets, "Send Error Report", "رفع التقرير", 820, 4, 156, 26, cOrangeDeep, 8.2f, false,
                 "Sends a simple report of any error that happened in iBOGY (no personal files, photos, or names are ever sent) so we can fix it.",
                 "إرسال تقرير بسيط بأي خطأ ظهر معاك في البرنامج (بدون أي ملفات شخصية أو صور أو أسماء نهائياً) عشان نصلّحه.");
 
-            // ---- Main 3-Column Workspace inside Tab 1 (y = 38, h = 438) ----
+            // ---- Clean 2-Column Workspace inside Tab 1 (y = 38, h = 438 | Left w=486, Right w=486) ----
             _pnlOpt = new Panel { Location = new Point(0, 38), Size = new Size(1020, 438), BackColor = Color.Transparent };
             _pnlTabWin.Controls.Add(_pnlOpt);
 
-            // === COLUMN 1 (x = 16, w = 316, h = 438) ===
-            Panel cardWU = NewBilingualCard(_pnlOpt, "Windows Update", "تحديثات الويندوز", 16, 0, 316, 90, "", "");
-            _rbWUKeep = NewBilingualRadio(cardWU, "Keep Current",             "ترك الإعدادات الحالية كما هي", 25, false, "", "");
-            _rbWUOn   = NewBilingualRadio(cardWU, "Enable Updates & Drivers", "تشغيل التحديثات والتعريفات",  45, true,  "", "");
-            _rbWUOff  = NewBilingualRadio(cardWU, "Stop Automatic Updates",   "إيقاف التحديثات التلقائية",   65, false,
+            // === LEFT COLUMN (x = 16, w = 486, h = 438) ===
+            Panel cardWU = NewBilingualCard(_pnlOpt, "Windows Update", "تحديثات الويندوز", 16, 0, 486, 76, "", "");
+            _rbWUOn  = NewBilingualRadio(cardWU, "Enable Updates & Drivers", "تشغيل التحديثات والتعريفات", 26, true,  "", "");
+            _rbWUOff = NewBilingualRadio(cardWU, "Stop Automatic Updates",   "إيقاف التحديثات التلقائية",  49, false,
                 "Stops Windows from downloading large updates in the background or restarting your PC unexpectedly.",
                 "يمنع الويندوز من سحب الإنترنت في التحديثات التلقائية أو عمل إعادة تشغيل مفاجئة.");
+            _rbWUOn.CheckedChanged  += (s, e) => { if (_rbWUOn.Checked) _skipWinUpdateOnRun = false; };
+            _rbWUOff.CheckedChanged += (s, e) => { if (_rbWUOff.Checked) _skipWinUpdateOnRun = false; };
 
-            Panel cardDef = NewBilingualCard(_pnlOpt, "Windows Antivirus Protection", "الحماية من الفيروسات", 16, 95, 316, 90,
-                "iBOGY is completely safe and keeps your built-in Windows antivirus ON to protect your files.\r\nIf your antivirus was turned off by a virus, iBOGY will offer to fix it and scan your PC first.",
-                "البرنامج آمن تماماً ويحافظ على تشغيل مضاد الفيروسات لحماية ملفاتك.\r\nولو الحماية كانت متوقفة بسبب فيروس، البرنامج هيعرض عليك يصلّحها ويفحص الجهاز أولاً.");
-            _rbDefKeep = NewBilingualRadio(cardDef, "Keep Current",               "ترك الحماية الحالية كما هي",  25, false, "", "");
-            _rbDefOn   = NewBilingualRadio(cardDef, "Keep Antivirus ON (Safe)",   "تشغيل وإصلاح الحماية (آمن)", 45, true,  "", "");
-            _rbDefOff  = NewBilingualRadio(cardDef, "Open Windows Security UI",   "فتح إعدادات أمان الويندوز", 65, false,
-                "Opens official Windows Security -> Virus & threat protection settings so you can adjust protection safely yourself.",
-                "يفتح شاشة إعدادات أمان الويندوز الرسمية لتتمكن من إيقاف أو تعديل الحماية بأمان بنفسك.");
+            Panel cardNet = NewBilingualCard(_pnlOpt, "Internet Connection Type", "نوع توصيل الإنترنت", 16, 84, 486, 98, "", "");
+            _rbWifi = NewBilingualRadio(cardNet, "Wi-Fi Only",         "واي فاي فقط",               26, false, "", "");
+            _rbLan  = NewBilingualRadio(cardNet, "Cable Only",         "كابل إنترنت فقط",           49, false, "", "");
+            _rbBoth = NewBilingualRadio(cardNet, "Both Wi-Fi & Cable", "واي فاي وكابل إنترنت معاً", 72, true,  "", "");
 
-            Panel cardNet = NewBilingualCard(_pnlOpt, "Internet Connection Type", "نوع توصيل الإنترنت", 16, 190, 316, 94, "", "");
-            _rbWifi = NewBilingualRadio(cardNet, "Wi-Fi Only",          "واي فاي فقط",               25, false, "", "");
-            _rbLan  = NewBilingualRadio(cardNet, "Cable Only",          "كابل إنترنت فقط",           47, false, "", "");
-            _rbBoth = NewBilingualRadio(cardNet, "Both Wi-Fi & Cable",  "واي فاي وكابل إنترنت معاً", 69, true,  "", "");
+            Panel cardReg = NewBilingualCard(_pnlOpt, "Egypt, Arabic & Clock", "مصر واللغة العربية والساعة", 16, 190, 486, 154,
+                "Sets Cairo time (with seconds) and Egypt country while strictly keeping Windows & Store apps (like Snipping Tool) in English!\r\nFixes garbled Arabic letters in older files/programs, and optionally adds the Arabic (101) keyboard without deleting your existing languages.",
+                "يضبط توقيت القاهرة (مع إظهار الثواني) ودولة مصر مع إبقاء الويندوز والبرامج (مثل أداة القص) بالإنجليزية بدون قلبها للعربي!\r\nيصلح الحروف العربية الغريبة في البرامج القديمة، ويضيف كيبورد عربي 101 اختيارياً بدون حذف أي لغة عندك.");
+            _chkEgypt     = NewBilingualCheck(cardReg, "Egypt Country & Cairo Clock (Keeps Apps in English)", "ضبط دولة مصر وتوقيت القاهرة (مع بقاء البرامج بالإنجليزية)", 26, 0, true, "", "", false);
+            _chkSysLocale = NewBilingualCheck(cardReg, "Fix Garbled Arabic in Older Programs (Non-Unicode)",  "إصلاح الحروف العربية الغريبة في البرامج والملفات القديمة", 49, 0, true,
+                "Fixes unreadable symbols (?????) when opening older Arabic files, subtitles, or programs without changing Windows Display Language (takes effect after restart).",
+                "يحل مشكلة ظهور رموز وعلامات استفهام بدل الكلام العربي في البرامج والترجمة القديمة بدون تغيير لغة عرض الويندوز (يظهر مفعوله بعد إعادة التشغيل).", false);
+            _chkArabicKb  = NewBilingualCheck(cardReg, "Add Arabic (Egypt 101) Keyboard Only (Optional)",     "إضافة كيبورد عربي (مصر 101) فقط بدون تغيير اللغة (اختياري)", 72, 0, false,
+                "Optional: adds Arabic (101) keyboard cleanly without removing existing languages and without switching Windows/Store apps to Arabic.",
+                "اختياري: يضيف كيبورد الكتابة العربي فقط بدون حذف أي لغة حالية وبدون تحويل لغة البرامج للعربي.", false);
 
-            Panel cardReg = NewBilingualCard(_pnlOpt, "Egypt, Arabic & Clock", "مصر واللغة العربية والساعة", 16, 289, 316, 149,
-                "Sets your PC clock automatically to Cairo time (with seconds shown on the taskbar), adds English + Arabic keyboards, and fixes garbled Arabic letters in older files and programs.",
-                "يضبط الساعة والتاريخ تلقائياً على توقيت القاهرة مع إظهار الثواني، ويضيف الكيبورد العربي مع الإنجليزي، ويحل مشكلة ظهور الحروف العربية كرموز غريبة في البرامج والملفات القديمة.");
-            _chkEgypt     = NewBilingualCheck(cardReg, "Egypt Country, Cairo Clock & Ar/En Keyboard", "ضبط دولة مصر وتوقيت القاهرة والكيبورد العربي", 26, 0,  true, "", "", false);
-            _chkSysLocale = NewBilingualCheck(cardReg, "Fix Garbled Arabic in Older Programs",        "إصلاح الحروف العربية الغريبة في البرامج القديمة", 47, 14, true,
-                "Fixes unreadable symbols when opening older Arabic files or programs (takes effect after restarting your PC).",
-                "يحل مشكلة ظهور رموز وعلامات استفهام بدل الكلام العربي في بعض البرامج القديمة (يظهر مفعوله بعد إعادة التشغيل).", false);
-            _chkLangFod   = NewBilingualCheck(cardReg, "Download Missing Ar/En Language Files",       "تحميل ملفات دعم العربية والإنجليزية الناقصة", 68, 14, true,
-                "Downloads official Microsoft language files if your Windows copy is missing full Arabic or English typing support.",
-                "ينزّل ملفات دعم الكتابة والقراءة للعربي والإنجليزي من مايكروسوفت لو كانت ناقصة في نسختك.", false);
-
-            _chkBetaUpload = NewBilingualCheck(cardReg, "Send Anonymous Error Report (Beta)", "إرسال تقرير الأخطاء فقط لتطوير البرنامج", 94, 0, true, GetBetaPrivacyText(false), GetBetaPrivacyText(true), true);
+            _chkBetaUpload = NewBilingualCheck(cardReg, "Send Anonymous Error Report (Beta)", "إرسال تقرير الأخطاء فقط لتطوير البرنامج", 98, 0, true, GetBetaPrivacyText(false), GetBetaPrivacyText(true), true);
             _btnBetaInfo = new Button
             {
                 Text = "!",
                 UseMnemonic = false,
-                Location = new Point(288, 94),
+                Location = new Point(458, 98),
                 Size = new Size(19, 19),
                 FlatStyle = FlatStyle.Flat,
                 BackColor = cOrange,
@@ -1447,58 +1482,63 @@ namespace iBogy
             cardReg.Controls.Add(_btnBetaInfo);
 
             NewBilingualMutedLabel(cardReg,
-                _profile.IsWin11 ? "Win 11: Full Right-Click Menu + Seconds (Recent Files Kept)" : "Windows 10 detected",
-                _profile.IsWin11 ? "ويندوز ١١: قائمة كليك يمين الكاملة والثواني مع بقاء الملفات الأخيرة" : "تم التعرف على نسخة ويندوز ١٠",
-                8, 122, 298, 18, 7.2f);
-            _chkEgypt.CheckedChanged += (s, e) => { _chkSysLocale.Enabled = _chkEgypt.Checked; _chkLangFod.Enabled = _chkEgypt.Checked; };
+                _profile.IsWin11 ? "Win 11: Full Classic Right-Click Menu + Clock Seconds (Recent Files Kept)" : "Windows 10 detected — Classic Right-Click & Clock Seconds supported",
+                _profile.IsWin11 ? "ويندوز ١١: قائمة كليك يمين الكاملة والثواني مع بقاء الملفات الأخيرة" : "تم التعرف على نسخة ويندوز ١٠ — إعدادات الساعة والأداء جاهزة",
+                10, 126, 466, 20, 7.6f);
 
-            // === COLUMN 2 (x = 342, w = 336, h = 438) ===
-            Panel cardTasks = NewBilingualCard(_pnlOpt, "Speed Up, Clean & Repair PC", "تنظيف وتسريع وإصلاح الجهاز", 342, 0, 336, 165,
-                "Everyday maintenance to make Windows faster and smoother:\r\n- Deletes junk temporary files that waste disk space.\r\n- Makes Chrome & internet browsing open websites faster without disconnects.\r\n- Hides annoying Start Menu ads (while keeping your Recent Files in Office & File Explorer untouched!).\r\n- Enables full speed power mode on desktop PCs.",
-                "صيانة شاملة لتخفيف وتسريع جهازك:\r\n• مسح الملفات المؤقتة الزيادة لتوفير مساحة على القرص.\r\n• تسريع فتح المواقع على جوجل كروم واستقرار الواي فاي وكابل النت.\r\n• إخفاء الإعلانات المزعجة في قائمة ابدأ (مع الحفاظ التام على آخر الملفات اللي فتحتها في الأوفيس والويندوز!).\r\n• تفعيل أعلى أداء للكمبيوتر المكتبي.");
-            _chkSvcFix  = NewBilingualCheck(cardTasks, "Fix Stopped Windows Services (Custom Win)",    "إصلاح خدمات الويندوز الموقوفة (للنسخ المعدلة)", 25, 0, _profile.IsLTSC,
-                "Turns essential Windows background services back ON if you use a modified Windows copy where apps or printers refuse to install.",
-                "يعيد تشغيل خدمات الويندوز الأساسية الموقوفة في النسخ المعدّلة عشان البرامج والتعريفات تتثبت بدون مشاكل.", false);
-            _chkRepair  = NewBilingualCheck(cardTasks, "Deep Windows File Repair (Slow: 10-30 min)",   "إصلاح ملفات الويندوز التالفة (بطيء: ١٠-٣٠ د)", 44, 0, false,
-                "Checks Windows system files and fixes corrupted ones. Takes 10 to 30 minutes — leave unchecked if your PC works fine!",
-                "يفحص ملفات الويندوز نفسها ويصلّح التالف منها. يستغرق من ١٠ إلى ٣٠ دقيقة — اتركه غير مفعّل لو جهازك يعمل بشكل طبيعي!", false);
-            _chkClean   = NewBilingualCheck(cardTasks, "Clean Junk Temp Files & Refresh Browser Net",  "تنظيف الملفات المؤقتة وتنشيط تصفح الإنترنت", 63, 0, true,
+            Panel cardDebloat = NewBilingualCard(_pnlOpt, "Remove Extra Unused Apps", "حذف التطبيقات الزائدة", 16, 352, 486, 86,
+                "Makes your PC lighter by removing unused pre-installed bloatware and OneDrive cleanly (with zero forced Policies banners!).\r\nDoes NOT touch Paint, Calculator, Photos, Snipping Tool, Sound Recorder, or Phone Link!\r\nWant to pick exact apps manually? Use Tab 2 -> Remove Bloatware (Choose Apps).",
+                "يخفّف الويندوز بحذف التطبيقات الزائدة و OneDrive بنظافة (بدون إضافة سياسات تسبب رسالة يديره المؤسسة!).\r\nولا يلمس نهائياً: الرسام، الآلة الحاسبة، الصور، أداة القص، مسجل الصوت، أو ربط الهاتف!\r\nولو عايز تختار بنفسك إيه اللي يتمسح، افتح التاب التاني ← حذف البرامج الزائدة (اختيار يدوي).");
+            _chkDebloat = NewBilingualCheck(cardDebloat, "Remove Unused Pre-installed Windows Apps (Safe Auto)", "حذف التطبيقات الزائدة من الويندوز (تلقائي آمن)", 28, 0, true, "", "", false);
+            NewBilingualMutedLabel(cardDebloat,
+                "Keeps Paint, Snipping Tool, Sound Recorder, Calculator & Photos safe  |  Manual picker in Tab 2",
+                "يحافظ تماماً على الرسام وأداة القص ومسجل الصوت والحاسبة والصور  |  الاختيار اليدوي في التاب التاني",
+                10, 56, 466, 20, 7.5f);
+
+            // === RIGHT COLUMN (x = 518, w = 486, h = 438) ===
+            Panel cardTasks = NewBilingualCard(_pnlOpt, "Speed Up, Clean & Repair PC", "تنظيف وتسريع وإصلاح الجهاز", 518, 0, 486, 256,
+                "Complete performance & repair checklist:\r\n- Fix Stopped Services also resets forced 'Managed by your organization' policies and restores Microsoft Store on LTSC/Custom Windows.\r\n- Restore Classic Start Menu List switches Win11 Category squares into a clean alphabetical A-Z list (Pinned + All Apps, zero ads).\r\n- Restore Classic Volume Mixer restores Win7/10 taskbar mixer on Win10 and adds native right-click Classic Volume Mixer on Win11.",
+                "قائمة التنظيف والتسريع والإصلاح الشاملة:\r\n• إصلاح النسخ المعدّلة يعيد الخدمات ويزيل قيود «يديره المؤسسة» ويثبّت متجر مايكروسوفت لو ناقص.\r\n• ترتيب قائمة ابدأ يحوّل المربعات لقائمة حروف A-Z مرتبة مع البرامج المثبّتة فقط ويشيل الإعلانات.\r\n• مكسر الصوت القديم يرجّع مكسر ويندوز 7/10 على ويندوز 10 ويضيف اختصاراً أصلياً في كليك يمين ويندوز 11.");
+            _chkSvcFix       = NewBilingualCheck(cardTasks, "Fix Stopped Windows Services, Policies & Store (Custom Win)", "إصلاح الخدمات والسياسات ومتجر مايكروسوفت (للنسخ المعدلة)", 26, 0, _profile.IsLTSC,
+                "Repairs 37 core services, clears forced 'Managed by your organization' policies back to stock defaults, and installs Microsoft Store if missing.",
+                "يصلح 37 خدمة أساسية ويزيل قيود «يديره المؤسسة» لوضع الويندوز الأصلي ويثبّت متجر مايكروسوفت لو ناقص.", false);
+            _chkRepair       = NewBilingualCheck(cardTasks, "Deep Windows File Repair (Slow: 10-30 min)",                  "إصلاح ملفات الويندوز التالفة (بطيء: ١٠-٣٠ د)",            50, 0, false,
+                "Checks Windows system files (DISM + SFC) and fixes corrupted ones. Takes 10 to 30 minutes — leave unchecked if your PC works fine!",
+                "يفحص ملفات الويندوز نفسها ويصلّح التالف منها. يستغرق ١٠-٣٠ دقيقة — اتركه غير مفعّل لو جهازك يعمل بشكل طبيعي!", false);
+            _chkClean        = NewBilingualCheck(cardTasks, "Clean Junk Temp Files & Refresh Browser Net",                 "تنظيف الملفات المؤقتة وتنشيط تصفح الإنترنت",             74, 0, true,
                 "Frees up space by deleting leftover temporary files and refreshes stuck website connections.",
                 "يحذف الملفات المؤقتة الزائدة لتوفير مساحة وينشّط اتصال المتصفح بالمواقع.", false);
-            _chkIPv6    = NewBilingualCheck(cardTasks, "Turn Off Unused Old Network Settings",         "إيقاف إعدادات الشبكة القديمة غير المستخدمة", 82, 0, true,
-                "Turns off unused background network settings that often slow down opening websites or downloads.",
-                "يغلق إعدادات شبكة قديمة غير مستخدمة تسبب أحياناً بطئاً في فتح بعض المواقع أو التحميل.", false);
-            _chkNet     = NewBilingualCheck(cardTasks, "Boost Wi-Fi & Cable Browsing Speed",           "تسريع استجابة الواي فاي وكابل الإنترنت",     101, 0, true,
-                "Stops Windows from weakening your Wi-Fi card to save power and speeds up loading web pages.",
-                "يمنع الويندوز من إضعاف إشارة الواي فاي لتوفير الطاقة ويسرّع فتح الصفحات والمواقع.", false);
-            _chkTweaks  = NewBilingualCheck(cardTasks, "Hide Start Menu Ads & Boost Desktop Speed",    "إخفاء إعلانات ابدأ وتفعيل أقصى سرعة للمكتبي", 120, 0, true,
-                "Hides ads in the Start menu (keeps your Recent Office/Explorer Files working!) and enables full performance on desktop PCs.",
-                "يخفي الاقتراحات المزعجة من قائمة ابدأ (مع بقاء الملفات الأخيرة في الأوفيس والويندوز شغالة!) ويفعّل أقصى سرعة للمكتبي.", false);
-            _chkRenameC = NewBilingualCheck(cardTasks, "Rename Main Drive (C:) to \"iBogy\"",          "تسمية القرص الرئيسي باسم المحل",             139, 0, false,
+            _chkIPv6         = NewBilingualCheck(cardTasks, "Turn Off Unused Old Network Settings (Prefer IPv4)",          "إيقاف إعدادات الشبكة القديمة غير المستخدمة (تفضيل IPv4)", 98, 0, true,
+                "Applies Microsoft KB929852 (Prefer IPv4 over IPv6) to speed up browsing on IPv4 ISPs while keeping WSL2 healthy.",
+                "يفعّل تفضيل IPv4 القياسي من مايكروسوفت لتسريع فتح المواقع وتقليل التأخير.", false);
+            _chkNet          = NewBilingualCheck(cardTasks, "Boost Wi-Fi & Cable Browsing Speed",                          "تسريع استجابة الواي فاي وكابل الإنترنت",                 122, 0, true,
+                "Stops Windows from weakening your Wi-Fi/LAN adapter to save power and speeds up loading web pages.",
+                "يمنع الويندوز من إضعاف إشارة الواي فاي والكابل لتوفير الطاقة ويسرّع فتح الصفحات.", false);
+            _chkTweaks       = NewBilingualCheck(cardTasks, "Hide Start Menu Ads & Boost Desktop Speed",                   "إخفاء إعلانات ابدأ وتفعيل أقصى سرعة للمكتبي",            146, 0, true,
+                "Hides Start Menu recommendations (keeping File Explorer Recent Files working) and enables Ultimate Performance on Desktop PCs.",
+                "يخفي الاقتراحات المزعجة من قائمة ابدأ (مع بقاء الملفات الأخيرة شغالة) ويفعّل Ultimate Performance للديسكتوب.", false);
+            _chkClassicStart = NewBilingualCheck(cardTasks, "Restore Classic Start Menu List (A-Z List, No Squares/Ads)",  "إرجاع قائمة ابدأ القديمة (قائمة حروف بلا مربعات وإعلانات)", 170, 0, false,
+                "Switches Windows 11 Start Menu from Category squares to a clean alphabetical A-Z List with Pinned apps only and zero Microsoft ads.",
+                "يحوّل قائمة ابدأ في ويندوز 11 من المربعات لقائمة برامج بالحروف A-Z مع البرامج المثبّتة فقط ويزيل كل الإعلانات والاقتراحات.", false);
+            _chkOldVolMixer  = NewBilingualCheck(cardTasks, "Restore Classic Volume Mixer (Win7/10 Style)",                "إرجاع مكسر الصوت القديم (ستايل ويندوز 7 و 10)",          194, 0, false,
+                "Optional (OFF by default): restores classic Win7 taskbar volume slider on Windows 10, and adds native 'Classic Volume Mixer' (SndVol.exe) to Desktop right-click menu on Windows 11.",
+                "اختياري (غير مفعّل افتراضياً): يرجّع مكسر الصوت الكلاسيكي في شريط المهام على ويندوز 10، ويضيف اختصار «Classic Volume Mixer» أصلي في كليك يمين سطح المكتب على ويندوز 11.", false);
+            _chkRenameC      = NewBilingualCheck(cardTasks, "Rename Main Drive (C:) to \"iBogy\"",                         "تسمية القرص الرئيسي باسم المحل (iBogy)",                 218, 0, false,
                 "Optional: changes the name of drive C: in 'This PC' to iBogy (unchecked by default).",
                 "اختياري: يغيّر اسم القرص الرئيسي داخل جهاز الكمبيوتر (غير مفعّل افتراضياً).", false);
 
-            Panel cardDebloat = NewBilingualCard(_pnlOpt, "Remove Extra Unused Apps", "حذف التطبيقات الزائدة", 342, 170, 336, 61,
-                "Makes your PC lighter by removing unused pre-installed apps (like news/weather ads and automatic OneDrive cloud sync).\r\nDoes NOT touch Paint, Calculator, Photos, Snipping Tool, Sound Recorder, or Phone Link!",
-                "يخفّف الويندوز بحذف التطبيقات الزائدة التي تعمل في الخلفية ومزامنة التخزين السحابي المزعجة.\r\nولا يلمس نهائياً: الرسام، الآلة الحاسبة، الصور، أداة تصوير الشاشة، مسجل الصوت، أو ربط الهاتف!");
-            _chkDebloat = NewBilingualCheck(cardDebloat, "Remove Unused Pre-installed Windows Apps", "حذف التطبيقات الزائدة من الويندوز", 25, 0, true, "", "", false);
-            NewBilingualMutedLabel(cardDebloat,
-                "Keeps Paint, Snipping Tool, Sound Recorder, Calculator & Photos safe",
-                "يحافظ تماماً على الرسام وتصوير الشاشة ومسجل الصوت والحاسبة والصور",
-                8, 44, 318, 14, 6.9f);
-
-            Panel cardInst = NewBilingualCard(_pnlOpt, "Essential Programs & Support Files", "البرامج الأساسية وملفات التشغيل", 342, 236, 336, 123,
-                "Installs everyday programs (like Google Chrome, WinRAR, 7-Zip, VLC Player) PLUS all official Microsoft support files needed so your programs, Office tools, and games open smoothly without 'missing file' errors.",
-                "يثبّت البرامج الأساسية اليومية بالإضافة إلى جميع ملفات وحزم مايكروسوفت الرسمية الضرورية حتى تفتح كل البرامج والألعاب بدون رسائل خطأ أو ملفات ناقصة.");
-            _chkInstall  = NewBilingualCheck(cardInst, "Install Essential Apps & Program Support Files", "تثبيت البرامج الأساسية وملفات تشغيل البرامج", 25, 0,  true, "", "", false);
-            _chkWinget   = NewBilingualCheck(cardInst, "Download Official Versions from Makers",        "التحميل المباشر من المواقع الرسمية للشركات",  44, 14, true, "", "", false);
-            _chkOnline   = NewBilingualCheck(cardInst, "Install Phone Video Playback Support",          "تثبيت داعم تشغيل فيديوهات الموبايل الحديثة",  63, 14, true,
+            Panel cardInst = NewBilingualCard(_pnlOpt, "Essential Programs & Support Files", "البرامج الأساسية وملفات التشغيل", 518, 264, 486, 174,
+                "Installs everyday programs (Google Chrome, WinRAR, 7-Zip, VLC Player, UltraViewer) PLUS all official Microsoft support files (Visual C++ 2005-2022, .NET 5-10, DirectX, WebView2) so programs and games open smoothly.",
+                "يثبّت البرامج الأساسية اليومية بالإضافة إلى جميع حزم مايكروسوفت الرسمية (Visual C++ و .NET و DirectX) حتى تفتح كل البرامج والألعاب بدون رسائل نقص ملفات.");
+            _chkInstall  = NewBilingualCheck(cardInst, "Install Essential Apps & Program Support Files", "تثبيت البرامج الأساسية وملفات تشغيل البرامج",      28, 0,  true, "", "", false);
+            _chkWinget   = NewBilingualCheck(cardInst, "Download Official Versions from Makers",         "التحميل المباشر من المواقع الرسمية للشركات",       54, 16, true, "", "", false);
+            _chkOnline   = NewBilingualCheck(cardInst, "Install Phone Video Playback Support",           "تثبيت داعم تشغيل فيديوهات الموبايل الحديثة",       80, 16, true,
                 "Allows Windows to play high-quality videos recorded on iPhones and modern Android phones.",
                 "يجعل الويندوز يشغّل الفيديوهات عالية الجودة المصوّرة بالموبايلات الحديثة والآيفون بدون مشاكل.", false);
-            _chkDevTools = NewBilingualCheck(cardInst, "Developer Tools (Python, Java, Node, .NET SDK)", "أدوات المبرمجين (بايثون، جافا، نود، حزم التطوير)", 82, 14, false,
+            _chkDevTools = NewBilingualCheck(cardInst, "Developer Tools (Python, Java, Node, .NET SDK)", "أدوات المبرمجين (بايثون، جافا، نود، حزم التطوير)", 106, 16, false,
                 "Optional (~500 MB download): installs programming tools (Python, Java JDK, Node.js LTS & .NET SDK). Leave unchecked for regular home or office PCs!",
                 "اختياري (حوالي ٥٠٠ ميجابايت تحميل): يثبّت أدوات البرمجة والتطوير فقط. اتركه غير مفعّل لأجهزة البيت أو المكتب العادية!", false);
-            _lblDetected = NewLabel(cardInst, "", 10, 104, new Font("Segoe UI", 7.4f), cOrange, false, 316, 15);
+            _lblDetected = NewLabel(cardInst, "", 12, 138, new Font("Segoe UI", 7.8f), cOrange, false, 462, 22);
             _chkInstall.CheckedChanged += (s, e) =>
             {
                 _chkOnline.Enabled = _chkInstall.Checked;
@@ -1506,85 +1546,10 @@ namespace iBogy
                 _chkDevTools.Enabled = _chkInstall.Checked;
             };
 
-            Panel cardMob = NewBilingualCard(_pnlOpt, "Mobile Software Technicians", "فنيين صيانة الموبايل", 342, 364, 336, 74, "", "");
-            _chkMobileDrv = NewBilingualCheck(cardMob, "Also Install Phone Repair Drivers", "تثبيت تعريفات صيانة الموبايل أيضاً", 25, 0, false,
-                "For phone repair shops only — leave unchecked if this is a normal home or office PC.",
-                "خاص بفنيين صيانة الموبايل فقط — اتركه غير مفعّل لو جهازك للاستخدام العادي أو المكتبي.", false);
-            Button btnGotoMobCard = NewBilingualButton(cardMob, "Open Mobile Technicians Tab", "فتح تبويب فنيين صيانة الموبايل", 12, 46, 312, 23, cTeal, 8.0f, false, "", "");
-            btnGotoMobCard.Click += async (s, e) => { SwitchTab(1); await RefreshDriverSignatureBannerAsync(false); };
+            // ---- Tab 2 Container: Manual Tools & Repair (y = 96, h = 476) ----
+            BuildManualToolsTab();
 
-            // === COLUMN 3: QUICK ACTIONS (x = 688, w = 316, h = 438) ===
-            Panel cardMan = NewBilingualCard(_pnlOpt, "One-Click Quick Tools", "أدوات فورية بضغطة واحدة", 688, 0, 316, 438, "", "");
-            NewBilingualMutedLabel(cardMan, "Instant Controls (Run Immediately):", "تحكم فوري يعمل مباشرة بضغطة واحدة:", 12, 24, 292, 15, 7.8f);
-
-            Button btnManWuOn   = NewBilingualButton(cardMan, "Enable Update",        "تشغيل التحديثات",   14,  42, 140, 26, cGreen,  8.0f, false, "", "");
-            Button btnManWuOff  = NewBilingualButton(cardMan, "Disable Update",       "إيقاف التحديثات",   162, 42, 140, 26, cRed,    8.0f, false, "", "");
-            Button btnManDefOn  = NewBilingualButton(cardMan, "Enable Antivirus",     "تشغيل الحماية",     14,  72, 140, 26, cGreen,  8.0f, false, "", "");
-            Button btnManDefOff = NewBilingualButton(cardMan, "Antivirus Settings",   "إعدادات الحماية",   162, 72, 140, 26, Color.Gray, 8.0f, true, "", "");
-            Button btnManEgypt  = NewBilingualButton(cardMan, "Egypt & Clock",        "ضبط مصر والساعة",   14, 102, 140, 26, cOrange, 7.9f, false, "", "");
-            Button btnManSync   = NewBilingualButton(cardMan, "Fix Clock Time",       "ضبط الوقت الآن",    162, 102, 140, 26, cOrange, 8.0f, false, "", "");
-            Button btnManDns    = NewBilingualButton(cardMan, "Refresh Internet",     "تنشيط الإنترنت",    14, 132, 140, 26, Color.Gray, 7.9f, true,
-                "Fixes websites failing to open in Chrome when Wi-Fi is connected.",
-                "يحل مشكلة عدم فتح المواقع في المتصفح رغم أن الواي فاي متصل.");
-            Button btnManExp    = NewBilingualButton(cardMan, "Refresh Taskbar",      "تنشيط سطح المكتب",  162, 132, 140, 26, Color.Gray, 7.9f, true,
-                "Refreshes your desktop and bottom taskbar immediately if they freeze, without restarting your PC.",
-                "ينشّط سطح المكتب وشريط المهام بالأسفل فوراً لو علّقوا بدون إعادة تشغيل الجهاز.");
-
-            NewBilingualMutedLabel(cardMan, "Repair, Store & Windows License:", "الإصلاح ومتجر التطبيقات والتفعيل:", 12, 164, 292, 15, 7.8f);
-            Button btnOpenWU     = NewBilingualButton(cardMan, "Open Win Update", "فتح التحديثات",   14, 182, 140, 26, cTeal,   8.0f, false, "", "");
-            Button btnOpenDev    = NewBilingualButton(cardMan, "Device Manager",  "إدارة الأجهزة",   162, 182, 140, 26, cTeal,  8.0f, false, "", "");
-            Button btnManSvcFix  = NewBilingualButton(cardMan, "Fix Services",    "إصلاح الخدمات",   14, 212, 140, 26, cPurple, 8.0f, false,
-                "Turns stopped Windows background services back ON so installers and printers work properly.",
-                "يعيد تشغيل خدمات الويندوز الموقوفة في النسخ المعدّلة حتى تعمل البرامج والتعريفات.");
-            Button btnManDebloat = NewBilingualButton(cardMan, "Remove Bloat",    "حذف الزوائد",     162, 212, 140, 26, cRed,   8.0f, false,
-                "Removes unused pre-installed bloat apps while keeping Paint, Calculator, Photos & Snipping Tool safe.",
-                "يحذف التطبيقات الزائدة مع الحفاظ التام على الرسام والحاسبة والصور وتصوير الشاشة.");
-            Button btnManSysRep  = NewBilingualButton(cardMan, "Deep Windows File Repair (Slow: 10-30 min)", "إصلاح ملفات الويندوز التالفة (قد يأخذ وقتاً طويلاً)", 14, 242, 288, 27, Color.FromArgb(190, 108, 0), 7.8f, false,
-                "Scans Windows itself and fixes damaged system files. Takes 10 to 30 minutes — run only if Windows has errors!",
-                "يفحص ملفات نظام الويندوز ويصلّح التالف منها. قد يستغرق ١٠ إلى ٣٠ دقيقة — شغّله فقط لو الويندوز به مشاكل!");
-            Button btnManStore   = NewBilingualButton(cardMan, "Install or Repair Microsoft Store", "تثبيت أو إصلاح متجر مايكروسوفت", 14, 273, 288, 27, Color.FromArgb(0, 120, 212), 8.2f, false,
-                "Fixes Microsoft Store when it won't open, or installs it cleanly if your Windows copy doesn't have it.",
-                "يصلّح متجر مايكروسوفت لو مش بيفتح معاك، أو يحمّله ويثبّته من جديد لو مش موجود في نسخة الويندوز عندك.");
-            Button btnManExcl    = NewBilingualButton(cardMan, "Saved Exclusions",  "أرشيف الاستثناءات", 14, 304, 140, 26, cOrangeDeep, 7.9f, false,
-                "View folders allowed in your antivirus, or restore your games and apps after running a Virus Scan.",
-                "عرض المجلدات المسموح لها في الحماية، أو استرجاع برامجك وألعابك بضغطة واحدة بعد انتهاء فحص الفيروسات.");
-            Button btnManWgUp    = NewBilingualButton(cardMan, "Update All Apps",   "تحديث البرامج",    162, 304, 140, 26, cPurple,     8.0f, false,
-                "Updates your installed programs (like Chrome, VLC, Zoom, etc.) to their newest versions automatically.",
-                "يحدّث البرامج المثبّتة على جهازك (مثل كروم ومشغل الفيديو وغيرها) لأحدث إصدار تلقائياً.");
-            Button btnOpenLogs   = NewBilingualButton(cardMan, "Open Logs Folder",  "مجلد التقارير",     14, 334, 140, 26, Color.Gray, 7.9f, true, "", "");
-            Button btnOpenAct    = NewBilingualButton(cardMan, "Windows Activation","تفعيل الويندوز الأصلي", 162, 334, 140, 26, Color.FromArgb(30, 158, 82), 7.8f, false,
-                "Check if your Windows copy is activated, or get an official permanent Windows license.",
-                "معرفة هل نسخة الويندوز مفعّلة أم لا، والحصول على تفعيل رسمي دائم للويندوز.");
-            Button btnOldVolMixer = NewBilingualButton(cardMan, "Old Volume Mixer", "مكسر الصوت القديم", 14, 365, 140, 27, cTeal, 7.8f, false,
-                "Restores the classic Windows 7/10 taskbar volume control (MTCUVC on Win10) and opens the classic SndVol.exe Volume Mixer immediately on Windows 10 & 11.",
-                "يرجّع مكسر الصوت القديم بتاع ويندوز 7 و 10 ويفتح نافذة مكسر الصوت الكلاسيكية (SndVol.exe) مباشرة على ويندوز 10 و 11.");
-            btnOldVolMixer.Click += (s, e) =>
-            {
-                try
-                {
-                    NativeHelpers.SetRegDword(@"HKLM:\Software\Microsoft\Windows NT\CurrentVersion\MTCUVC", "EnableMtcUvc", 0);
-                    string sndVol = Path.Combine(Environment.SystemDirectory, "SndVol.exe");
-                    if (File.Exists(sndVol))
-                        Process.Start(new ProcessStartInfo(sndVol) { UseShellExecute = true });
-                    else
-                        Process.Start(new ProcessStartInfo("SndVol.exe") { UseShellExecute = true });
-                    _logger.Ok("Classic Volume Mixer (Win7/10) restored (EnableMtcUvc=0) and launched (SndVol.exe).");
-                    SetBilingualStatus("Classic Volume Mixer opened.", "تم تفعيل وفتح مكسر الصوت القديم بنجاح.");
-                }
-                catch (Exception ex)
-                {
-                    _logger.Warn("Classic Volume Mixer launch note: " + ex.Message);
-                }
-            };
-            Button btnGotoMobQuick = NewBilingualButton(cardMan, "Mobile Tech Hub", "قسم فنيين الموبايل", 162, 365, 140, 27, cOrangeDeep, 7.9f, false, "", "");
-            btnGotoMobQuick.Click += async (s, e) => { SwitchTab(1); await RefreshDriverSignatureBannerAsync(false); };
-
-            NewBilingualMutedLabel(cardMan,
-                "Safe with Antivirus ON  |  Click (!) on options for plain info",
-                "آمن تماماً مع تشغيل الحماية  |  الشرح متاح على الخيارات غير الواضحة",
-                12, 404, 294, 20, 7.2f);
-
-            // ---- Tab 2 Container: Mobile Software Technicians (y = 96, h = 476) ----
+            // ---- Tab 3 Container: Mobile Software Technicians (y = 96, h = 476) ----
             BuildMobileTechTab();
 
             // ---- Bottom Action Bar + Progress + Log (y = 576 .. 754) ----
@@ -1607,35 +1572,40 @@ namespace iBogy
             // ---- Wire Presets ----
             _btnPresetFull.Click += (s, e) =>
             {
-                _rbWUOn.Checked = true; _rbDefOn.Checked = true;
-                _chkEgypt.Checked = true; _chkSysLocale.Checked = true; _chkLangFod.Checked = true;
+                _skipWinUpdateOnRun = false;
+                _rbWUOn.Checked = true;
+                _chkEgypt.Checked = true; _chkSysLocale.Checked = true; _chkArabicKb.Checked = false;
                 _chkSvcFix.Checked = _profile.IsLTSC; _chkRepair.Checked = false; _chkClean.Checked = true;
                 _chkIPv6.Checked = true; _chkNet.Checked = true; _chkTweaks.Checked = true;
-                _chkRenameC.Checked = false; _chkDebloat.Checked = true;
+                _chkClassicStart.Checked = false; _chkOldVolMixer.Checked = false; _chkRenameC.Checked = false;
+                _chkDebloat.Checked = true;
                 _chkInstall.Checked = true; _chkOnline.Checked = true; _chkWinget.Checked = true; _chkDevTools.Checked = false;
                 _logger.SetStatus(T("Full Setup selected - click START NOW.", "تم اختيار وضع الإعداد الكامل — اضغط ابدأ التنفيذ الآن."));
                 _logger.Info("Preset selected: Full Setup.");
             };
             _btnPresetApps.Click += (s, e) =>
             {
-                _rbWUKeep.Checked = true; _rbDefKeep.Checked = true;
-                _chkEgypt.Checked = false; _chkSvcFix.Checked = false; _chkRepair.Checked = false;
+                _skipWinUpdateOnRun = true;
+                _chkEgypt.Checked = false; _chkSysLocale.Checked = false; _chkArabicKb.Checked = false;
+                _chkSvcFix.Checked = false; _chkRepair.Checked = false;
                 _chkClean.Checked = false; _chkIPv6.Checked = false; _chkNet.Checked = false;
-                _chkTweaks.Checked = false; _chkRenameC.Checked = false; _chkDebloat.Checked = false;
-                _chkMobileDrv.Checked = false;
+                _chkTweaks.Checked = false; _chkClassicStart.Checked = false; _chkOldVolMixer.Checked = false;
+                _chkRenameC.Checked = false; _chkDebloat.Checked = false;
                 _chkInstall.Checked = true; _chkOnline.Checked = true; _chkWinget.Checked = true; _chkDevTools.Checked = false;
-                _logger.SetStatus(T("Apps Only selected - click START NOW.", "تم اختيار وضع البرامج فقط — اضغط ابدأ التنفيذ الآن."));
+                _logger.SetStatus(T("Apps Only selected (Windows Update untouched) - click START NOW.", "تم اختيار وضع البرامج فقط (بدون تغيير تحديثات الويندوز) — اضغط ابدأ التنفيذ الآن."));
                 _logger.Info("Preset selected: Apps Only.");
             };
             _btnPresetLtsc.Click += (s, e) =>
             {
-                _rbWUOn.Checked = true; _rbDefOn.Checked = true;
-                _chkEgypt.Checked = true; _chkSysLocale.Checked = true; _chkLangFod.Checked = true;
+                _skipWinUpdateOnRun = false;
+                _rbWUOn.Checked = true;
+                _chkEgypt.Checked = true; _chkSysLocale.Checked = true; _chkArabicKb.Checked = false;
                 _chkSvcFix.Checked = true; _chkRepair.Checked = false; _chkClean.Checked = true;
                 _chkIPv6.Checked = true; _chkNet.Checked = true; _chkTweaks.Checked = true;
-                _chkRenameC.Checked = false; _chkDebloat.Checked = false; _chkMobileDrv.Checked = false;
+                _chkClassicStart.Checked = false; _chkOldVolMixer.Checked = false; _chkRenameC.Checked = false;
+                _chkDebloat.Checked = false;
                 _chkInstall.Checked = true; _chkOnline.Checked = true; _chkWinget.Checked = true; _chkDevTools.Checked = false;
-                _logger.SetStatus(T("Fix Lite Windows selected - click START NOW.", "تم اختيار وضع إصلاح النسخ المعدلة — اضغط ابدأ التنفيذ الآن."));
+                _logger.SetStatus(T("Fix Lite Windows selected (Services + Policies + Store) - click START NOW.", "تم اختيار وضع إصلاح النسخ المعدلة (الخدمات + السياسات + المتجر) — اضغط ابدأ التنفيذ الآن."));
                 _logger.Info("Preset selected: Fix Lite / Modified Windows.");
             };
             _btnVirusRescue.Click += async (s, e) => await RunVirusRescueWorkflowAsync();
@@ -1650,18 +1620,91 @@ namespace iBogy
                     await RunManualAsync("Send Anonymous Error Report", () => LogUploadService.UploadBetaLogAsync(_config, _profile, _logger));
             };
 
-            // ---- Wire Quick Actions ----
-            btnManWuOn.Click  += async (s, e) => { if (_running) return; _rbWUOn.Checked = true; await RunManualAsync("Enable Windows Update", () => SystemTasks.SetWindowsUpdateStateAsync(true, _logger)); };
-            btnManWuOff.Click += async (s, e) => { if (_running) return; _rbWUOff.Checked = true; await RunManualAsync("Disable Windows Update", () => SystemTasks.SetWindowsUpdateStateAsync(false, _logger)); };
-            btnManDefOn.Click += async (s, e) => { if (_running) return; _rbDefOn.Checked = true; await RunManualAsync("Enable Windows Defender", () => SystemTasks.SetDefenderStateAsync(true, _logger)); };
-            btnManDefOff.Click += async (s, e) => { if (_running) return; await RunManualAsync("Open Windows Security Settings", () => SystemTasks.SetDefenderStateAsync(false, _logger)); };
-            btnManEgypt.Click += async (s, e) =>
-            {
-                if (_running) return;
-                bool sysLoc = _chkSysLocale.Checked;
-                bool fod = _chkLangFod.Checked;
-                await RunManualAsync("Egypt Region, Arabic (101) & Clock", () => SystemTasks.ApplyEgyptRegionLanguageClockAsync(sysLoc, fod, _logger));
-            };
+            _btnStart.Click += async (s, e) => await RunSelectedTasksAsync();
+            _btnExit.Click  += (s, e) => { if (!_running) Close(); };
+        }
+
+        // =========================================================================
+        // TAB 2: MANUAL TOOLS & REPAIR (Dedicated Spacious Instant-Action Toolkit)
+        // =========================================================================
+        private void BuildManualToolsTab()
+        {
+            _pnlTabManual = new Panel { Location = new Point(0, 96), Size = new Size(1020, 476), BackColor = Color.Transparent, Visible = false };
+            Controls.Add(_pnlTabManual);
+
+            // Top sleek banner (y = 0, h = 42)
+            Panel pnlBanner = NewBilingualCard(_pnlTabManual, "One-Click Instant Manual Tools", "أدوات فورية تعمل مباشرة بضغطة واحدة", 16, 0, 988, 44, "", "");
+            NewBilingualMutedLabel(pnlBanner,
+                "Every tool below runs immediately without changing your Tab 1 checklist. Safe with Windows Antivirus ON.",
+                "كل أداة بالأسفل تعمل فوراً بضغطة واحدة بدون تغيير اختيارات التبويب الأول — آمنة تماماً مع تشغيل الحماية.",
+                12, 23, 960, 17, 7.8f);
+
+            // === COLUMN 1 (x = 16, y = 52, w = 316, h = 424): Security, Network & Quick Utilities ===
+            Panel cardUtil = NewBilingualCard(_pnlTabManual, "Security, Network & Utilities", "الأمان والشبكة وأدوات سريعة", 16, 52, 316, 424, "", "");
+
+            Button btnOpenCurrentAv = NewBilingualButton(cardUtil, "Open Current Antivirus", "فتح برنامج الحماية الحالي", 14, 34, 288, 38, cGreen, 8.6f, false,
+                "Detects your active antivirus (Windows Defender or third-party) and opens it directly. If a third-party AV is active, explains why built-in Defender + Safe Exclusions is recommended.",
+                "يكتشف برنامج الحماية الفعّال على جهازك ويفتحه مباشرة. ولو فيه أنتي فيروس خارجي ينصحك باستخدام حماية الويندوز الأصلية مع استثناء ألعابك وبرامجك بأمان.");
+            Button btnManSync  = NewBilingualButton(cardUtil, "Fix Clock Time",    "ضبط الوقت الآن",    14,  84, 288, 34, cOrange,    8.4f, false, "", "");
+            Button btnManDns   = NewBilingualButton(cardUtil, "Refresh Internet",  "تنشيط الإنترنت",    14, 130, 288, 34, Color.Gray, 8.4f, true,
+                "Fixes websites failing to open in Chrome when Wi-Fi is connected (flushes DNS & resets Winsock).",
+                "يحل مشكلة عدم فتح المواقع في المتصفح رغم أن الواي فاي متصل.");
+            Button btnManExp   = NewBilingualButton(cardUtil, "Refresh Taskbar",   "تنشيط سطح المكتب",  14, 176, 288, 34, Color.Gray, 8.4f, true,
+                "Refreshes your desktop and bottom taskbar immediately if they freeze, without restarting your PC.",
+                "ينشّط سطح المكتب وشريط المهام بالأسفل فوراً لو علّقوا بدون إعادة تشغيل الجهاز.");
+            Button btnOpenWU   = NewBilingualButton(cardUtil, "Open Win Update",   "فتح التحديثات",     14, 222, 288, 34, cTeal,      8.4f, false, "", "");
+            Button btnOpenDev  = NewBilingualButton(cardUtil, "Device Manager",    "إدارة الأجهزة",     14, 268, 288, 34, cTeal,      8.4f, false, "", "");
+            Button btnOpenLogs = NewBilingualButton(cardUtil, "Open Logs Folder",  "مجلد التقارير",     14, 314, 288, 34, Color.Gray, 8.4f, true, "", "");
+
+            NewBilingualMutedLabel(cardUtil,
+                "Tip: Click (!) on any button for a clear plain-language explanation.",
+                "نصيحة: اضغط على علامة (!) على أي زر لعرض شرح مبسّط قبل التشغيل.",
+                14, 366, 288, 42, 7.6f);
+
+            // === COLUMN 2 (x = 342, y = 52, w = 336, h = 424): Windows Repair, Policies & Store ===
+            Panel cardRep = NewBilingualCard(_pnlTabManual, "Windows Repair, Policies & Store", "إصلاح الويندوز والسياسات والمتجر", 342, 52, 336, 424, "", "");
+
+            Button btnManSvcFix = NewBilingualButton(cardRep, "Fix Services (Custom / LTSC)", "إصلاح الخدمات الموقوفة", 14, 34, 308, 38, cPurple, 8.6f, false,
+                "Repairs 37 stopped Windows services, resets forced Windows policies, and restores Microsoft Store if missing.",
+                "يعيد تشغيل 37 خدمة موقوفة في النسخ المعدّلة ويزيل قيود السياسات ويثبّت متجر مايكروسوفت لو ناقص.");
+            Button btnManResetPol = NewBilingualButton(cardRep, "Reset Windows Policies (Fix Org Lock)", "إزالة قيود «يديره المؤسسة» (Reset Policies)", 14, 84, 308, 38, cOrangeDeep, 8.4f, false,
+                "Removes forced Windows policy keys causing 'Some of these settings are managed by your organization' across Notifications, Update, Privacy & Security — returning Windows to clean stock defaults without touching personal files or preferences!",
+                "يزيل قيود السياسات الإجبارية التي تُظهر رسالة «تتم إدارة بعض الإعدادات بواسطة مؤسستك» في الإشعارات والتحديثات والحماية، ويرجّع الويندوز لوضعه الأصلي بدون مسح أي ملفات أو تفضيلات!");
+            Button btnManStore = NewBilingualButton(cardRep, "Install or Repair Microsoft Store", "تثبيت أو إصلاح متجر مايكروسوفت", 14, 134, 308, 38, Color.FromArgb(0, 120, 212), 8.5f, false,
+                "Fixes Microsoft Store when it won't open, or installs it cleanly if your Windows copy doesn't have it.",
+                "يصلّح متجر مايكروسوفت لو مش بيفتح معاك، أو يحمّله ويثبّته من جديد لو مش موجود في نسختك.");
+            Button btnManSysRep = NewBilingualButton(cardRep, "Deep Windows File Repair (Slow: 10-30 min)", "إصلاح ملفات الويندوز التالفة (بطيء: ١٠-٣٠ د)", 14, 184, 308, 38, Color.FromArgb(190, 108, 0), 8.2f, false,
+                "Scans Windows itself (DISM + SFC) and fixes damaged system files. Takes 10 to 30 minutes — run only if Windows has errors!",
+                "يفحص ملفات نظام الويندوز ويصلّح التالف منها. قد يستغرق ١٠ إلى ٣٠ دقيقة — شغّله فقط لو الويندوز به مشاكل!");
+            Button btnManStartList = NewBilingualButton(cardRep, "Restore Classic Start Menu List", "ترتيب قائمة ابدأ (قائمة حروف بلا إعلانات)", 14, 234, 308, 38, cTeal, 8.4f, false,
+                "Switches Windows 11 Start Menu from grouped Category squares into a clean A-Z alphabetical list (Pinned + All Apps) and removes Microsoft ads/suggestions immediately without rebooting.",
+                "يحوّل قائمة ابدأ في ويندوز 11 من المربعات لقائمة برامج بالحروف A-Z (المثبّتة + قائمة الكل) ويزيل إعلانات واقتراحات مايكروسوفت فوراً بدون ريستارت.");
+
+            NewBilingualMutedLabel(cardRep,
+                "All repair actions preserve your personal files, photos, browsers, and Default Apps (like WinRAR).",
+                "جميع أدوات الإصلاح تحافظ بالكامل على ملفاتك الشخصية وصورك وبرامجك الافتراضية (مثل WinRAR).",
+                14, 294, 308, 54, 7.8f);
+
+            // === COLUMN 3 (x = 688, y = 52, w = 316, h = 424): Bloatware, Exclusions & License ===
+            Panel cardApps = NewBilingualCard(_pnlTabManual, "Bloatware, Exclusions & License", "البرامج الزائدة والاستثناءات والتفعيل", 688, 52, 316, 424, "", "");
+
+            Button btnManDebloat = NewBilingualButton(cardApps, "Remove Bloatware (Choose Apps)...", "حذف البرامج الزائدة (اختيار يدوي)...", 14, 34, 288, 42, cRed, 8.6f, false,
+                "Opens an interactive list of installed Windows apps so you choose exactly what to remove and what to keep — with an optional Deep Clean mode to permanently prevent Windows from reinstalling removed apps!",
+                "يفتح قائمة بجميع تطبيقات الويندوز المثبّتة لتختار بنفسك ما تحذفه وما تتركه، مع خيار «تنظيف عميق (Deep Clean)» لمسح حزمة النظام ومنع الويندوز من إرجاعها نهائياً!");
+            Button btnManExcl = NewBilingualButton(cardApps, "Saved Exclusions Archive", "أرشيف الاستثناءات المحفوظة", 14, 90, 288, 38, cOrangeDeep, 8.5f, false,
+                "View folders allowed in Windows Defender, or restore your trusted games and programs in 1 click after running a Virus Scan.",
+                "عرض المجلدات المسموح لها في الحماية، أو استرجاع برامجك وألعابك الموثوقة بضغطة واحدة بعد انتهاء فحص الفيروسات.");
+            Button btnOpenAct = NewBilingualButton(cardApps, "Windows Activation Status", "تفعيل الويندوز الأصلي", 14, 142, 288, 38, Color.FromArgb(30, 158, 82), 8.5f, false,
+                "Check if your Windows copy is activated, or open official Windows Activation settings.",
+                "معرفة هل نسخة الويندوز مفعّلة أم لا، وفتح إعدادات التفعيل الرسمية للويندوز.");
+
+            NewBilingualMutedLabel(cardApps,
+                "Need Mobile Phone USB Drivers, F7 Driver Signature, or USB Disconnect Fix?\r\nOpen Tab 3 -> Mobile Software Technicians.",
+                "تحتاج تعريفات صيانة الموبايل أو تعطيل توقيع التعريفات أو حل فصل الكابل؟\r\nافتح التبويب الثالث ← فنيين صيانة الموبايل.",
+                14, 206, 288, 72, 7.9f);
+
+            // ---- Wire Tab 2 Manual Actions ----
+            btnOpenCurrentAv.Click += (s, e) => OpenCurrentAntivirusInteractive();
             btnManSync.Click  += async (s, e) => await RunManualAsync("Fix System Clock Time", () => SystemTasks.SyncTimeNowAsync(_logger));
             btnManDns.Click   += async (s, e) => await RunManualAsync("Refresh Internet Connection", () => SystemTasks.FlushDnsAndWinsockAsync(_logger));
             btnManExp.Click   += async (s, e) => await RunManualAsync("Refresh Desktop & Taskbar", () => Task.Run(() =>
@@ -1674,32 +1717,19 @@ namespace iBogy
                 }
                 _logger.Ok("Windows Explorer restarted successfully.");
             }));
-
             btnOpenWU.Click   += (s, e) => { try { Process.Start(new ProcessStartInfo("ms-settings:windowsupdate") { UseShellExecute = true }); } catch { } };
             btnOpenDev.Click  += (s, e) => { try { Process.Start(new ProcessStartInfo("devmgmt.msc") { UseShellExecute = true }); } catch { } };
-            btnOpenAct.Click  += (s, e) =>
-            {
-                using (ActivationDialog adlg = new ActivationDialog(_config, _profile.IsActivated, Icon, _darkMode, _arabicMode))
-                    adlg.ShowDialog(this);
-            };
-            btnManSvcFix.Click += async (s, e) => await RunManualAsync("Repair Stopped Windows Services", () => SystemTasks.RepairBrokenServicesAsync(_autoLocalDir, _profile, _logger));
-            btnManDebloat.Click += async (s, e) =>
+            btnOpenLogs.Click += (s, e) => { try { Process.Start("explorer.exe", "/select,\"" + _logger.LogFile + "\""); } catch { } };
+
+            btnManSvcFix.Click += async (s, e) => await RunManualAsync("Fix Services, Policies & Store", () => SystemTasks.RepairBrokenServicesAsync(_autoLocalDir, _config.InstallersDriveFolderUrl, _profile, _logger, true));
+            btnManResetPol.Click += async (s, e) =>
             {
                 if (ShowMsg(
-                    "Remove unused pre-installed bloat apps and automatic OneDrive cloud sync now?\r\n\r\nSafe tools that will NOT be touched:\r\n- Paint & Calculator\r\n- Photos\r\n- Snipping Tool\r\n- Sound Recorder\r\n- Phone Link",
-                    "هل تريد حذف التطبيقات الزائدة ومزامنة التخزين السحابي المزعجة الآن؟\r\n\r\nالأدوات المحمية التي لن يتم لمسها نهائياً:\r\n- الرسام والآلة الحاسبة\r\n- الصور\r\n- أداة تصوير الشاشة\r\n- مسجل الصوت\r\n- ربط الهاتف",
-                    "Confirm Remove Extra Apps", "تأكيد حذف التطبيقات الزائدة", MessageBoxButtons.YesNo, MessageBoxIcon.Warning) == DialogResult.Yes)
-                    await RunManualAsync("Remove Extra Unused Apps", () => SystemTasks.RemoveDebloatAppsAsync(_logger));
-            };
-            btnManSysRep.Click += async (s, e) =>
-            {
-                if (ShowMsg(
-                    "Deep Windows File Repair scans your Windows system files and fixes any damaged ones.\r\n\r\nNOTE: This check usually takes 10 to 30 minutes depending on your PC and internet speed.\r\n\r\nStart Deep Windows File Repair now?",
-                    "إصلاح ملفات الويندوز يقوم بفحص شامل لنظام الويندوز وإصلاح أي ملفات تالفة فيه.\r\n\r\nتنبيه مهم: هذه الخطوة قد تستغرق من ١٠ إلى ٣٠ دقيقة تقريباً حسب سرعة جهازك والإنترنت.\r\n\r\nهل ترغب في البدء الآن؟",
-                    "Deep Windows File Repair (10-30 min)", "إصلاح ملفات الويندوز التالفة",
-                    MessageBoxButtons.YesNo, MessageBoxIcon.Warning) == DialogResult.Yes)
+                    "Reset forced Windows policies back to clean stock defaults?\r\n\r\n- Clears 'Some of these settings are managed by your organization' banners across Notifications, Update, Privacy & Defender.\r\n- Never deletes your personal files, installed programs, or preferences.",
+                    "هل تريد إزالة قيود السياسات الإجبارية وإرجاع إعدادات الويندوز للوضع الأصلي النظيف؟\r\n\r\n• يزيل رسالة «تتم إدارة بعض الإعدادات بواسطة مؤسستك» من الإشعارات والتحديثات والحماية.\r\n• لا يمس ملفاتك الشخصية أو برامجك أو تفضيلاتك نهائياً.",
+                    "Reset Windows Policies", "إزالة قيود السياسات الإجبارية", MessageBoxButtons.YesNo, MessageBoxIcon.Question) == DialogResult.Yes)
                 {
-                    await RunManualAsync("Deep Windows File Repair", () => SystemTasks.RunSystemRepairAsync(_logger));
+                    await RunManualAsync("Reset Forced Windows Policies", () => SystemTasks.ResetForcedWindowsPoliciesAsync(_logger));
                 }
             };
             btnManStore.Click += async (s, e) =>
@@ -1719,6 +1749,31 @@ namespace iBogy
                         try { Process.Start(new ProcessStartInfo("ms-windows-store:") { UseShellExecute = true }); } catch { }
                 }
             };
+            btnManSysRep.Click += async (s, e) =>
+            {
+                if (ShowMsg(
+                    "Deep Windows File Repair scans your Windows system files and fixes any damaged ones.\r\n\r\nNOTE: This check usually takes 10 to 30 minutes depending on your PC and internet speed.\r\n\r\nStart Deep Windows File Repair now?",
+                    "إصلاح ملفات الويندوز يقوم بفحص شامل لنظام الويندوز وإصلاح أي ملفات تالفة فيه.\r\n\r\nتنبيه مهم: هذه الخطوة قد تستغرق من ١٠ إلى ٣٠ دقيقة تقريباً حسب سرعة جهازك والإنترنت.\r\n\r\nهل ترغب في البدء الآن؟",
+                    "Deep Windows File Repair (10-30 min)", "إصلاح ملفات الويندوز التالفة",
+                    MessageBoxButtons.YesNo, MessageBoxIcon.Warning) == DialogResult.Yes)
+                {
+                    await RunManualAsync("Deep Windows File Repair", () => SystemTasks.RunSystemRepairAsync(_logger));
+                }
+            };
+            btnManStartList.Click += async (s, e) => await RunManualAsync("Restore Classic Start Menu List", () => SystemTasks.ApplyClassicStartMenuListAsync(_logger));
+            btnManDebloat.Click += async (s, e) =>
+            {
+                if (_running) return;
+                using (DebloatSelectorDialog dlg = new DebloatSelectorDialog(Icon, _darkMode, _arabicMode))
+                {
+                    if (dlg.ShowDialog(this) == DialogResult.OK && dlg.SelectedItems.Count > 0)
+                    {
+                        List<SystemTasks.InstalledBloatItem> picked = dlg.SelectedItems;
+                        bool deep = dlg.DeepClean;
+                        await RunManualAsync(deep ? "Remove Selected Apps (Deep Clean)" : "Remove Selected Apps", () => SystemTasks.RemoveSelectedAppsAsync(picked, deep, _logger));
+                    }
+                }
+            };
             btnManExcl.Click += (s, e) =>
             {
                 if (_running) return;
@@ -1726,18 +1781,50 @@ namespace iBogy
                     dlg.ShowDialog(this);
                 UpdateLiveBadge();
             };
-            btnManWgUp.Click += async (s, e) =>
+            btnOpenAct.Click += (s, e) =>
             {
-                if (ShowMsg(
-                    "Update your installed programs on this PC to their newest versions now?",
-                    "هل ترغب في تحديث البرامج المثبّتة على جهازك لأحدث إصدار الآن؟",
-                    "Update All Apps", "تحديث البرامج", MessageBoxButtons.YesNo, MessageBoxIcon.Question) == DialogResult.Yes)
-                    await RunManualAsync("Update All Installed Apps", () => SystemTasks.RunWingetUpgradeAllAsync(_logger));
+                using (ActivationDialog adlg = new ActivationDialog(_config, _profile.IsActivated, Icon, _darkMode, _arabicMode))
+                    adlg.ShowDialog(this);
             };
-            btnOpenLogs.Click += (s, e) => { try { Process.Start("explorer.exe", "/select,\"" + _logger.LogFile + "\""); } catch { } };
+        }
 
-            _btnStart.Click += async (s, e) => await RunSelectedTasksAsync();
-            _btnExit.Click  += (s, e) => { if (!_running) Close(); };
+        private void OpenCurrentAntivirusInteractive()
+        {
+            DiagnosticsService.AntivirusProductInfo av = DiagnosticsService.GetCurrentAntivirusInfo();
+            if (av.IsDefender)
+            {
+                try { Process.Start(new ProcessStartInfo("windowsdefender://threat") { UseShellExecute = true }); } catch { }
+                _logger.Ok("Detected active antivirus: Microsoft Defender Antivirus -> opened Windows Security.");
+                SetBilingualStatus("Opened Microsoft Defender Antivirus.", "تم فتح حماية الويندوز الأصلية (Windows Defender).");
+                return;
+            }
+
+            // Third-party antivirus detected -> launch it (or Windows Security Providers) & recommend built-in Windows Defender + Safe Exclusions!
+            bool launched = false;
+            try
+            {
+                if (!string.IsNullOrWhiteSpace(av.ExePath))
+                {
+                    string expanded = Environment.ExpandEnvironmentVariables(av.ExePath.Trim().Trim('"'));
+                    if (File.Exists(expanded))
+                    {
+                        Process.Start(new ProcessStartInfo(expanded) { UseShellExecute = true });
+                        launched = true;
+                    }
+                }
+            }
+            catch { }
+            if (!launched)
+            {
+                try { Process.Start(new ProcessStartInfo("windowsdefender://providers") { UseShellExecute = true }); } catch { }
+            }
+
+            _logger.Info("Detected active third-party antivirus: " + av.Name);
+            ShowMsg(
+                string.Format("Active antivirus detected: {0}\r\n\r\nRecommendation: Built-in Windows Defender Antivirus is lighter, deeply integrated with Windows, and fully sufficient for most PCs.\r\n\r\nIf you are worried that Windows Defender might remove trusted games or programs, you can safely switch to Windows Defender and exclude only those specific folders using 'Saved Exclusions Archive' inside iBOGY!", av.Name),
+                string.Format("تم اكتشاف برنامج حماية خارجي يعمل حالياً: {0}\r\n\r\nنصيحة مهمة: الأصح والأخف للويندوز إنك تشغّل حماية الويندوز الأصلية (Windows Defender)؛ ولو قلقان إنها تمسح ألعابك أو برامجك الموثوقة، نقدر نعمل لها استثناء آمن (Exclude) بضغطة واحدة من «أرشيف الاستثناءات» جوه iBOGY مع بقاء الحماية شغالة!", av.Name),
+                "Current Antivirus Detected", "برنامج الحماية الحالي على جهازك",
+                MessageBoxButtons.OK, MessageBoxIcon.Information);
         }
 
         // =========================================================================
@@ -2431,18 +2518,20 @@ namespace iBogy
             if (_running) return;
 
             SetupOptions opt = new SetupOptions();
-            opt.WUMode = _rbWUKeep.Checked ? "Keep" : (_rbWUOn.Checked ? "Enable" : "Disable");
-            opt.DefMode = _rbDefKeep.Checked ? "Keep" : (_rbDefOn.Checked ? "Enable" : "Disable");
+            opt.WUMode = _skipWinUpdateOnRun ? "Keep" : (_rbWUOn.Checked ? "Enable" : "Disable");
+            opt.DefMode = "Keep"; // Antivirus stays safely ON automatically (never disabled by Tab 1)
             opt.ConnMode = _rbWifi.Checked ? 1 : (_rbLan.Checked ? 2 : 3);
             opt.ConnText = _rbWifi.Checked ? "Wi-Fi only" : (_rbLan.Checked ? "LAN only" : "Wi-Fi + LAN");
             opt.EgyptSetup = _chkEgypt.Checked;
-            opt.SetNonUnicode = _chkEgypt.Checked && _chkSysLocale.Checked;
-            opt.InstallLangFod = _chkEgypt.Checked && _chkLangFod.Checked;
+            opt.SetNonUnicode = _chkSysLocale.Checked;
+            opt.AddArabicKeyboard = _chkArabicKb.Checked;
             opt.RepairServices = _chkSvcFix.Checked;
             opt.SystemTweaks = _chkTweaks.Checked;
+            opt.ClassicStartLayout = _chkClassicStart.Checked;
+            opt.ClassicVolumeMixer = _chkOldVolMixer.Checked;
             opt.RenameCDrive = _chkRenameC.Checked;
             opt.Debloat = _chkDebloat.Checked;
-            opt.InstallMobileDrivers = _chkMobileDrv.Checked;
+            opt.InstallMobileDrivers = false; // Mobile drivers managed exclusively in Tab 3 (Mobile Technicians)
             opt.Repair = _chkRepair.Checked;
             opt.Clean = _chkClean.Checked;
             opt.IPv6 = _chkIPv6.Checked;
@@ -2459,7 +2548,6 @@ namespace iBogy
 
             // ---- STEP 0 (VERY FIRST CHECK): Check if Windows Defender is stopped / broken & ask user! ----
             bool runDefenderRepairAndScanFirst = false;
-            if (opt.DefMode != "Disable")
             {
                 SetUiBusy(true);
                 SystemTasks.DefenderHealthStatus defHealth;
@@ -2486,13 +2574,11 @@ namespace iBogy
                     {
                         runDefenderRepairAndScanFirst = true;
                         opt.DefMode = "Enable";
-                        _rbDefOn.Checked = true;
                         _logger.Info("User chose SAFE path: Repair Windows Defender + Quick Scan FIRST, then continue setup.");
                     }
                     else
                     {
                         opt.DefMode = "Keep";
-                        _rbDefKeep.Checked = true;
                         _logger.Warn("User chose UNSAFE path: Continue with Windows Defender disabled.");
                     }
                 }
@@ -2510,37 +2596,38 @@ namespace iBogy
                 StringBuilder sEn = new StringBuilder();
                 sEn.AppendLine("Review your selected options before starting:");
                 sEn.AppendLine();
-                if (runDefenderRepairAndScanFirst) sEn.AppendLine("First Step       : Repair Windows Defender + Quick Scan");
-                sEn.AppendLine("Windows OS       : " + _profile.OSTag + " (Build " + _profile.OSBuild + ")");
-                sEn.AppendLine("Fix Services     : " + (opt.RepairServices ? "Yes (Custom / Lite Win)" : "No"));
-                sEn.AppendLine("Egypt & Clock    : " + (opt.EgyptSetup ? "Yes" : "No"));
-                sEn.AppendLine("Rename C: Drive  : " + (opt.RenameCDrive ? "Yes (iBogy)" : "No"));
-                sEn.AppendLine("Remove Debloat   : " + (opt.Debloat ? "Yes" : "No"));
-                sEn.AppendLine("Mobile Drivers   : " + (opt.InstallMobileDrivers ? "Yes" : "No"));
-                sEn.AppendLine("Windows Update   : " + opt.WUMode);
-                sEn.AppendLine("Windows Defender : " + (runDefenderRepairAndScanFirst ? "Repair + Scan -> Enable" : opt.DefMode));
-                sEn.AppendLine("Network Mode     : " + opt.ConnText);
-                sEn.AppendLine("Install Programs : " + (opt.Install ? "Yes" : "No"));
-                sEn.AppendLine("Developer Tools  : " + (opt.InstallDevTools ? "Yes (Python / Java / Node / .NET SDK)" : "No"));
-                sEn.AppendLine("Upload Beta Log  : " + (opt.UploadBetaLog ? "Yes (Anonymous)" : "No (Local only)"));
+                if (runDefenderRepairAndScanFirst) sEn.AppendLine("First Step        : Repair Windows Defender + Quick Scan");
+                sEn.AppendLine("Windows OS        : " + _profile.OSTag + " (Build " + _profile.OSBuild + ")");
+                sEn.AppendLine("Fix Custom Win    : " + (opt.RepairServices ? "Yes (Services + Policies + Store)" : "No"));
+                sEn.AppendLine("Egypt & Clock     : " + (opt.EgyptSetup ? "Yes (Apps stay English)" : "No"));
+                sEn.AppendLine("Legacy Arabic Fix : " + (opt.SetNonUnicode ? "Yes (Non-Unicode ar-EG)" : "No"));
+                sEn.AppendLine("Arabic Keyboard   : " + (opt.AddArabicKeyboard ? "Yes (Arabic 101)" : "No"));
+                sEn.AppendLine("Start Menu List   : " + (opt.ClassicStartLayout ? "Yes (A-Z List, No Ads)" : "No"));
+                sEn.AppendLine("Old Volume Mixer  : " + (opt.ClassicVolumeMixer ? "Yes (Win7/10 Style)" : "No"));
+                sEn.AppendLine("Remove Debloat    : " + (opt.Debloat ? "Yes" : "No"));
+                sEn.AppendLine("Windows Update    : " + (opt.WUMode == "Keep" ? "Unchanged (Apps Only)" : opt.WUMode));
+                sEn.AppendLine("Network Mode      : " + opt.ConnText);
+                sEn.AppendLine("Install Programs  : " + (opt.Install ? "Yes" : "No"));
+                sEn.AppendLine("Developer Tools   : " + (opt.InstallDevTools ? "Yes" : "No"));
+                sEn.AppendLine("Upload Beta Log   : " + (opt.UploadBetaLog ? "Yes (Anonymous)" : "No (Local only)"));
                 sEn.AppendLine();
                 sEn.AppendLine("Start execution now?");
                 enSummary = sEn.ToString();
 
-                string wuAr  = opt.WUMode == "Keep" ? "بدون تغيير" : (opt.WUMode == "Enable" ? "تشغيل" : "إيقاف");
-                string defAr = runDefenderRepairAndScanFirst ? "إصلاح وفحص سريع أولاً ثم تشغيل" : (opt.DefMode == "Keep" ? "بدون تغيير" : (opt.DefMode == "Enable" ? "تشغيل" : "إيقاف"));
+                string wuAr  = opt.WUMode == "Keep" ? "بدون تغيير (البرامج فقط)" : (opt.WUMode == "Enable" ? "تشغيل التحديثات" : "إيقاف التحديثات التلقائية");
                 string netAr = opt.ConnMode == 1 ? "واي فاي فقط" : (opt.ConnMode == 2 ? "كابل إنترنت فقط" : "واي فاي وكابل معاً");
                 StringBuilder sAr = new StringBuilder();
                 sAr.AppendLine("مراجعة اختياراتك قبل بدء التنفيذ:");
                 sAr.AppendLine();
                 if (runDefenderRepairAndScanFirst) sAr.AppendLine("الخطوة الأولى: إصلاح برنامج الحماية وعمل فحص سريع للجهاز");
-                sAr.AppendLine("إصلاح الخدمات للنسخ المعدلة: " + (opt.RepairServices ? "نعم" : "لا"));
-                sAr.AppendLine("مصر واللغة العربية والساعة: " + (opt.EgyptSetup ? "نعم" : "لا"));
-                sAr.AppendLine("تغيير اسم القرص الرئيسي: " + (opt.RenameCDrive ? "نعم" : "لا"));
+                sAr.AppendLine("إصلاح النسخ المعدلة: " + (opt.RepairServices ? "نعم (الخدمات + السياسات + المتجر)" : "لا"));
+                sAr.AppendLine("مصر وتوقيت القاهرة: " + (opt.EgyptSetup ? "نعم (مع بقاء البرامج إنجليزي)" : "لا"));
+                sAr.AppendLine("إصلاح العربي للبرامج القديمة: " + (opt.SetNonUnicode ? "نعم" : "لا"));
+                sAr.AppendLine("إضافة كيبورد عربي 101: " + (opt.AddArabicKeyboard ? "نعم" : "لا"));
+                sAr.AppendLine("قائمة ابدأ القديمة (حروف A-Z): " + (opt.ClassicStartLayout ? "نعم" : "لا"));
+                sAr.AppendLine("مكسر الصوت القديم: " + (opt.ClassicVolumeMixer ? "نعم" : "لا"));
                 sAr.AppendLine("حذف البرامج الزائدة: " + (opt.Debloat ? "نعم" : "لا"));
-                sAr.AppendLine("تعريفات صيانة الموبايل: " + (opt.InstallMobileDrivers ? "نعم" : "لا"));
                 sAr.AppendLine("تحديثات الويندوز: " + wuAr);
-                sAr.AppendLine("برنامج الحماية: " + defAr);
                 sAr.AppendLine("نوع الشبكة: " + netAr);
                 sAr.AppendLine("تثبيت البرامج وحزم التشغيل: " + (opt.Install ? "نعم" : "لا"));
                 sAr.AppendLine("أدوات المبرمجين والتطوير: " + (opt.InstallDevTools ? "نعم" : "لا"));
@@ -2553,37 +2640,18 @@ namespace iBogy
             if (ShowMsg(enSummary, arSummary, "Confirm Start - iBOGY", "تأكيد بدء التشغيل", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes)
                 return;
 
-            if (opt.InstallMobileDrivers)
-            {
-                SystemTasks.DriverSigStatus sigChk = await SystemTasks.CheckDriverSignatureStatusAsync();
-                if (!sigChk.IsDisabledActive)
-                {
-                    DialogResult prep = ShowMobileDriverPrepDialog(false);
-                    if (prep == DialogResult.Retry)
-                    {
-                        await RunDisableDriverSignatureFlowAsync();
-                        return;
-                    }
-                    if (prep != DialogResult.Yes) return;
-                }
-                else
-                {
-                    _logger.Ok("Live check: Windows already allows unsigned phone drivers — proceeding directly!");
-                }
-            }
-
             bool needPolicy = (opt.WUMode != "Keep" || opt.DefMode != "Keep");
             bool needRestore = (opt.RepairServices || opt.Debloat || opt.Repair || opt.IPv6 || opt.Net || needPolicy || runDefenderRepairAndScanFirst);
             bool abortedByHeavyVirus = false;
             int firstStepExclTotal = 0;
 
+            bool needRegionOrArabic = (opt.EgyptSetup || opt.SetNonUnicode || opt.AddArabicKeyboard);
             List<Tuple<string, double, bool, Func<Task>>> tasks = new List<Tuple<string, double, bool, Func<Task>>>
             {
                 Tuple.Create<string, double, bool, Func<Task>>("Repair Windows Antivirus & Quick Scan", 14, runDefenderRepairAndScanFirst, async () =>
                 {
                     SystemTasks.VirusScanReport sr = await Task.Run(() => SystemTasks.ForceRestoreUpdateDefenderAndQuickScanAsync(_logger));
                     firstStepExclTotal = sr.ExclusionsSnapshot.Count;
-                    // Only alert on REAL active malware / IFEO hijacks (never false-alarm on cleared exclusions alone when threats == 0!)
                     bool heavy = sr.SevereMalwareFound
                         || sr.ThreatsDetected >= 5
                         || sr.IfeoHijacksCleaned >= 2
@@ -2598,10 +2666,12 @@ namespace iBogy
                     }
                 }),
                 Tuple.Create<string, double, bool, Func<Task>>("Creating system restore point", 3, needRestore, () => Task.Run(() => SystemTasks.CreateRestorePointAsync(_logger))),
-                Tuple.Create<string, double, bool, Func<Task>>("Repairing stopped Windows services", 6, opt.RepairServices, () => Task.Run(() => SystemTasks.RepairBrokenServicesAsync(opt.InstallDir, _profile, _logger))),
+                Tuple.Create<string, double, bool, Func<Task>>("Repairing stopped Windows services, policies & Store", 8, opt.RepairServices, () => Task.Run(() => SystemTasks.RepairBrokenServicesAsync(opt.InstallDir, _config.InstallersDriveFolderUrl, _profile, _logger, true))),
                 Tuple.Create<string, double, bool, Func<Task>>("Windows 11 right-click menu & clock seconds", 3, _profile.IsWin11 && (opt.SystemTweaks || opt.EgyptSetup), () => SystemTasks.ApplyWin11MandatoryTweaksAsync(_profile, _logger)),
-                Tuple.Create<string, double, bool, Func<Task>>("Egypt Country, Arabic Keyboard & Cairo Clock", 10, opt.EgyptSetup, () => Task.Run(() => SystemTasks.ApplyEgyptRegionLanguageClockAsync(opt.SetNonUnicode, opt.InstallLangFod, _logger))),
+                Tuple.Create<string, double, bool, Func<Task>>("Egypt Region, Cairo Clock & Legacy Arabic Support", 8, needRegionOrArabic, () => Task.Run(() => SystemTasks.ApplyEgyptRegionLanguageClockAsync(opt.EgyptSetup, opt.SetNonUnicode, opt.AddArabicKeyboard, _logger))),
                 Tuple.Create<string, double, bool, Func<Task>>("Hiding Start Menu ads & boosting desktop speed", 3, opt.SystemTweaks, () => Task.Run(() => SystemTasks.ApplyDesktopPowerAndStartTweaksAsync(_profile, _logger))),
+                Tuple.Create<string, double, bool, Func<Task>>("Restoring Classic Start Menu A-Z List", 3, opt.ClassicStartLayout, () => Task.Run(() => SystemTasks.ApplyClassicStartMenuListAsync(_logger))),
+                Tuple.Create<string, double, bool, Func<Task>>("Restoring Classic Volume Mixer (Win7/10 Style)", 2, opt.ClassicVolumeMixer, () => Task.Run(() => SystemTasks.ApplyClassicVolumeMixerAsync(_profile, _logger))),
                 Tuple.Create<string, double, bool, Func<Task>>("Renaming Main Drive (C:) to iBogy", 2, opt.RenameCDrive, () => Task.Run(() => SystemTasks.RenameSystemDriveAsync(_logger))),
                 Tuple.Create<string, double, bool, Func<Task>>("Removing extra unused Windows apps", 8, opt.Debloat, () => Task.Run(() => SystemTasks.RemoveDebloatAppsAsync(_logger))),
                 Tuple.Create<string, double, bool, Func<Task>>("Deep Windows system file repair", 20, opt.Repair, () => Task.Run(() => SystemTasks.RunSystemRepairAsync(_logger))),
@@ -2612,8 +2682,7 @@ namespace iBogy
                 Tuple.Create<string, double, bool, Func<Task>>("Installing local programs", 12, opt.Local, () => Task.Run(() => SystemTasks.RunLocalInstallsAsync(opt.InstallDir, opt.InstallDevTools, _logger))),
                 Tuple.Create<string, double, bool, Func<Task>>("Installing phone video playback support & extras", 10, opt.OnlineManifest, () => Task.Run(() => SystemTasks.RunOnlineManifestInstallsAsync(opt.ManifestUrl, _config.InstallersDriveFolderUrl, _appDir, opt.InstallDir, _logger))),
                 Tuple.Create<string, double, bool, Func<Task>>("Installing essential apps & program support files", 14, opt.Winget, () => Task.Run(() => SystemTasks.RunWingetSdkInstallsAsync(opt.InstallDir, _config.InstallersDriveFolderUrl, _profile, opt.InstallDevTools, _logger))),
-                Tuple.Create<string, double, bool, Func<Task>>("Installing phone USB drivers", 8, opt.InstallMobileDrivers, () => Task.Run(() => SystemTasks.InstallMobileDriversFolderAsync(opt.DriversDir, _config.MobileDriversPackUrl, _config.MobileDriversEftPackUrl, _config.MobileDriversFolderUrl, _logger))),
-                Tuple.Create<string, double, bool, Func<Task>>("Applying Windows Update & Antivirus settings", 4, needPolicy, () => Task.Run(() => SystemTasks.ApplyUpdateAndDefenderPolicyAsync(opt, _logger)))
+                Tuple.Create<string, double, bool, Func<Task>>("Applying Windows Update settings", 4, needPolicy, () => Task.Run(() => SystemTasks.ApplyUpdateAndDefenderPolicyAsync(opt, _logger)))
             };
 
             List<Tuple<string, double, bool, Func<Task>>> active = tasks.FindAll(t => t.Item3);
@@ -2718,8 +2787,8 @@ namespace iBogy
             if (ShowMsg(enIntro, arIntro, "Virus Rescue & Repair - iBOGY", "إنقاذ الويندوز من الفيروسات", MessageBoxButtons.YesNo, MessageBoxIcon.Warning) != DialogResult.Yes)
                 return;
 
+            _skipWinUpdateOnRun = false;
             _rbWUOn.Checked = true;
-            _rbDefOn.Checked = true;
 
             _logger.ClearResults();
             SetUiBusy(true);

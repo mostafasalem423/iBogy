@@ -206,6 +206,74 @@ namespace iBogy
             return false;
         }
 
+        public class AntivirusProductInfo
+        {
+            public string Name = "Windows Defender";
+            public bool IsDefender = true;
+            public string ExePath = "";
+        }
+
+        public static bool IsDomainJoined()
+        {
+            try
+            {
+                using (ManagementObjectSearcher s = CreateSafeSearcher("SELECT PartOfDomain FROM Win32_ComputerSystem"))
+                using (ManagementObjectCollection col = s.Get())
+                {
+                    foreach (ManagementObject o in col)
+                    {
+                        using (o)
+                        {
+                            if (o["PartOfDomain"] != null && Convert.ToBoolean(o["PartOfDomain"]))
+                                return true;
+                        }
+                    }
+                }
+            }
+            catch { }
+            return false;
+        }
+
+        public static AntivirusProductInfo GetCurrentAntivirusInfo()
+        {
+            AntivirusProductInfo defenderInfo = new AntivirusProductInfo { Name = "Microsoft Defender Antivirus", IsDefender = true, ExePath = "" };
+            try
+            {
+                EnumerationOptions opts = new EnumerationOptions
+                {
+                    Timeout = TimeSpan.FromSeconds(4),
+                    ReturnImmediately = true,
+                    Rewindable = false
+                };
+                using (ManagementObjectSearcher s = new ManagementObjectSearcher(
+                    new ManagementScope(@"\\.\root\SecurityCenter2"),
+                    new ObjectQuery("SELECT displayName, productState, pathToSignedProductExe FROM AntiVirusProduct"), opts))
+                using (ManagementObjectCollection col = s.Get())
+                {
+                    foreach (ManagementObject o in col)
+                    {
+                        using (o)
+                        {
+                            string name = Convert.ToString(o["displayName"] ?? "").Trim();
+                            if (string.IsNullOrEmpty(name)) continue;
+                            bool isDef = (name.IndexOf("Windows Defender", StringComparison.OrdinalIgnoreCase) >= 0
+                                       || name.IndexOf("Microsoft Defender", StringComparison.OrdinalIgnoreCase) >= 0);
+                            uint state = 0;
+                            if (o["productState"] != null) state = Convert.ToUInt32(o["productState"]);
+                            bool active = ((state & 0x1000U) != 0);
+                            string exePath = Convert.ToString(o["pathToSignedProductExe"] ?? "").Trim();
+                            if (!isDef && active)
+                            {
+                                return new AntivirusProductInfo { Name = name, IsDefender = false, ExePath = exePath };
+                            }
+                        }
+                    }
+                }
+            }
+            catch { }
+            return defenderInfo;
+        }
+
         public static string GetActiveThirdPartyAntivirusName()
         {
             try

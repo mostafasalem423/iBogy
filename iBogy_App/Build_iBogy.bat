@@ -45,6 +45,7 @@ echo ========================================================
     "%~dp0src\OnlinePackageManager.cs" ^
     "%~dp0src\SystemTasks.cs" ^
     "%~dp0src\DonateDialog.cs" ^
+    "%~dp0src\DebloatSelectorDialog.cs" ^
     "%~dp0src\ExclusionsDialog.cs" ^
     "%~dp0src\ActivationDialog.cs" ^
     "%~dp0src\SafeRestartDialog.cs" ^

@@ -6,7 +6,7 @@
   <img src="iBogy_App/assets/logo_dark_hd.png" alt="iBOGY Logo" width="280" />
 </picture>
 
-# iBOGY Optimizer & Mobile Tech Toolkit (`2.1.6-Beta`)
+# iBOGY Optimizer & Mobile Tech Toolkit (`3.0-Beta`)
 
 **Portable Windows 10 / 11 Optimizer, Safe Windows Debloater, Virus Rescue & DLL Repair Utility, and Mobile Software Drivers Toolkit — by `Mostafa Salem (BOGY)`**
 
@@ -23,27 +23,27 @@
 
 ## Overview
 
-**iBOGY (`iBogy.exe`)** is a lightweight (~981 KB), standalone, portable C# WinForms desktop utility for **Windows 10** (including **LTSC / IoT Enterprise LTSC** and lite/modded builds) and **Windows 11**. It runs directly with zero installation and relies only on the `.NET Framework 4.x` already built into Windows.
+**iBOGY (`iBogy.exe`)** is a lightweight (~1,015 KB), standalone, portable C# WinForms desktop utility for **Windows 10** (including **LTSC / IoT Enterprise LTSC** and lite/modded builds) and **Windows 11**. It runs directly with zero installation and relies only on the `.NET Framework 4.x` already built into Windows.
 
-Designed for both everyday Windows post-install setup and mobile phone servicing workstations, iBOGY combines system optimization, safe debloating, Windows/virus recovery, hybrid offline/online app and runtime setup, and a dedicated live mobile USB driver health checker inside a clean **2-tab**, bilingual (**English LTR / Arabic RTL**), dual-theme (**Light / Dark**) interface.
+Designed for both everyday Windows post-install setup and mobile phone servicing workstations, iBOGY combines system optimization, an interactive safe debloater with Deep Clean, Windows policy/virus recovery, hybrid offline/online app and runtime setup, and a dedicated technician-gated live mobile USB driver health checker inside a clean **3-tab**, bilingual (**English LTR / Arabic RTL**), dual-theme (**Light / Dark**) interface.
 
 > **Emergency / Safe Mode Fallback (`iBogy_Emergency_Repair.bat`):** If you encounter a severely damaged PC where Windows' built-in `.NET Framework 4.x` itself is broken or you are booting into **offline Safe Mode (no Wi-Fi)**, download [`iBogy_Emergency_Repair.bat`](https://github.com/mostafasalem423/iBogy/releases/latest/download/iBogy_Emergency_Repair.bat) (source in [`iBogy_App/iBogy_Emergency_Repair.bat`](iBogy_App/iBogy_Emergency_Repair.bat)) and run it first — it automatically detects Safe Mode and Online/Offline status, unlocks malware policies, repairs `.NET` & core Windows files locally (`SFC` / offline `DISM` + local `Installers\` fallback), and hands off to `iBogy.exe`.
 
-> **Licensing & Cost:** `iBOGY 2.1.6-Beta` is free and open-source under the **GNU General Public License v3.0 (`GPL-3.0`)** — `Copyright (C) 2026 Mostafa Salem (BOGY)`, with no ads or paid locks. Optional donation options are provided inside the app and website for anyone who wishes to support ongoing updates. All supported apps, runtimes, and drivers are installed from their official upstream sources or designated local/cloud installers.
+> **Licensing & Cost:** `iBOGY 3.0-Beta` is free and open-source under the **GNU General Public License v3.0 (`GPL-3.0`)** — `Copyright (C) 2026 Mostafa Salem (BOGY)`, with no ads or paid locks. Optional donation options are provided inside the app and website for anyone who wishes to support ongoing updates. All supported apps, runtimes, and drivers are installed from their official upstream sources or designated local/cloud installers.
 
 ---
 
-## Screenshots
+## Screenshots (`v3.0-Beta` — Clean 3-Tab Interface)
 
 ### English UI (Dark Mode)
-| Windows Setup & Optimizer (Tab 1) | Mobile Software Technicians (Tab 2) |
-| :---: | :---: |
-| ![iBOGY Tab 1 English](iBogy_App/assets/screenshots/tab1_windows_en.png) | ![iBOGY Tab 2 English](iBogy_App/assets/screenshots/tab2_mobile_en.png) |
+| Windows Setup & Optimizer (Tab 1) | Manual Tools & Repair (Tab 2) | Mobile Software Technicians (Tab 3) |
+| :---: | :---: | :---: |
+| ![iBOGY Tab 1 English](iBogy_App/assets/screenshots/tab1_windows_en.png) | ![iBOGY Tab 2 Manual English](iBogy_App/assets/screenshots/tab2_manual_en.png) | ![iBOGY Tab 3 Mobile English](iBogy_App/assets/screenshots/tab2_mobile_en.png) |
 
 ### Full Arabic RTL UI (الواجهة العربية الكاملة)
-| تظبيط الويندوز والبرامج (التبويب الأول) | فنيين صيانة الموبايل (التبويب الثاني) |
-| :---: | :---: |
-| ![iBOGY Tab 1 Arabic](iBogy_App/assets/screenshots/tab1_windows_ar.png) | ![iBOGY Tab 2 Arabic](iBogy_App/assets/screenshots/tab2_mobile_ar.png) |
+| تظبيط الويندوز والبرامج (التبويب الأول) | أدوات سريعة وإصلاح (التبويب الثاني) | فنيين صيانة الموبايل (التبويب الثالث) |
+| :---: | :---: | :---: |
+| ![iBOGY Tab 1 Arabic](iBogy_App/assets/screenshots/tab1_windows_ar.png) | ![iBOGY Tab 2 Manual Arabic](iBogy_App/assets/screenshots/tab2_manual_ar.png) | ![iBOGY Tab 3 Mobile Arabic](iBogy_App/assets/screenshots/tab2_mobile_ar.png) |
 
 ---
 
@@ -69,11 +69,11 @@ Designed for both everyday Windows post-install setup and mobile phone servicing
   * **Automatic Local `rarreg.key` Copy for WinRAR:** When installing or verifying **WinRAR** (locally or via `winget`), if the user has placed their own local `rarreg.key` file inside `Installers\` or beside `iBogy.exe`, iBOGY automatically copies it into the WinRAR installation directory (`Program Files\WinRAR` / `Program Files (x86)\WinRAR` or via `App Paths\WinRAR.exe`). No license key is ever bundled with `iBogy.exe` or downloaded online.
   * **Official Online (`winget` + Vendor Sources + Cloud Backup Fallback):** Verifies and installs `.NET Framework 3.5` (on run — never blocking app startup), **Visual C++ 2005–2022 (`x86` & `x64`)**, **.NET Desktop Runtimes 5 / 6 / 7 / 8 / 9 / 10**, **DirectX End-User Runtime**, **Edge WebView2**, and official desktop apps (`Chrome`, `7-Zip`, `VLC`, `UltraViewer`, `WinRAR`, `PhysX`, `Access DB`, `MSXML`) without forcing unnecessary reinstalls on healthy machines. Automatically falls back to Cloud Drive backups and direct vendor links if `winget` is unavailable.
   * **Optional Developer Tools Checkbox (OFF by default):** Separates larger developer SDKs (**Python Latest**, **Eclipse Adoptium Temurin Java JDK Latest**, **Node.js LTS**, **.NET SDK 10**, **Android Platform Tools**) so everyday home/office setups stay fast and light on bandwidth.
-* **20 One-Click Quick Tools:** Instant controls for Windows Update & Defender, Egypt/Clock setup, NTP Time Sync, Internet Reset, Explorer/Taskbar Refresh, Windows Update Settings, Device Manager, Fix Services, Remove Bloat, Deep System File Repair (`DISM + SFC`), **5-Step Microsoft Store Install/Repair** (policy cleanup, 10 AppX services, re-register, cache reset, and official `wsreset -i`), Saved Exclusions Archive, `winget upgrade --all`, Open Logs Folder, Windows Activation status checker, and **Classic Volume Mixer** (`EnableMtcUvc=0` + `SndVol.exe` for Windows 7/10 style mixer on Win10 & Win11).
+* **Tab 2 — Dedicated Manual Tools & Repair Hub:** Spacious 3-column instant-action tab featuring **Smart Current Antivirus Detector** (auto-detects & opens Windows Defender or third-party AV with a built-in Defender + Safe Exclusions recommendation), **Interactive Remove Bloatware Selector (`DebloatSelectorDialog`)** with optional **Deep Clean** (removes provisioned packages & prevents reinstall), **Reset Windows Policies** (clears *"Some of these settings are managed by your organization"* back to stock defaults on personal PCs), **Restore Classic Start Menu A–Z List** (removes Win11 Category squares & ads), **Fix Services (Custom/LTSC)**, **5-Step Microsoft Store Install/Repair**, **Deep System File Repair (`DISM + SFC`)**, **Saved Exclusions Archive**, **Fix Clock Time**, **Refresh Internet**, **Refresh Taskbar**, **Device Manager**, **Open Logs Folder**, and **Windows Activation** status checker.
 
 ---
 
-### 2. Mobile Software Technicians Hub (Tab 2)
+### 3. Mobile Software Technicians Hub (Tab 3 — Protected by Technician Confirmation Gate)
 Dedicated workspace built for mobile phone software repair technicians:
 * **Live Merged Mobile Drivers Catalog & Interactive Setup Launcher (`MobileDriversHealthDialog`):**
   * Performs a fast, language-independent system audit via Windows `DriverDatabase\DriverPackages` + `DriverStore\FileRepository` (<30ms — catching both modern DCH and legacy INFs like Google `android_winusb.inf` & Rockchip `rockusb.inf` with zero false positives on Wi-Fi/NVMe/Bluetooth), `%SystemRoot%\System32\drivers\*.sys`, Windows Services, installed programs registry, `adb.exe`, and Microsoft Store iTunes conflict detection across **24 catalog entries** merged from both driver packs:
@@ -151,7 +151,7 @@ The standalone binary is built directly to `..\iBogy.exe`.
 
 ## نبذة سريعة بالعربية (تظبيط الويندوز، حذف الزوائد، إنقاذ من فيروس وتعريفات صيانة الموبايل)
 
-**`iBOGY` (`2.1.6-Beta`)** هي أداة محمولة مجانية (~981 كيلوبايت، بدون تثبيت) لتجهيز وتحسين **ويندوز 10 وويندوز 11** وحذف البرامج الزائدة بأمان (**Windows Debloater**)، مع فحص وتحديث تلقائي مدمج عبر GitHub، والحفاظ على تفضيلات المستخدم وربط الملفات دون تعديل، ووضع **الإنقاذ من الفيروسات (`Virus Rescue`)** لإصلاح ملفات الـ DLL وحزم التشغيل بدون فورمات (مع إيقاف `Test Mode` تلقائياً أثناء إصلاح الويندوز وخدماته + ملف طوارئ `iBogy_Emergency_Repair.bat` للـ Safe Mode والأجهزة المعطوب عليها `.NET`)، بالإضافة لقسم مخصص **لفنيي صيانة الموبايل وتعريفات السوفت وير (`Mobile Software Drivers`)** (فحص حي + دمج حزمتي التعريفات في 24 إصداراً `v1 / v2 / v3` مع فتح ملف السيت أب مباشرة، إصلاح فصل كابل USB في النسخ المعدّلة، تعطيل توقيع التعريفات بالأوامر الثلاثة مع إبقاء وضع الاختبار مغلقاً وشاشة الإقلاع `F7`، واستثناء برامج الصيانة بأمان مع بقاء مضاد الفيروسات وجدار الحماية شغالين).
+**`iBOGY` (`3.0-Beta`)** هي أداة محمولة مجانية (~1,015 كيلوبايت، بدون تثبيت) بواجهة جديدة من **3 تبويبات** لتجهيز وتحسين **ويندوز 10 وويندوز 11**، مع نافذة تفاعلية لاختيار وحذف البرامج الزائدة مع **تنظيف عميق (`Deep Clean`)**، وزر **إزالة قيود «يديره المؤسسة» (`Reset Windows Policies`)**، و**إرجاع قائمة ابدأ القديمة (قائمة حروف A-Z بلا مربعات وإعلانات)**، و**مكسر الصوت القديم**، وضبط **مصر وتوقيت القاهرة وإصلاح العربي للبرامج القديمة** مع بقاء الويندوز وتطبيقات المتجر بالإنجليزية، وكاشف ذكي لبرنامج الحماية الحالي، ووضع **الإنقاذ من الفيروسات (`Virus Rescue`)** + سكريبت الطوارئ `iBogy_Emergency_Repair.bat`، وتبويب ثالث مستقل محمي برسالة تأكيد **لفنيي صيانة الموبايل وتعريفات السوفت وير (`Mobile Software Drivers`)**.
 
 * **التحميل الجاهز:** حمّل آخر إصدار من ملف `iBogy.exe` مباشرة من قسم **Releases** في هذه الصفحة وتأكد من بصمة `SHA-256`.
 * **الإبلاغ عن الأخطاء:** في حالة وجود مشكلة تقنية، افتح تقريراً جديداً في قسم **Issues** مع إرفاق السطور المتعلقة بالمشكلة من ملف التقرير داخل مجلد `Logs\`.

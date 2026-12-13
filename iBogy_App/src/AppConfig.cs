@@ -9,7 +9,7 @@ namespace iBogy
     {
         public const string ProductName = "iBogy";
         public const string Brand = "by BOGY";
-        public const string Version = "2.1.6-Beta";
+        public const string Version = "3.0-Beta";
 
         // =========================================================================
         // EDIT THESE URLS BEFORE PUBLIC RELEASE (or override via iBogy.config.json)
@@ -96,9 +96,11 @@ namespace iBogy
         public string ConnText = "Wi-Fi + LAN";
         public bool EgyptSetup = true;
         public bool SetNonUnicode = true;
-        public bool InstallLangFod = true;
+        public bool AddArabicKeyboard = false; // Optional: OFF by default (never flips Store/Snipping Tool UI to Arabic!)
         public bool RepairServices = false;
         public bool SystemTweaks = true;
+        public bool ClassicStartLayout = false;// Optional: Restore A-Z Start Menu List & remove Category squares/ads
+        public bool ClassicVolumeMixer = false;// Optional: OFF by default (Win7/10 taskbar mixer + Win11 context shortcut)
         public bool RenameCDrive = false;      // Optional: OFF by default for public users
         public bool Debloat = false;
         public bool InstallMobileDrivers = false;

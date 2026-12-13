@@ -376,7 +376,91 @@ namespace iBogy
             return null;
         }
 
-        public static async Task RepairBrokenServicesAsync(string installDir, SystemProfile sp, AppLogger logger)
+        // =========================================================================
+        // 2B. RESET FORCED WINDOWS POLICIES (CLEAR "MANAGED BY YOUR ORGANIZATION")
+        // =========================================================================
+        public static Task ResetForcedWindowsPoliciesAsync(AppLogger logger)
+        {
+            return Task.Run(() =>
+            {
+                logger.SetStatus("Checking & resetting forced Windows policies ...");
+                if (DiagnosticsService.IsDomainJoined())
+                {
+                    logger.Info("Active Directory domain-joined PC detected - skipping policy reset to preserve corporate GPOs.");
+                    logger.AddResult("Reset Forced Policies", "SKIP", "Domain-joined PC");
+                    logger.SetSubProgress(1.0);
+                    return;
+                }
+
+                string[] policyKeys = new string[]
+                {
+                    // Notifications, CloudContent, Telemetry & Privacy banners
+                    @"HKLM:\SOFTWARE\Policies\Microsoft\Windows\CurrentVersion\PushNotifications",
+                    @"HKCU:\Software\Policies\Microsoft\Windows\CurrentVersion\PushNotifications",
+                    @"HKLM:\SOFTWARE\Policies\Microsoft\Windows\CloudContent",
+                    @"HKCU:\Software\Policies\Microsoft\Windows\CloudContent",
+                    @"HKLM:\SOFTWARE\Policies\Microsoft\Windows\DataCollection",
+                    @"HKLM:\SOFTWARE\Policies\Microsoft\Windows\AppPrivacy",
+                    @"HKLM:\SOFTWARE\Policies\Microsoft\Windows\Personalization",
+                    @"HKCU:\Software\Policies\Microsoft\Windows\Personalization",
+                    @"HKLM:\SOFTWARE\Policies\Microsoft\Windows\SettingSync",
+                    @"HKCU:\Software\Policies\Microsoft\Windows\SettingSync",
+                    @"HKLM:\SOFTWARE\Policies\Microsoft\Windows\Backup",
+                    @"HKLM:\SOFTWARE\Policies\Microsoft\Windows\OneDrive",
+                    @"HKLM:\SOFTWARE\Policies\Microsoft\Windows\Windows Search",
+                    // System, Explorer, Store, Update & Security restriction locks
+                    @"HKLM:\SOFTWARE\Policies\Microsoft\Windows\WindowsUpdate",
+                    @"HKCU:\Software\Policies\Microsoft\Windows\WindowsUpdate",
+                    @"HKLM:\SOFTWARE\Policies\Microsoft\Windows\System",
+                    @"HKCU:\Software\Policies\Microsoft\Windows\System",
+                    @"HKLM:\SOFTWARE\Policies\Microsoft\Windows\Explorer",
+                    @"HKCU:\Software\Policies\Microsoft\Windows\Explorer",
+                    @"HKLM:\SOFTWARE\Policies\Microsoft\WindowsStore",
+                    @"HKCU:\Software\Policies\Microsoft\WindowsStore",
+                    @"HKLM:\SOFTWARE\Policies\Microsoft\Windows\Installer",
+                    @"HKLM:\SOFTWARE\Policies\Microsoft\Windows Defender",
+                    @"HKLM:\SOFTWARE\Policies\Microsoft\Windows Defender Security Center",
+                    @"HKCU:\Software\Microsoft\Windows\CurrentVersion\Policies\Explorer",
+                    @"HKCU:\Software\Microsoft\Windows\CurrentVersion\Policies\System",
+                    @"HKCU:\Software\Microsoft\Windows\CurrentVersion\Policies\ActiveDesktop",
+                    @"HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\Explorer"
+                };
+
+                int cleared = 0;
+                for (int i = 0; i < policyKeys.Length; i++)
+                {
+                    if (NativeHelpers.DeleteRegKeyTreeSafe(policyKeys[i]))
+                    {
+                        cleared++;
+                        logger.Ok("  Cleared forced policy key: " + policyKeys[i]);
+                    }
+                    logger.SetSubProgress(0.1 + 0.8 * ((double)(i + 1) / policyKeys.Length));
+                }
+
+                NativeHelpers.RemoveRegValue(@"HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System", "DisableTaskMgr");
+                NativeHelpers.RemoveRegValue(@"HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System", "DisableRegistryTools");
+
+                NativeHelpers.BroadcastSettingChange();
+                if (cleared > 0)
+                {
+                    logger.Ok(string.Format("Reset {0} forced Windows policy key(s) back to clean stock Windows defaults (personal files & preferences untouched).", cleared));
+                    logger.AddResult("Reset Forced Policies", "OK", string.Format("Cleared {0} policy key(s)", cleared));
+                }
+                else
+                {
+                    logger.Ok("No forced Windows policy locks found (already clean stock defaults).");
+                    logger.AddResult("Reset Forced Policies", "OK", "Already clean stock");
+                }
+                logger.SetSubProgress(1.0);
+            });
+        }
+
+        public static Task RepairBrokenServicesAsync(string installDir, SystemProfile sp, AppLogger logger)
+        {
+            return RepairBrokenServicesAsync(installDir, "", sp, logger, false);
+        }
+
+        public static async Task RepairBrokenServicesAsync(string installDir, string driveInstallersUrl, SystemProfile sp, AppLogger logger, bool includeStoreRepair)
         {
             logger.SetStatus("Repairing disabled / broken Windows services (LTSC / Modded Win) ...");
 
@@ -482,12 +566,21 @@ namespace iBogy
             logger.Ok(string.Format("Core services check done: {0} repaired, {1} already healthy, {2} protected.", repaired, alreadyOk, warnCnt));
             logger.AddResult("Repair core services (LTSC/Modded)", (warnCnt > 0 && repaired == 0) ? "WARN" : "OK", string.Format("Repaired: {0}, Already OK: {1}", repaired, alreadyOk));
 
-            logger.SetSubProgress(0.82);
+            logger.SetSubProgress(0.80);
+            await ResetForcedWindowsPoliciesAsync(logger);
+
+            logger.SetSubProgress(0.86);
             await EnsureTestModeOffAsync(logger);
 
-            logger.SetSubProgress(0.88);
+            logger.SetSubProgress(0.91);
             if (string.IsNullOrEmpty(NativeHelpers.GetWingetPath()))
                 await BootstrapWingetIfMissingAsync(installDir, sp, logger);
+
+            if (includeStoreRepair && !DiagnosticsService.IsMicrosoftStoreInstalled())
+            {
+                logger.Info("Microsoft Store missing on Custom/LTSC Windows - installing/repairing automatically...");
+                await InstallOrRepairMicrosoftStoreAsync(installDir, driveInstallersUrl, sp, logger);
+            }
             logger.SetSubProgress(1.0);
         }
 
@@ -691,6 +784,90 @@ namespace iBogy
         }
 
         // =========================================================================
+        // 3B. RESTORE CLASSIC START MENU LIST (NO CATEGORY SQUARES / NO ADS)
+        // =========================================================================
+        public static async Task ApplyClassicStartMenuListAsync(AppLogger logger)
+        {
+            logger.SetStatus("Restoring clean Start Menu List layout (Pinned + A-Z List, no ads) ...");
+            await Task.Run(() =>
+            {
+                try
+                {
+                    string startKey = @"HKCU:\Software\Microsoft\Windows\CurrentVersion\Start";
+                    NativeHelpers.SetRegDword(startKey, "AllAppsViewMode", 0);   // 0 = Alphabetical A-Z List (removes Win11 25H2/26H2 Category squares!)
+                    NativeHelpers.SetRegDword(startKey, "ShowFrequentList", 0);  // Hide Most Used clutter (keeps Pinned + All Apps A-Z list)
+
+                    string adv = @"HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced";
+                    NativeHelpers.SetRegDword(adv, "Start_Layout", 1);               // More Pins
+                    NativeHelpers.SetRegDword(adv, "Start_IrisRecommendations", 0);  // No Microsoft Start ads / tips
+                    NativeHelpers.SetRegDword(adv, "Start_AccountNotifications", 0); // No account nag badges
+                    NativeHelpers.SetRegDword(adv, "Start_TrackDocs", 1);            // Keep File Explorer Home Recent Files working!
+
+                    string cdm = @"HKCU:\Software\Microsoft\Windows\CurrentVersion\ContentDeliveryManager";
+                    NativeHelpers.SetRegDword(cdm, "SystemPaneSuggestionsEnabled", 0);
+                    NativeHelpers.SetRegDword(cdm, "SubscribedContent-338388Enabled", 0);
+                    NativeHelpers.SetRegDword(cdm, "SubscribedContent-338389Enabled", 0);
+                    NativeHelpers.SetRegDword(cdm, "SubscribedContent-353694Enabled", 0);
+                    NativeHelpers.SetRegDword(cdm, "SubscribedContent-353696Enabled", 0);
+                    NativeHelpers.SetRegDword(cdm, "SilentInstalledAppsEnabled", 0);
+
+                    foreach (Process p in Process.GetProcessesByName("StartMenuExperienceHost"))
+                    {
+                        using (p) { try { p.Kill(); } catch { } }
+                    }
+                    NativeHelpers.BroadcastSettingChange();
+                    logger.Ok("Start Menu set to clean A-Z List view (Pinned + All Apps List, Category squares & ads disabled).");
+                    logger.AddResult("Classic Start Menu List", "OK", "A-Z List + No Ads");
+                }
+                catch (Exception ex)
+                {
+                    logger.Warn("Classic Start Menu layout warning: " + ex.Message);
+                    logger.AddResult("Classic Start Menu List", "WARN", ex.Message);
+                }
+            });
+            logger.SetSubProgress(1.0);
+        }
+
+        // =========================================================================
+        // 3C. RESTORE CLASSIC VOLUME MIXER (WIN7/10 NATIVE + WIN11 CONTEXT SHORTCUT)
+        // =========================================================================
+        public static Task ApplyClassicVolumeMixerAsync(SystemProfile sp, AppLogger logger)
+        {
+            return Task.Run(() =>
+            {
+                logger.SetStatus("Restoring Classic Volume Mixer (Win7/10 style) ...");
+                try
+                {
+                    NativeHelpers.SetRegDword(@"HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\MTCUVC", "EnableMtcUvc", 0);
+
+                    if (sp != null && sp.IsWin11)
+                    {
+                        string sndVol = Path.Combine(Environment.SystemDirectory, "SndVol.exe");
+                        string shellKey = @"HKCU:\Software\Classes\Directory\Background\shell\iBogyClassicVolumeMixer";
+                        NativeHelpers.SetRegString(shellKey, "", "Classic Volume Mixer");
+                        NativeHelpers.SetRegString(shellKey, "Icon", sndVol + ",0");
+                        NativeHelpers.SetRegString(shellKey + @"\command", "", "\"" + sndVol + "\"");
+                        NativeHelpers.BroadcastSettingChange();
+                        logger.Ok("Classic Volume Mixer configured: EnableMtcUvc=0 applied + added native 'Classic Volume Mixer' (SndVol.exe) to Desktop right-click menu on Windows 11.");
+                        logger.AddResult("Classic Volume Mixer", "OK", "Win11 Desktop menu + MTCUVC=0");
+                    }
+                    else
+                    {
+                        NativeHelpers.BroadcastSettingChange();
+                        logger.Ok("Classic Windows 7/10 Volume Mixer restored on taskbar (EnableMtcUvc=0).");
+                        logger.AddResult("Classic Volume Mixer", "OK", "Classic Win7/10 taskbar mixer");
+                    }
+                }
+                catch (Exception ex)
+                {
+                    logger.Warn("Classic Volume Mixer warning: " + ex.Message);
+                    logger.AddResult("Classic Volume Mixer", "WARN", ex.Message);
+                }
+                logger.SetSubProgress(1.0);
+            });
+        }
+
+        // =========================================================================
         // 4. OPTIONAL: RENAME SYSTEM DRIVE (C:) TO "iBogy"
         // =========================================================================
         public static async Task RenameSystemDriveAsync(AppLogger logger)
@@ -768,170 +945,134 @@ namespace iBogy
             }
         }
 
-        public static async Task ApplyEgyptRegionLanguageClockAsync(bool setNonUnicode, bool installFod, AppLogger logger)
+        public static async Task ApplyEgyptRegionLanguageClockAsync(bool setEgyptClock, bool setNonUnicode, bool addArabicKeyboard, AppLogger logger)
         {
-            logger.SetStatus("Configuring Cairo Time Zone, Egypt Region & Arabic (101) ...");
+            logger.SetStatus("Configuring Region, Clock & Arabic Legacy Support ...");
 
-            // Time Zone + NTP + Clock Registry
-            try
+            // 1) Time Zone + NTP + Clock + Egypt Country (NEVER changes Windows Display Language or UWP app UI!)
+            if (setEgyptClock)
             {
-                await NativeHelpers.RunProcessAsync("tzutil.exe", "/s \"Egypt Standard Time\"", 15, null, null, true);
-                NativeHelpers.SetRegDword(@"HKLM:\SYSTEM\CurrentControlSet\Services\tzautoupdate", "Start", 3);
-                NativeHelpers.SetRegString(@"HKLM:\SYSTEM\CurrentControlSet\Services\W32Time\Parameters", "Type", "NTP");
-                await SetServiceStartupAsync("w32time", "Manual");
-                await StartServiceSafeAsync("w32time");
-                if (await WaitInternetAsync(3))
+                try
                 {
-                    await NativeHelpers.RunProcessAsync("w32tm.exe", "/config /update", 15, null, null, true);
-                    await NativeHelpers.RunProcessAsync("w32tm.exe", "/resync /nowait", 15, null, null, true);
+                    await NativeHelpers.RunProcessAsync("tzutil.exe", "/s \"Egypt Standard Time\"", 15, null, null, true);
+                    NativeHelpers.SetRegDword(@"HKLM:\SYSTEM\CurrentControlSet\Services\tzautoupdate", "Start", 3);
+                    NativeHelpers.SetRegString(@"HKLM:\SYSTEM\CurrentControlSet\Services\W32Time\Parameters", "Type", "NTP");
+                    await SetServiceStartupAsync("w32time", "Manual");
+                    await StartServiceSafeAsync("w32time");
+                    if (await WaitInternetAsync(3))
+                    {
+                        await NativeHelpers.RunProcessAsync("w32tm.exe", "/config /update", 15, null, null, true);
+                        await NativeHelpers.RunProcessAsync("w32tm.exe", "/resync /nowait", 15, null, null, true);
+                    }
+                    logger.Ok("Time zone set to (UTC+02:00) Cairo + Auto Time & Time Zone enabled.");
+                    logger.AddResult("Time zone (Cairo) & NTP", "OK", "Egypt Standard Time");
                 }
-                logger.Ok("Time zone set to (UTC+02:00) Cairo + Auto Time & Time Zone enabled.");
-                logger.AddResult("Time zone (Cairo) & NTP", "OK", "Egypt Standard Time");
-            }
-            catch (Exception ex) { logger.Warn("Time zone setup warning: " + ex.Message); }
+                catch (Exception ex) { logger.Warn("Time zone setup warning: " + ex.Message); }
 
-            try
+                try
+                {
+                    string adv = @"HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced";
+                    NativeHelpers.SetRegDword(adv, "ShowSystrayDateTimeValueName", 1);
+                    NativeHelpers.SetRegDword(adv, "ShowSecondsInSystemClock", 1);
+                    NativeHelpers.SetRegDword(adv, "ShowClockInNotificationCenter", 1);
+                    NativeHelpers.SetRegDword(adv, "ShowAdditionalCalendar", 0);
+                    NativeHelpers.RemoveRegValue(@"HKCU:\Software\Microsoft\Windows\CurrentVersion\Policies\Explorer", "HideClock");
+                    NativeHelpers.RemoveRegValue(@"HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\Explorer", "HideClock");
+
+                    NativeHelpers.SetRegString(@"HKCU:\Control Panel\International\Geo", "Nation", "67");
+                    NativeHelpers.SetRegString(@"HKCU:\Control Panel\International\Geo", "Name", "EG");
+                    logger.Ok("Egypt region (GeoId=67) & taskbar clock seconds configured (Windows/App UI language untouched).");
+                    logger.AddResult("Egypt Region & Clock", "OK", "Egypt (UI stays English)");
+                }
+                catch (Exception ex) { logger.Warn("Clock/region registry warning: " + ex.Message); }
+            }
+            logger.SetSubProgress(0.35);
+
+            // 2) GeoId, optional Non-Unicode ar-EG (for legacy apps), optional Arabic 101 keyboard (never deletes existing languages, never flips Store apps to Arabic!)
+            if (setEgyptClock || setNonUnicode || addArabicKeyboard)
             {
-                string adv = @"HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced";
-                NativeHelpers.SetRegDword(adv, "ShowSystrayDateTimeValueName", 1);
-                NativeHelpers.SetRegDword(adv, "ShowSecondsInSystemClock", 1);
-                NativeHelpers.SetRegDword(adv, "ShowClockInNotificationCenter", 1);
-                NativeHelpers.SetRegDword(adv, "ShowAdditionalCalendar", 0);
-                NativeHelpers.RemoveRegValue(@"HKCU:\Software\Microsoft\Windows\CurrentVersion\Policies\Explorer", "HideClock");
-                NativeHelpers.RemoveRegValue(@"HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\Explorer", "HideClock");
-
-                string spell = @"HKCU:\Software\Microsoft\Spelling\Options";
-                string[] tags = new string[] { "ar-EG", "ar-SA" };
-                foreach (string tag in tags)
+                StringBuilder ps = new StringBuilder();
+                if (setEgyptClock)
                 {
-                    NativeHelpers.SetRegDword(spell, tag + ":StrictFinalYaa", 1);
-                    NativeHelpers.SetRegDword(spell, tag + ":StrictInitialAlefHamza", 1);
-                    NativeHelpers.SetRegDword(spell, tag + ":StrictTaaMarboota", 1);
+                    ps.AppendLine("try { Set-WinHomeLocation -GeoId 67 -ErrorAction Stop } catch {}");
                 }
-                NativeHelpers.SetRegString(@"HKCU:\Control Panel\International\Geo", "Nation", "67");
-                NativeHelpers.SetRegString(@"HKCU:\Control Panel\International\Geo", "Name", "EG");
-                logger.Ok("Clock seconds, tray date/time & Arabic strict typing rules configured.");
-                logger.AddResult("Clock & Arabic spelling rules", "OK", "Enabled");
-            }
-            catch (Exception ex) { logger.Warn("Clock/spelling registry warning: " + ex.Message); }
-            logger.SetSubProgress(0.30);
-
-            // Preferred Languages, GeoId, System Locale, Welcome/New Users via Windows International module
-            // Preserves Arabic-first Windows UI users (does not flip Arabic Store/Settings apps to English!)
-            string psLang = @"
-try { Set-WinHomeLocation -GeoId 67 -ErrorAction Stop } catch {}
+                if (addArabicKeyboard)
+                {
+                    ps.AppendLine(@"
 try {
-    $existing = @(Get-WinUserLanguageList -ErrorAction SilentlyContinue)
-    $arFirst = ($existing.Count -gt 0 -and $existing[0].LanguageTag -like 'ar-*')
-    $enObj = (New-WinUserLanguageList -Language 'en-US')[0]
-    $enObj.InputMethodTips.Clear(); [void]$enObj.InputMethodTips.Add('0409:00000409')
-    $arObj = (New-WinUserLanguageList -Language 'ar-EG')[0]
-    $arObj.InputMethodTips.Clear(); [void]$arObj.InputMethodTips.Add('0C01:00000401')
-    if ($arFirst) {
-        $newList = New-WinUserLanguageList -Language 'ar-EG'
-        $newList[0].InputMethodTips.Clear(); [void]$newList[0].InputMethodTips.Add('0C01:00000401')
-        [void]$newList.Add($enObj)
+    $list = Get-WinUserLanguageList -ErrorAction Stop
+    $hasAr = $false
+    foreach ($item in $list) {
+        if ($item.LanguageTag -like 'ar-*') { $hasAr = $true; break }
+    }
+    if (-not $hasAr) {
+        $list.Add('ar-EG')
+        $added = $list[$list.Count - 1]
+        $added.InputMethodTips.Clear()
+        [void]$added.InputMethodTips.Add('0C01:00000401')
+        Set-WinUserLanguageList -LanguageList $list -Force -ErrorAction Stop
+        Write-Output 'KB_ADDED'
     } else {
-        $newList = New-WinUserLanguageList -Language 'en-US'
-        $newList[0].InputMethodTips.Clear(); [void]$newList[0].InputMethodTips.Add('0409:00000409')
-        [void]$newList.Add($arObj)
+        Write-Output 'KB_ALREADY'
     }
-    foreach ($old in $existing) { if ($old.LanguageTag -notmatch '^(en-US|ar-EG)$') { [void]$newList.Add($old) } }
-    Set-WinUserLanguageList -LanguageList $newList -Force -ErrorAction Stop
-    try { Set-WinCultureFromLanguageListOptOut -OptOut $false -ErrorAction SilentlyContinue } catch {}
-    if (-not $arFirst) {
-        try { Set-Culture -CultureInfo 'en-US' -ErrorAction SilentlyContinue } catch {}
-    }
-    Write-Output 'LANG_OK'
-} catch { Write-Output ('LANG_ERR:' + $_.Exception.Message) }
-" + (setNonUnicode ? @"
+} catch { Write-Output ('KB_ERR:' + $_.Exception.Message) }
+");
+                }
+                if (setNonUnicode)
+                {
+                    ps.AppendLine(@"
 try {
     if ((Get-WinSystemLocale -ErrorAction Stop).Name -ne 'ar-EG') {
         Set-WinSystemLocale -SystemLocale 'ar-EG' -ErrorAction Stop
         Write-Output 'LOCALE_SET'
     } else { Write-Output 'LOCALE_ALREADY' }
 } catch { Write-Output ('LOCALE_ERR:' + $_.Exception.Message) }
-" : "") + @"
 try {
     if (Get-Command Copy-UserInternationalSettingsToSystem -ErrorAction SilentlyContinue) {
         Copy-UserInternationalSettingsToSystem -WelcomeScreen $true -NewUser $true -ErrorAction Stop
         Write-Output 'COPY_OK'
-    } else {
-        $xmlPath = Join-Path $env:TEMP 'ibogy_intl_copy.xml'
-        '<gs:GlobalizationServices xmlns:gs=""urn:longhornGlobalizationUnattend""><gs:UserList><gs:User UserID=""Current"" CopySettingsToDefaultUserAcct=""true"" CopySettingsToSystemAcct=""true"" /></gs:UserList></gs:GlobalizationServices>' | Set-Content -LiteralPath $xmlPath -Encoding UTF8 -Force
-        Start-Process control.exe -ArgumentList ('intl.cpl,,/f:""' + $xmlPath + '""') -Wait
-        Remove-Item -LiteralPath $xmlPath -Force -ErrorAction SilentlyContinue
-        Write-Output 'COPY_OK'
     }
-} catch { Write-Output ('COPY_ERR:' + $_.Exception.Message) }
-";
-            ProcResult lr = await NativeHelpers.RunPowerShellAsync(psLang, 90, logger, "Configuring Egypt & Arabic (101)");
-            if (lr.StdOut.Contains("LANG_OK"))
-            {
-                logger.Ok("Country=Egypt, Preferred languages set: 1) English (US) [QWERTY], 2) Arabic (Egypt) [Arabic 101].");
-                logger.AddResult("Egypt & Preferred Languages", "OK", "en-US (US) + ar-EG (Arabic 101)");
-            }
-            else
-            {
-                logger.Warn("Language list setup note: " + lr.CombinedOutput);
-                logger.AddResult("Egypt & Preferred Languages", "WARN", "Partial");
-            }
-            if (setNonUnicode)
-            {
-                if (lr.StdOut.Contains("LOCALE_ALREADY")) { logger.Info("System locale (non-Unicode) already ar-EG."); logger.AddResult("Non-Unicode Locale", "OK", "Already ar-EG"); }
-                else if (lr.StdOut.Contains("LOCALE_SET")) { logger.Ok("System locale (non-Unicode) set to ar-EG (effective after restart)."); logger.AddResult("Non-Unicode Locale", "OK", "ar-EG (restart required)"); }
-            }
-            if (lr.StdOut.Contains("COPY_OK"))
-            {
-                logger.Ok("Copied region/language settings to Welcome screen & new users.");
-                logger.AddResult("Copy to Welcome & New Users", "OK", "Applied");
-            }
-            logger.SetSubProgress(0.65);
-
-            // Online Ar/En Language Features on Demand
-            if (installFod && await WaitInternetAsync(4))
-            {
-                WinUpdateTempSnapshot wuSnap = await EnsureWinUpdateTempAvailableAsync();
-                try
-                {
-                    string[] caps = new string[]
-                    {
-                        "Language.Basic~~~ar-SA~0.0.1.0",
-                        "Language.Handwriting~~~ar-SA~0.0.1.0",
-                        "Language.TextToSpeech~~~ar-EG~0.0.1.0",
-                        "Language.OCR~~~ar-SA~0.0.1.0",
-                        "Language.Basic~~~en-US~0.0.1.0"
-                    };
-                    string dismExe = Path.Combine(Environment.SystemDirectory, "dism.exe");
-                    logger.SetStatus("Checking installed Ar/En language capabilities ...");
-                    ProcResult listRes = await NativeHelpers.RunProcessAsync(dismExe, "/Online /Get-Capabilities /LimitAccess", 45, null, null, true);
-                    string capOut = listRes.StdOut ?? "";
-
-                    int okCaps = 0;
-                    for (int i = 0; i < caps.Length; i++)
-                    {
-                        // Fast skip if DISM reports this capability is already Installed (~2s vs 8+ min!)
-                        string rxInstalled = Regex.Escape(caps[i]) + @"[\s\S]{0,140}?State\s*:\s*Installed";
-                        if (!string.IsNullOrEmpty(capOut) && Regex.IsMatch(capOut, rxInstalled, RegexOptions.IgnoreCase))
-                        {
-                            okCaps++;
-                            logger.SetSubProgress(0.65 + 0.30 * ((double)(i + 1) / caps.Length));
-                            continue;
-                        }
-
-                        logger.SetStatus(string.Format("Installing language feature [{0}/{1}] ...", i + 1, caps.Length));
-                        ProcResult dr = await NativeHelpers.RunProcessAsync(
-                            dismExe,
-                            "/Online /Add-Capability /CapabilityName:" + caps[i] + " /NoRestart",
-                            600, logger, "Language Feature " + (i + 1) + "/" + caps.Length, true);
-                        if (dr.ExitCode == 0 || dr.ExitCode == 3010) okCaps++;
-                        logger.SetSubProgress(0.65 + 0.30 * ((double)(i + 1) / caps.Length));
-                    }
-                    logger.Ok(string.Format("Arabic/English language features checked/installed ({0}/{1}).", okCaps, caps.Length));
-                    logger.AddResult("Language features (Ar/En)", okCaps == caps.Length ? "OK" : "WARN", okCaps + "/" + caps.Length);
+} catch {}
+");
                 }
-                catch (Exception ex) { logger.Warn("Language features check note: " + ex.Message); }
-                await RestoreWinUpdateTempStateAsync(wuSnap);
+
+                ProcResult lr = await NativeHelpers.RunPowerShellAsync(ps.ToString(), 60, logger, "Applying Region & Arabic Settings");
+                if (addArabicKeyboard)
+                {
+                    if (lr.StdOut.Contains("KB_ADDED"))
+                    {
+                        logger.Ok("Added Arabic (Egypt) [Arabic 101] keyboard at end of language list (existing languages & English app UI preserved).");
+                        logger.AddResult("Arabic (101) Keyboard", "OK", "Added (UI language preserved)");
+                    }
+                    else if (lr.StdOut.Contains("KB_ALREADY"))
+                    {
+                        logger.Info("Arabic keyboard already present - existing language order preserved untouched.");
+                        logger.AddResult("Arabic (101) Keyboard", "OK", "Already present");
+                    }
+                    else
+                    {
+                        logger.Warn("Arabic keyboard note: " + lr.CombinedOutput);
+                        logger.AddResult("Arabic (101) Keyboard", "WARN", "Partial");
+                    }
+                }
+                if (setNonUnicode)
+                {
+                    if (lr.StdOut.Contains("LOCALE_ALREADY"))
+                    {
+                        logger.Info("System locale (non-Unicode for legacy Arabic programs) already ar-EG.");
+                        logger.AddResult("Non-Unicode Arabic Fix", "OK", "Already ar-EG");
+                    }
+                    else if (lr.StdOut.Contains("LOCALE_SET"))
+                    {
+                        logger.Ok("System locale (non-Unicode) set to ar-EG - fixes garbled Arabic in older apps (effective after restart).");
+                        logger.AddResult("Non-Unicode Arabic Fix", "OK", "ar-EG (restart applies)");
+                    }
+                    else if (lr.StdOut.Contains("LOCALE_ERR:"))
+                    {
+                        logger.Warn("Non-Unicode locale warning: " + lr.CombinedOutput);
+                        logger.AddResult("Non-Unicode Arabic Fix", "WARN", "Check log");
+                    }
+                }
             }
 
             await Task.Run(() => NativeHelpers.BroadcastSettingChange());
@@ -984,11 +1125,10 @@ try {
                 }
                 NativeHelpers.RemoveRegValue(@"HKCU:\Software\Microsoft\Windows\CurrentVersion\Run", "OneDrive");
                 NativeHelpers.RemoveRegValue(@"HKCU:\Software\Microsoft\Windows\CurrentVersion\Run", "OneDriveSetup");
-                NativeHelpers.SetRegDword(@"HKLM:\SOFTWARE\Policies\Microsoft\Windows\OneDrive", "DisableFileSyncNGSC", 1);
                 if (NativeHelpers.RegKeyExists(@"HKCU:\Software\Classes\CLSID\{018D5C66-4533-4307-9B53-224DE2ED1FE6}"))
                     NativeHelpers.SetRegDword(@"HKCU:\Software\Classes\CLSID\{018D5C66-4533-4307-9B53-224DE2ED1FE6}", "System.IsPinnedToNameSpaceTree", 0);
-                logger.Ok(ranOd ? "OneDrive uninstalled and disabled." : "OneDrive already absent - disable policy applied.");
-                logger.AddResult("Remove OneDrive", "OK", ranOd ? "Uninstalled & policy set" : "Policy set");
+                logger.Ok(ranOd ? "OneDrive uninstalled cleanly (zero forced Policies keys)." : "OneDrive already absent.");
+                logger.AddResult("Remove OneDrive", "OK", ranOd ? "Uninstalled cleanly" : "Already absent");
                 NativeHelpers.NotifyShellAssociationRefresh();
             }
             catch (Exception ex)
@@ -996,20 +1136,7 @@ try {
                 logger.Warn("OneDrive removal warning: " + ex.Message);
                 logger.AddResult("Remove OneDrive", "WARN", ex.Message);
             }
-            logger.SetSubProgress(0.25);
-
-            // 2) Windows Backup disable (safe without breaking Client.CBS)
-            try
-            {
-                NativeHelpers.SetRegDword(@"HKLM:\SOFTWARE\Policies\Microsoft\Windows\SettingSync", "DisableSettingSync", 2);
-                NativeHelpers.SetRegDword(@"HKLM:\SOFTWARE\Policies\Microsoft\Windows\SettingSync", "DisableSettingSyncUserOverride", 1);
-                NativeHelpers.SetRegDword(@"HKLM:\SOFTWARE\Policies\Microsoft\Windows\Backup\Client", "DisableBackupUI", 1);
-                NativeHelpers.SetRegDword(@"HKLM:\SOFTWARE\Policies\Microsoft\Windows\Backup\Client", "DisableBackupToCloud", 1);
-                logger.Ok("Windows Backup disabled via policy.");
-                logger.AddResult("Disable Windows Backup", "OK", "Disabled");
-            }
-            catch (Exception ex) { logger.Warn("Windows Backup disable warning: " + ex.Message); }
-            logger.SetSubProgress(0.35);
+            logger.SetSubProgress(0.30);
 
             // 3) Remove Bloatware Appx & Provisioned packages with strict allowlist guard
             string psDebloat = @"
@@ -1057,6 +1184,207 @@ Write-Output ('SUMMARY:' + $rA + ',' + $rP)
             }
             logger.Ok(string.Format("Debloat complete: removed {0} installed & {1} provisioned apps (Protected: Snipping Tool, Sound Recorder, Paint, Phone Link, Widgets).", remA, remP));
             logger.AddResult("Remove Debloat Apps", "OK", string.Format("Removed {0} apps, {1} provisioned", remA, remP));
+            logger.SetSubProgress(1.0);
+        }
+
+        // =========================================================================
+        // 6B. INTERACTIVE DEBLOAT SELECTOR ENGINE (LIST ALL APPS + OPTIONAL DEEP CLEAN)
+        // =========================================================================
+        public class InstalledBloatItem
+        {
+            public string DisplayName = "";
+            public string PackageName = "";
+            public string PackageFullName = "";
+            public bool IsOneDrive = false;
+            public bool IsProtected = false;
+            public bool RecommendedRemove = false;
+        }
+
+        public static async Task<List<InstalledBloatItem>> GetInstalledRemovableAppsAsync()
+        {
+            List<InstalledBloatItem> list = new List<InstalledBloatItem>();
+
+            bool hasOneDrive = File.Exists(Path.Combine(Environment.SystemDirectory, "OneDriveSetup.exe"))
+                            || File.Exists(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), @"Microsoft\OneDrive\OneDrive.exe"))
+                            || File.Exists(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), @"Microsoft OneDrive\OneDrive.exe"));
+            if (hasOneDrive)
+            {
+                list.Add(new InstalledBloatItem
+                {
+                    DisplayName = "Microsoft OneDrive (Desktop Sync)",
+                    PackageName = "Microsoft.OneDrive",
+                    PackageFullName = "ONEDRIVE_SPECIAL",
+                    IsOneDrive = true,
+                    IsProtected = false,
+                    RecommendedRemove = true
+                });
+            }
+
+            string psList = @"
+$sysCore = '(?i)^(Microsoft\.UI\.|Microsoft\.VCLibs|Microsoft\.NET\.|Microsoft\.WindowsAppRuntime|Microsoft\.Services\.Store|Microsoft\.DirectX|Microsoft\.Advertising|Microsoft\.Win32WebViewHost|Microsoft\.AAD\.|Microsoft\.AccountsControl|Microsoft\.AsyncTextService|Microsoft\.BioEnrollment|Microsoft\.CredDialogHost|Microsoft\.ECApp|Microsoft\.LockApp|Microsoft\.MicrosoftEdgeDevToolsClient|Microsoft\.WinJS|windows\.immersivecontrolpanel|Windows\.PrintDialog|Windows\.CBSPreview|Microsoft\.Windows\.ShellExperienceHost|Microsoft\.Windows\.StartMenuExperienceHost|Microsoft\.Windows\.Search|Microsoft\.Windows\.CloudExperienceHost|Microsoft\.Windows\.ContentDeliveryManager|Microsoft\.Windows\.OOBENetwork|Microsoft\.Windows\.PeopleExperienceHost|Microsoft\.Windows\.PinningConfirmationDialog|Microsoft\.Windows\.AssignedAccessLockApp|Microsoft\.Windows\.CapturePicker|Microsoft\.Windows\.Apprep\.ChxApp|Microsoft\.Windows\.CallingShellApp|Microsoft\.Windows\.ParentalControls|Microsoft\.Windows\.XGpuEjectDialog|Microsoft\.XboxGameCallableUI|MicrosoftWindows\.Client\.|MicrosoftWindows\.UndockedDevKit|NcsiUwpApp|InputApp|F46D4000-FDDE-4D4C-8E4E-)'
+$protected = '(?i)(ScreenSketch|SnippingTool|SoundRecorder|Paint|YourPhone|PhoneLink|WebExperience|WindowsStore|DesktopAppInstaller|WindowsCalculator|Windows\.Photos|WindowsCamera|WindowsNotepad|WindowsTerminal|HEVC|SecHealthUI|VP9VideoExtensions|WebpImageExtension|AV1VideoExtension|RawImageExtension|MPEG2VideoExtension)'
+$bloat = '(?i)(BingNews|BingWeather|BingFinance|BingSports|BingSearch|SkypeApp|GetHelp|Getstarted|MicrosoftOfficeHub|Solitaire|Microsoft\.People|Microsoft\.Todos|FeedbackHub|WindowsMaps|ZuneVideo|549981C3F5F10|MixedReality|3DViewer|3DBuilder|Print3D|OneNote|OneConnect|Microsoft\.Wallet|PowerAutomateDesktop|QuickAssist|MicrosoftFamily|WindowsCommunicationsApps|OutlookForWindows|Clipchamp|Copilot|MSTeams|Microsoft\.Teams|MeetNow|Microsoft\.Messaging|Whiteboard|DevHome|OneDriveSync|WindowsBackup|LinkedIn|Spotify|Disney|Netflix|PrimeVideo|TikTok|Instagram|Facebook|CandyCrush|BubbleWitch|king\.com|McAfee)'
+$seen = @{}
+$allPkgs = @(Get-AppxPackage -AllUsers -ErrorAction SilentlyContinue)
+if ($allPkgs.Count -eq 0) { $allPkgs = @(Get-AppxPackage -ErrorAction SilentlyContinue) }
+foreach ($p in @($allPkgs | Sort-Object Name)) {
+    if ($p.IsFramework -or $p.NonRemovable) { continue }
+    if ($p.Name -match $sysCore) { continue }
+    if ($seen.ContainsKey($p.Name)) { continue }
+    $seen[$p.Name] = $true
+    $isProt = ($p.Name -match $protected)
+    $isRec  = ((-not $isProt) -and ($p.Name -match $bloat))
+    Write-Output ('APP|' + $p.Name + '|' + $p.PackageFullName + '|' + $(if ($isProt) { '1' } else { '0' }) + '|' + $(if ($isRec) { '1' } else { '0' }))
+}
+";
+            ProcResult r = await NativeHelpers.RunPowerShellAsync(psList, 60, null, null);
+            foreach (string line in r.StdOut.Split(new char[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries))
+            {
+                if (!line.StartsWith("APP|")) continue;
+                string[] parts = line.Split('|');
+                if (parts.Length < 5) continue;
+                string pkgName = parts[1].Trim();
+                string fullName = parts[2].Trim();
+                bool isProt = parts[3] == "1";
+                bool isRec = parts[4] == "1";
+
+                string friendly = pkgName
+                    .Replace("MicrosoftCorporationII.", "")
+                    .Replace("MicrosoftWindows.", "")
+                    .Replace("Microsoft.", "")
+                    .Replace("Clipchamp.Clipchamp", "Clipchamp Video Editor")
+                    .Replace("SpotifyAB.SpotifyMusic", "Spotify Music");
+
+                list.Add(new InstalledBloatItem
+                {
+                    DisplayName = friendly,
+                    PackageName = pkgName,
+                    PackageFullName = fullName,
+                    IsOneDrive = false,
+                    IsProtected = isProt,
+                    RecommendedRemove = isRec
+                });
+            }
+
+            list.Sort((a, b) =>
+            {
+                int ra = a.RecommendedRemove ? 0 : (a.IsProtected ? 2 : 1);
+                int rb = b.RecommendedRemove ? 0 : (b.IsProtected ? 2 : 1);
+                if (ra != rb) return ra.CompareTo(rb);
+                return string.Compare(a.DisplayName, b.DisplayName, StringComparison.OrdinalIgnoreCase);
+            });
+            return list;
+        }
+
+        public static async Task RemoveSelectedAppsAsync(List<InstalledBloatItem> selected, bool deepClean, AppLogger logger)
+        {
+            if (selected == null || selected.Count == 0) return;
+            logger.SetStatus(deepClean ? "Deep cleaning selected apps & preventing reinstall ..." : "Removing selected Windows apps ...");
+
+            int okCount = 0, provCount = 0;
+            bool removeOneDrive = false;
+            List<string> pkgNames = new List<string>();
+            foreach (InstalledBloatItem it in selected)
+            {
+                if (it.IsOneDrive) removeOneDrive = true;
+                else if (!string.IsNullOrWhiteSpace(it.PackageName)) pkgNames.Add(it.PackageName);
+            }
+
+            if (removeOneDrive)
+            {
+                try
+                {
+                    foreach (Process p in Process.GetProcessesByName("OneDrive")) { using (p) { try { p.Kill(); } catch { } } }
+                    string[] odCands = new string[]
+                    {
+                        Path.Combine(Environment.SystemDirectory, "OneDriveSetup.exe"),
+                        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), @"SysWOW64\OneDriveSetup.exe")
+                    };
+                    foreach (string od in odCands)
+                    {
+                        if (File.Exists(od))
+                        {
+                            await NativeHelpers.RunProcessAsync(od, "/uninstall", 300, logger, "Removing OneDrive", false);
+                            break;
+                        }
+                    }
+                    NativeHelpers.RemoveRegValue(@"HKCU:\Software\Microsoft\Windows\CurrentVersion\Run", "OneDrive");
+                    NativeHelpers.RemoveRegValue(@"HKCU:\Software\Microsoft\Windows\CurrentVersion\Run", "OneDriveSetup");
+                    if (NativeHelpers.RegKeyExists(@"HKCU:\Software\Classes\CLSID\{018D5C66-4533-4307-9B53-224DE2ED1FE6}"))
+                        NativeHelpers.SetRegDword(@"HKCU:\Software\Classes\CLSID\{018D5C66-4533-4307-9B53-224DE2ED1FE6}", "System.IsPinnedToNameSpaceTree", 0);
+
+                    if (deepClean)
+                    {
+                        string[] odDirs = new string[]
+                        {
+                            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), @"Microsoft\OneDrive"),
+                            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "Microsoft OneDrive")
+                        };
+                        foreach (string d in odDirs)
+                        {
+                            try { if (Directory.Exists(d)) Directory.Delete(d, true); } catch { }
+                        }
+                        NativeHelpers.DeleteRegKeyTreeSafe(@"HKLM:\SOFTWARE\Policies\Microsoft\Windows\OneDrive");
+                    }
+                    okCount++;
+                    logger.Ok("Removed Microsoft OneDrive" + (deepClean ? " (Deep Clean complete)." : "."));
+                    NativeHelpers.NotifyShellAssociationRefresh();
+                }
+                catch (Exception ex) { logger.Warn("OneDrive removal warning: " + ex.Message); }
+            }
+            logger.SetSubProgress(0.25);
+
+            if (pkgNames.Count > 0)
+            {
+                StringBuilder ps = new StringBuilder();
+                ps.AppendLine("$targets = @(");
+                for (int i = 0; i < pkgNames.Count; i++)
+                {
+                    string safe = pkgNames[i].Replace("'", "''");
+                    ps.Append("  '").Append(safe).Append(i < pkgNames.Count - 1 ? "'," : "'").AppendLine();
+                }
+                ps.AppendLine(")");
+                ps.AppendLine("$rA = 0; $rP = 0");
+                ps.AppendLine("foreach ($t in $targets) {");
+                ps.AppendLine("  foreach ($pkg in @(Get-AppxPackage -AllUsers -Name $t -ErrorAction SilentlyContinue)) {");
+                ps.AppendLine("    try { Remove-AppxPackage -Package $pkg.PackageFullName -AllUsers -ErrorAction Stop; Write-Output ('REMOVED_APPX:' + $pkg.Name); $rA++ }");
+                ps.AppendLine("    catch { try { Remove-AppxPackage -Package $pkg.PackageFullName -ErrorAction Stop; Write-Output ('REMOVED_APPX:' + $pkg.Name); $rA++ } catch {} }");
+                ps.AppendLine("  }");
+                if (deepClean)
+                {
+                    ps.AppendLine("  foreach ($prov in @(Get-AppxProvisionedPackage -Online -ErrorAction SilentlyContinue | Where-Object { $_.DisplayName -eq $t -or $_.PackageName -like ($t + '_*') })) {");
+                    ps.AppendLine("    try { Remove-AppxProvisionedPackage -Online -PackageName $prov.PackageName -ErrorAction Stop | Out-Null; Write-Output ('REMOVED_PROV:' + $prov.DisplayName); $rP++ } catch {}");
+                    ps.AppendLine("  }");
+                }
+                ps.AppendLine("}");
+                ps.AppendLine("Write-Output ('SUMMARY:' + $rA + ',' + $rP)");
+
+                ProcResult res = await NativeHelpers.RunPowerShellAsync(ps.ToString(), 480, logger, deepClean ? "Deep Cleaning Selected Apps" : "Removing Selected Apps");
+                foreach (string line in res.StdOut.Split(new char[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries))
+                {
+                    if (line.StartsWith("REMOVED_APPX:")) logger.Ok("  Removed app: " + line.Substring(13));
+                    else if (line.StartsWith("REMOVED_PROV:")) logger.Ok("  Removed provisioned package: " + line.Substring(13));
+                    else if (line.StartsWith("SUMMARY:"))
+                    {
+                        string[] sp = line.Substring(8).Split(',');
+                        int a, p;
+                        if (sp.Length == 2 && int.TryParse(sp[0], out a) && int.TryParse(sp[1], out p)) { okCount += a; provCount += p; }
+                    }
+                }
+
+                if (deepClean)
+                {
+                    string cdm = @"HKCU:\Software\Microsoft\Windows\CurrentVersion\ContentDeliveryManager";
+                    NativeHelpers.SetRegDword(cdm, "SilentInstalledAppsEnabled", 0);
+                    NativeHelpers.SetRegDword(cdm, "ContentDeliveryAllowed", 0);
+                    NativeHelpers.SetRegDword(cdm, "OemPreInstalledAppsEnabled", 0);
+                    NativeHelpers.SetRegDword(cdm, "PreInstalledAppsEnabled", 0);
+                    NativeHelpers.SetRegDword(cdm, "PreInstalledAppsEverEnabled", 0);
+                }
+            }
+
+            logger.Ok(string.Format("Interactive Debloat finished: removed {0} app(s){1}.", okCount, deepClean ? string.Format(" + {0} provisioned package(s) (Deep Clean)", provCount) : ""));
+            logger.AddResult("Interactive Debloat", "OK", string.Format("Removed {0} app(s){1}", okCount, deepClean ? " (Deep Clean)" : ""));
             logger.SetSubProgress(1.0);
         }
 
@@ -5829,12 +6157,17 @@ try {{
             if ($t.ThreatName) {{ [void]$names.Add([string]$t.ThreatName) }}
         }}
     }}
+    $resList = New-Object System.Collections.Generic.HashSet[string]
     foreach ($d in $dets) {{
         $tid = [string]$d.ThreatID
         if ($threatMap.ContainsKey($tid)) {{ [void]$names.Add($threatMap[$tid]) }}
+        if ($d.Resources) {{
+            foreach ($r in $d.Resources) {{ if ($r) {{ [void]$resList.Add([string]$r) }} }}
+        }}
     }}
     Write-Output ('THREAT_COUNT:' + [math]::Max($dets.Count, $activeCount))
     foreach ($nm in $names) {{ Write-Output ('THREAT_NAME:' + $nm) }}
+    foreach ($rs in $resList) {{ Write-Output ('THREAT_RES:' + $rs) }}
 }} catch {{ Write-Output 'THREAT_COUNT:0' }}
 ", scanStartUtcTicks);
             ProcResult tr = await NativeHelpers.RunPowerShellAsync(psThreats, 45, null, null);
@@ -5852,6 +6185,10 @@ try {{
                     logger.Warn("  Detected threat: " + tn);
                     if (Regex.IsMatch(tn, @"Virut|Sality|Ramnit|Neshta|Virgo|Expiro|Ransom|Rootkit|Bootkit|FileInfector", RegexOptions.IgnoreCase))
                         rep.SevereMalwareFound = true;
+                }
+                else if (line.StartsWith("THREAT_RES:"))
+                {
+                    logger.Warn("  Affected item: " + line.Substring(11).Trim());
                 }
             }
 
