@@ -6,7 +6,7 @@
   <img src="iBogy_App/assets/logo_dark_hd.png" alt="iBOGY Logo" width="280" />
 </picture>
 
-# iBOGY Optimizer & Mobile Tech Toolkit (`3.0-Beta`)
+# iBOGY Optimizer & Mobile Tech Toolkit (`3.0.1-Beta`)
 
 **Portable Windows 10 / 11 Optimizer, Safe Windows Debloater, Virus Rescue & DLL Repair Utility, and Mobile Software Drivers Toolkit — by `Mostafa Salem (BOGY)`**
 
@@ -23,17 +23,17 @@
 
 ## Overview
 
-**iBOGY (`iBogy.exe`)** is a lightweight (~1,015 KB), standalone, portable C# WinForms desktop utility for **Windows 10** (including **LTSC / IoT Enterprise LTSC** and lite/modded builds) and **Windows 11**. It runs directly with zero installation and relies only on the `.NET Framework 4.x` already built into Windows.
+**iBOGY (`iBogy.exe`)** is a lightweight (~1,153 KB), standalone, portable C# WinForms desktop utility for **Windows 10** (including **LTSC / IoT Enterprise LTSC** and lite/modded builds) and **Windows 11**. It runs directly with zero installation and relies only on the `.NET Framework 4.x` already built into Windows.
 
 Designed for both everyday Windows post-install setup and mobile phone servicing workstations, iBOGY combines system optimization, an interactive safe debloater with Deep Clean, Windows policy/virus recovery, hybrid offline/online app and runtime setup, and a dedicated technician-gated live mobile USB driver health checker inside a clean **3-tab**, bilingual (**English LTR / Arabic RTL**), dual-theme (**Light / Dark**) interface.
 
 > **Emergency / Safe Mode Fallback (`iBogy_Emergency_Repair.bat`):** If you encounter a severely damaged PC where Windows' built-in `.NET Framework 4.x` itself is broken or you are booting into **offline Safe Mode (no Wi-Fi)**, download [`iBogy_Emergency_Repair.bat`](https://github.com/mostafasalem423/iBogy/releases/latest/download/iBogy_Emergency_Repair.bat) (source in [`iBogy_App/iBogy_Emergency_Repair.bat`](iBogy_App/iBogy_Emergency_Repair.bat)) and run it first — it automatically detects Safe Mode and Online/Offline status, unlocks malware policies, repairs `.NET` & core Windows files locally (`SFC` / offline `DISM` + local `Installers\` fallback), and hands off to `iBogy.exe`.
 
-> **Licensing & Cost:** `iBOGY 3.0-Beta` is free and open-source under the **GNU General Public License v3.0 (`GPL-3.0`)** — `Copyright (C) 2026 Mostafa Salem (BOGY)`, with no ads or paid locks. Optional donation options are provided inside the app and website for anyone who wishes to support ongoing updates. All supported apps, runtimes, and drivers are installed from their official upstream sources or designated local/cloud installers.
+> **Licensing & Cost:** `iBOGY 3.0.1-Beta` is free and open-source under the **GNU General Public License v3.0 (`GPL-3.0`)** — `Copyright (C) 2026 Mostafa Salem (BOGY)`, with no ads or paid locks. Optional donation options are provided inside the app and website for anyone who wishes to support ongoing updates. All supported apps, runtimes, and drivers are installed from their official upstream sources or designated local/cloud installers.
 
 ---
 
-## Screenshots (`v3.0-Beta` — Clean 3-Tab Interface)
+## Screenshots (`v3.0.1-Beta` — Clean 3-Tab Interface)
 
 ### English UI (Dark Mode)
 | Windows Setup & Optimizer (Tab 1) | Manual Tools & Repair (Tab 2) | Mobile Software Technicians (Tab 3) |
@@ -151,7 +151,7 @@ The standalone binary is built directly to `..\iBogy.exe`.
 
 ## نبذة سريعة بالعربية (تظبيط الويندوز، حذف الزوائد، إنقاذ من فيروس وتعريفات صيانة الموبايل)
 
-**`iBOGY` (`3.0-Beta`)** هي أداة محمولة مجانية (~1,015 كيلوبايت، بدون تثبيت) بواجهة جديدة من **3 تبويبات** لتجهيز وتحسين **ويندوز 10 وويندوز 11**، مع نافذة تفاعلية لاختيار وحذف البرامج الزائدة مع **تنظيف عميق (`Deep Clean`)**، وزر **إزالة قيود «يديره المؤسسة» (`Reset Windows Policies`)**، و**إرجاع قائمة ابدأ القديمة (قائمة حروف A-Z بلا مربعات وإعلانات)**، و**مكسر الصوت القديم**، وضبط **مصر وتوقيت القاهرة وإصلاح العربي للبرامج القديمة** مع بقاء الويندوز وتطبيقات المتجر بالإنجليزية، وكاشف ذكي لبرنامج الحماية الحالي، ووضع **الإنقاذ من الفيروسات (`Virus Rescue`)** + سكريبت الطوارئ `iBogy_Emergency_Repair.bat`، وتبويب ثالث مستقل محمي برسالة تأكيد **لفنيي صيانة الموبايل وتعريفات السوفت وير (`Mobile Software Drivers`)**.
+**`iBOGY` (`3.0.1-Beta`)** هي أداة محمولة مجانية (~1,153 كيلوبايت، بدون تثبيت) بواجهة جديدة من **3 تبويبات** لتجهيز وتحسين **ويندوز 10 وويندوز 11**، مع نافذة تفاعلية لاختيار وحذف البرامج الزائدة مع **تنظيف عميق (`Deep Clean`)**، وزر **إزالة قيود «يديره المؤسسة» (`Reset Windows Policies`)**، و**إرجاع قائمة ابدأ القديمة (قائمة حروف A-Z بلا مربعات وإعلانات)**، و**مكسر الصوت القديم**، وضبط **مصر وتوقيت القاهرة وإصلاح العربي للبرامج القديمة** مع بقاء الويندوز وتطبيقات المتجر بالإنجليزية، وكاشف ذكي لبرنامج الحماية الحالي، ووضع **الإنقاذ من الفيروسات (`Virus Rescue`)** + سكريبت الطوارئ `iBogy_Emergency_Repair.bat`، وتبويب ثالث مستقل محمي برسالة تأكيد **لفنيي صيانة الموبايل وتعريفات السوفت وير (`Mobile Software Drivers`)**.
 
 * **التحميل الجاهز:** حمّل آخر إصدار من ملف `iBogy.exe` مباشرة من قسم **Releases** في هذه الصفحة وتأكد من بصمة `SHA-256`.
 * **الإبلاغ عن الأخطاء:** في حالة وجود مشكلة تقنية، افتح تقريراً جديداً في قسم **Issues** مع إرفاق السطور المتعلقة بالمشكلة من ملف التقرير داخل مجلد `Logs\`.

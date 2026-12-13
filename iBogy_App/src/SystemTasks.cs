@@ -418,8 +418,6 @@ namespace iBogy
                     @"HKLM:\SOFTWARE\Policies\Microsoft\WindowsStore",
                     @"HKCU:\Software\Policies\Microsoft\WindowsStore",
                     @"HKLM:\SOFTWARE\Policies\Microsoft\Windows\Installer",
-                    @"HKLM:\SOFTWARE\Policies\Microsoft\Windows Defender",
-                    @"HKLM:\SOFTWARE\Policies\Microsoft\Windows Defender Security Center",
                     @"HKCU:\Software\Microsoft\Windows\CurrentVersion\Policies\Explorer",
                     @"HKCU:\Software\Microsoft\Windows\CurrentVersion\Policies\System",
                     @"HKCU:\Software\Microsoft\Windows\CurrentVersion\Policies\ActiveDesktop",
@@ -2607,99 +2605,83 @@ if ($p) { Write-Output ('CUR:' + $p.Version) } else { Write-Output 'NONE' }
             }
         }
 
-        public static async Task SetDefenderStateAsync(bool enable, AppLogger logger)
+        public static void ClearDefenderBlockingPolicyValues()
         {
             string polRoot = @"HKLM:\SOFTWARE\Policies\Microsoft\Windows Defender";
-            string polRtp = polRoot + @"\Real-Time Protection";
+            string polRtp  = polRoot + @"\Real-Time Protection";
+            NativeHelpers.RemoveRegValue(polRoot, "DisableAntiSpyware");
+            NativeHelpers.RemoveRegValue(polRoot, "DisableAntiVirus");
+            NativeHelpers.RemoveRegValue(polRoot, "DisableRoutinelyTakingAction");
+            NativeHelpers.RemoveRegValue(polRoot, "ServiceKeepAlive");
+            NativeHelpers.RemoveRegValue(polRoot + @"\UX Configuration", "Notification_Suppress");
+            NativeHelpers.RemoveRegValue(@"HKLM:\SOFTWARE\Microsoft\Windows Defender", "DisableAntiSpyware");
             string[] rtpVals = new string[] { "DisableRealtimeMonitoring", "DisableBehaviorMonitoring", "DisableOnAccessProtection", "DisableIOAVProtection", "DisableScriptScanning" };
+            foreach (string v in rtpVals) NativeHelpers.RemoveRegValue(polRtp, v);
+        }
 
-            if (enable)
+        public static async Task SetDefenderStateAsync(bool enable, AppLogger logger)
+        {
+            if (!enable)
+            {
+                try { Process.Start(new ProcessStartInfo("windowsdefender://threatsettings") { UseShellExecute = true }); }
+                catch { try { Process.Start(new ProcessStartInfo("ms-settings:windowsdefender") { UseShellExecute = true }); } catch { } }
+                logger.Ok("Opened official Windows Security settings.");
+                logger.AddResult("Windows Security Settings", "OK", "Opened Official UI");
+                return;
+            }
+
+            try
+            {
+                ClearDefenderBlockingPolicyValues();
+                logger.Ok("Defender blocking policies cleared.");
+                logger.AddResult("Defender policies", "OK", "Cleared");
+            }
+            catch (Exception ex) { logger.Error("Defender policy error: " + ex.Message); }
+
+            Dictionary<string, string> defs = new Dictionary<string, string> { { "WinDefend", "Auto" }, { "WdNisSvc", "Manual" }, { "Sense", "Manual" } };
+            bool hasDef = false;
+            foreach (KeyValuePair<string, string> kv in defs)
             {
                 try
                 {
-                    NativeHelpers.RemoveRegValue(polRoot, "DisableAntiSpyware");
-                    NativeHelpers.RemoveRegValue(polRoot, "DisableAntiVirus");
-                    foreach (string v in rtpVals) NativeHelpers.RemoveRegValue(polRtp, v);
-                    logger.Ok("Defender blocking policies removed.");
-                    logger.AddResult("Defender policies", "OK", "Removed");
-                }
-                catch (Exception ex) { logger.Error("Defender policy error: " + ex.Message); }
-
-                Dictionary<string, string> defs = new Dictionary<string, string> { { "WinDefend", "Auto" }, { "WdNisSvc", "Manual" }, { "Sense", "Manual" } };
-                bool hasDef = false;
-                foreach (KeyValuePair<string, string> kv in defs)
-                {
-                    try
+                    ServiceStartMode cur;
+                    using (ServiceController sc = new ServiceController(kv.Key)) { cur = sc.StartType; }
+                    hasDef = true;
+                    if (TestServiceMatchesMode(kv.Key, kv.Value))
                     {
-                        ServiceStartMode cur;
-                        using (ServiceController sc = new ServiceController(kv.Key)) { cur = sc.StartType; }
-                        hasDef = true;
-                        if (TestServiceMatchesMode(kv.Key, kv.Value))
-                        {
-                            logger.Ok(string.Format("Service '{0}' already {1}.", kv.Key, kv.Value));
-                            logger.AddResult("Service " + kv.Key, "OK", "Already " + kv.Value);
-                        }
-                        else if (await SetServiceStartupAsync(kv.Key, kv.Value))
-                        {
-                            logger.Ok("Service '" + kv.Key + "' restored.");
-                            logger.AddResult("Service " + kv.Key, "OK", "Restored");
-                        }
-                        else if (cur != ServiceStartMode.Disabled)
-                        {
-                            logger.Ok(string.Format("Service '{0}' is Windows-protected and healthy ({1}).", kv.Key, cur));
-                            logger.AddResult("Service " + kv.Key, "OK", "Healthy (" + cur + ")");
-                        }
-                        else { logger.Warn("Service '" + kv.Key + "' protected."); logger.AddResult("Service " + kv.Key, "WARN", "Protected"); }
-                        await StartServiceSafeAsync(kv.Key);
+                        logger.Ok(string.Format("Service '{0}' already {1}.", kv.Key, kv.Value));
+                        logger.AddResult("Service " + kv.Key, "OK", "Already " + kv.Value);
                     }
-                    catch { }
+                    else if (await SetServiceStartupAsync(kv.Key, kv.Value))
+                    {
+                        logger.Ok("Service '" + kv.Key + "' restored.");
+                        logger.AddResult("Service " + kv.Key, "OK", "Restored");
+                    }
+                    else if (cur != ServiceStartMode.Disabled)
+                    {
+                        logger.Ok(string.Format("Service '{0}' is Windows-protected and healthy ({1}).", kv.Key, cur));
+                        logger.AddResult("Service " + kv.Key, "OK", "Healthy (" + cur + ")");
+                    }
+                    else { logger.Warn("Service '" + kv.Key + "' protected."); logger.AddResult("Service " + kv.Key, "WARN", "Protected"); }
+                    await StartServiceSafeAsync(kv.Key);
                 }
+                catch { }
+            }
 
-                if (!hasDef)
-                {
-                    logger.Info("Windows Defender not present on this OS (stripped/LTSC) - skipped.");
-                    logger.AddResult("Defender real-time protection", "SKIP", "Not present");
-                }
-                else
-                {
-                    ProcResult mp = await NativeHelpers.RunPowerShellAsync("try { Set-MpPreference -DisableRealtimeMonitoring $false -DisableBehaviorMonitoring $false -DisableIOAVProtection $false -DisableScriptScanning $false -DisableBlockAtFirstSeen $false -ErrorAction Stop; Write-Output 'OK' } catch { Write-Output $_.Exception.Message }", 30, null, null);
-                    if (mp.StdOut.Contains("OK")) { logger.Ok("Real-time protection enabled."); logger.AddResult("Defender real-time protection", "OK", "Enabled"); }
-                    else { logger.Warn("Set-MpPreference note: " + mp.CombinedOutput); logger.AddResult("Defender real-time protection", "WARN", "Restart may be needed"); }
-                }
-
-                // Also turn Windows Firewall ON across ALL profiles (Domain, Private, Public)!
-                await SetWindowsFirewallStateAsync(true, logger);
+            if (!hasDef)
+            {
+                logger.Info("Windows Defender not present on this OS (stripped/LTSC) - skipped.");
+                logger.AddResult("Defender real-time protection", "SKIP", "Not present");
             }
             else
             {
-                // Respect Windows Tamper Protection & security architecture: open official Windows Security UI
-                // instead of attempting programmatic Defender disabling (which Tamper Protection blocks anyway).
-                bool opened = false;
-                try
-                {
-                    Process.Start(new ProcessStartInfo("windowsdefender://threatsettings") { UseShellExecute = true });
-                    opened = true;
-                }
-                catch
-                {
-                    try
-                    {
-                        Process.Start(new ProcessStartInfo("ms-settings:windowsdefender") { UseShellExecute = true });
-                        opened = true;
-                    }
-                    catch { }
-                }
-                if (opened)
-                {
-                    logger.Ok("Opened official Windows Security -> Virus & threat protection settings (toggle Real-Time Protection manually if needed).");
-                    logger.AddResult("Windows Security Settings", "OK", "Opened Official UI");
-                }
-                else
-                {
-                    logger.Warn("Could not open Windows Security UI automatically — open Settings -> Privacy & security -> Windows Security.");
-                    logger.AddResult("Windows Security Settings", "WARN", "Open manually");
-                }
+                ProcResult mp = await NativeHelpers.RunPowerShellAsync("try { Set-MpPreference -DisableRealtimeMonitoring $false -ErrorAction Stop; Write-Output 'OK' } catch { Write-Output $_.Exception.Message }", 30, null, null);
+                if (mp.StdOut.Contains("OK")) { logger.Ok("Real-time protection enabled."); logger.AddResult("Defender real-time protection", "OK", "Enabled"); }
+                else { logger.Warn("Defender preference note: " + mp.CombinedOutput); logger.AddResult("Defender real-time protection", "WARN", "Restart may be needed"); }
             }
+
+            // Also turn Windows Firewall ON across ALL profiles (Domain, Private, Public)!
+            await SetWindowsFirewallStateAsync(true, logger);
         }
 
         public static bool IsWindowsFirewallAllProfilesOn()
@@ -5926,17 +5908,8 @@ try {
             // --- Step C: Deep Windows Defender & SecurityHealth Repair (also recovers X-Lite / partially disabled Defender) ---
             logger.SetStatus("Checking & repairing Windows Defender (including X-Lite partial removals) ...");
 
-            // Remove all Defender disable policies
-            string polRoot = @"HKLM:\SOFTWARE\Policies\Microsoft\Windows Defender";
-            string polRtp  = polRoot + @"\Real-Time Protection";
-            NativeHelpers.RemoveRegValue(polRoot, "DisableAntiSpyware");
-            NativeHelpers.RemoveRegValue(polRoot, "DisableAntiVirus");
-            NativeHelpers.RemoveRegValue(polRoot, "DisableRoutinelyTakingAction");
-            NativeHelpers.RemoveRegValue(polRoot, "ServiceKeepAlive");
-            NativeHelpers.RemoveRegValue(polRoot + @"\UX Configuration", "Notification_Suppress");
-            NativeHelpers.RemoveRegValue(@"HKLM:\SOFTWARE\Microsoft\Windows Defender", "DisableAntiSpyware");
-            string[] rtpVals = new string[] { "DisableRealtimeMonitoring", "DisableBehaviorMonitoring", "DisableOnAccessProtection", "DisableIOAVProtection", "DisableScriptScanning" };
-            foreach (string v in rtpVals) NativeHelpers.RemoveRegValue(polRtp, v);
+            // Remove all Defender disable policies (shared helper)
+            ClearDefenderBlockingPolicyValues();
 
             // Restore Defender kernel filter drivers + services (also writes registry Start if sc.exe blocked on modded builds)
             Dictionary<string, Tuple<string, int>> defDriversAndSvcs = new Dictionary<string, Tuple<string, int>>

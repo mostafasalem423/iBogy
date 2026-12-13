@@ -26,6 +26,8 @@ echo ========================================================
     /resource:"%~dp0assets\bg_dark.png",bg_dark.png ^
     /resource:"%~dp0assets\qr_vfcash.png",qr_vfcash.png ^
     /resource:"%~dp0assets\qr_instapay.png",qr_instapay.png ^
+    /resource:"%~dp0assets\wallpaper_logo_hd.png",wallpaper_logo_hd.png ^
+    /resource:"%~dp0assets\wallpaper_contact_hd.png",wallpaper_contact_hd.png ^
     /r:System.dll ^
     /r:System.Core.dll ^
     /r:System.Drawing.dll ^
@@ -46,6 +48,7 @@ echo ========================================================
     "%~dp0src\SystemTasks.cs" ^
     "%~dp0src\DonateDialog.cs" ^
     "%~dp0src\DebloatSelectorDialog.cs" ^
+    "%~dp0src\WallpaperDialog.cs" ^
     "%~dp0src\ExclusionsDialog.cs" ^
     "%~dp0src\ActivationDialog.cs" ^
     "%~dp0src\SafeRestartDialog.cs" ^

@@ -48,6 +48,7 @@ namespace iBogy
         private int _activeTab = 0;
         private bool _mobileTechConfirmed = false;
         private bool _skipWinUpdateOnRun = false;
+        private bool _wallpaperPromptedThisSession = false;
 
         // Tab 2 (Mobile Tech Hub) live status controls
         private Panel _pnlSigBanner;
@@ -1685,8 +1686,8 @@ namespace iBogy
                 "جميع أدوات الإصلاح تحافظ بالكامل على ملفاتك الشخصية وصورك وبرامجك الافتراضية (مثل WinRAR).",
                 14, 294, 308, 54, 7.8f);
 
-            // === COLUMN 3 (x = 688, y = 52, w = 316, h = 424): Bloatware, Exclusions & License ===
-            Panel cardApps = NewBilingualCard(_pnlTabManual, "Bloatware, Exclusions & License", "البرامج الزائدة والاستثناءات والتفعيل", 688, 52, 316, 424, "", "");
+            // === COLUMN 3 (x = 688, y = 52, w = 316, h = 424): Apps, Exclusions, License & Wallpaper ===
+            Panel cardApps = NewBilingualCard(_pnlTabManual, "Apps, Exclusions & Wallpaper", "البرامج والاستثناءات والخلفية", 688, 52, 316, 424, "", "");
 
             Button btnManDebloat = NewBilingualButton(cardApps, "Remove Bloatware (Choose Apps)...", "حذف البرامج الزائدة (اختيار يدوي)...", 14, 34, 288, 42, cRed, 8.6f, false,
                 "Opens an interactive list of installed Windows apps so you choose exactly what to remove and what to keep — with an optional Deep Clean mode to permanently prevent Windows from reinstalling removed apps!",
@@ -1697,11 +1698,14 @@ namespace iBogy
             Button btnOpenAct = NewBilingualButton(cardApps, "Windows Activation Status", "تفعيل الويندوز الأصلي", 14, 142, 288, 38, Color.FromArgb(30, 158, 82), 8.5f, false,
                 "Check if your Windows copy is activated, or open official Windows Activation settings.",
                 "معرفة هل نسخة الويندوز مفعّلة أم لا، وفتح إعدادات التفعيل الرسمية للويندوز.");
+            Button btnWallpaper = NewBilingualButton(cardApps, "Set iBOGY HD Wallpaper...", "تعيين خلفية iBOGY للشاشة...", 14, 194, 288, 40, cOrange, 8.6f, false,
+                "Preview and set the official ultra-crisp iBOGY wallpaper auto-fitted to your exact screen resolution (HD, Full HD, 16:10, 2K, Ultrawide, or 4K), or save all 7 resolutions as PNGs.",
+                "معاينة وتعيين خلفية iBOGY الرسمية عالية الجودة مضبوطة تلقائياً على دقة شاشتك (HD / Full HD / 16:10 / 2K / Ultrawide / 4K)، أو حفظ حزمة الـ 7 مقاسات على جهازك.");
 
             NewBilingualMutedLabel(cardApps,
                 "Need Mobile Phone USB Drivers, F7 Driver Signature, or USB Disconnect Fix?\r\nOpen Tab 3 -> Mobile Software Technicians.",
                 "تحتاج تعريفات صيانة الموبايل أو تعطيل توقيع التعريفات أو حل فصل الكابل؟\r\nافتح التبويب الثالث ← فنيين صيانة الموبايل.",
-                14, 206, 288, 72, 7.9f);
+                14, 250, 288, 72, 7.9f);
 
             // ---- Wire Tab 2 Manual Actions ----
             btnOpenCurrentAv.Click += (s, e) => OpenCurrentAntivirusInteractive();
@@ -1781,6 +1785,7 @@ namespace iBogy
                     dlg.ShowDialog(this);
                 UpdateLiveBadge();
             };
+            btnWallpaper.Click += (s, e) => OpenWallpaperDialog(false);
             btnOpenAct.Click += (s, e) =>
             {
                 using (ActivationDialog adlg = new ActivationDialog(_config, _profile.IsActivated, Icon, _darkMode, _arabicMode))
@@ -2751,6 +2756,7 @@ namespace iBogy
 
             if (!abortedByHeavyVirus)
             {
+                PromptWallpaperOnceIfDesired();
                 bool restartHelpful = (opt.Clean || opt.IPv6 || opt.SetNonUnicode || opt.RepairServices || opt.Repair || runDefenderRepairAndScanFirst);
                 string enDone = string.Format("All selected tasks completed successfully!\r\n\r\nOK: {0}  |  WARN: {1}  |  FAIL: {2}  |  SKIP: {3}", cOk, cWarn, cFail, cSkip);
                 string arDone = string.Format("تم الانتهاء من جميع المهام المختارة بنجاح!\r\n\r\nالناجح: {0}   |   تحذيرات: {1}   |   أخطاء: {2}   |   تم تخطيه: {3}", cOk, cWarn, cFail, cSkip);
@@ -2933,6 +2939,8 @@ namespace iBogy
                 catch { try { Process.Start(new ProcessStartInfo("ms-settings:windowsdefender") { UseShellExecute = true }); } catch { } }
             }
 
+            PromptWallpaperOnceIfDesired();
+
             await SafeRestartHelper.ShowCompletionDialogAsync(
                 this, Icon, _darkMode, _arabicMode,
                 "Virus Rescue & Repair Completed",
@@ -2940,6 +2948,23 @@ namespace iBogy
                 "System cleanup, file repair, and runtime DLL restoration are complete!\r\nPlease keep Windows Defender ON and run a Full Scan from Windows Security.",
                 "تم تنظيف النظام وإصلاح ملفات الويندوز وحزم التشغيل بنجاح!\r\nحافظ على تشغيل برنامج الحماية وقم بعمل فحص كامل من إعدادات الحماية.",
                 true, _logger);
+        }
+
+        private void OpenWallpaperDialog(bool isPostRunPrompt)
+        {
+            if (_running) return;
+            using (WallpaperDialog wd = new WallpaperDialog(_logger, Icon, _darkMode, _arabicMode, isPostRunPrompt))
+            {
+                wd.ShowDialog(this);
+                if (wd.WallpaperApplied) _wallpaperPromptedThisSession = true;
+            }
+        }
+
+        private void PromptWallpaperOnceIfDesired()
+        {
+            if (_wallpaperPromptedThisSession) return;
+            _wallpaperPromptedThisSession = true;
+            OpenWallpaperDialog(true);
         }
     }
 }
