@@ -79,46 +79,57 @@ namespace iBogy
             List<DriveFolderEntry> cached;
             if (_driveFolderCache.TryGetValue(fid, out cached)) return cached;
 
-            try
+            string lastErr = null;
+            for (int attempt = 1; attempt <= 2; attempt++)
             {
-                NativeHelpers.EnableModernTls();
-                string url = "https://drive.google.com/embeddedfolderview?id=" + fid + "#list";
-                using (HttpClient http = new HttpClient())
+                bool needRetry = false;
+                try
                 {
-                    http.Timeout = TimeSpan.FromSeconds(20);
-                    http.DefaultRequestHeaders.UserAgent.ParseAdd("iBogy/" + AppConfig.Version);
-                    string html = await http.GetStringAsync(url);
-                    MatchCollection ms = Regex.Matches(html,
-                        @"href=""https://drive\.google\.com/file/d/([a-zA-Z0-9_-]+)/view[^""]*""[^>]*>.*?<div class=""flip-entry-title"">([^<]+)</div>",
-                        RegexOptions.Singleline | RegexOptions.IgnoreCase);
-                    HashSet<string> seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-                    foreach (Match m in ms)
+                    NativeHelpers.EnableModernTls();
+                    string url = "https://drive.google.com/embeddedfolderview?id=" + fid + "#list";
+                    using (HttpClient http = new HttpClient())
                     {
-                        string id = m.Groups[1].Value.Trim();
-                        string name = WebUtility.HtmlDecode(m.Groups[2].Value.Trim());
-                        if (!string.IsNullOrEmpty(id) && !string.IsNullOrEmpty(name) && seen.Add(id))
+                        http.Timeout = TimeSpan.FromSeconds(attempt == 1 ? 25 : 35);
+                        http.DefaultRequestHeaders.UserAgent.ParseAdd("iBogy/" + AppConfig.Version);
+                        string html = await http.GetStringAsync(url);
+                        MatchCollection ms = Regex.Matches(html,
+                            @"href=""https://drive\.google\.com/file/d/([a-zA-Z0-9_-]+)/view[^""]*""[^>]*>.*?<div class=""flip-entry-title"">([^<]+)</div>",
+                            RegexOptions.Singleline | RegexOptions.IgnoreCase);
+                        HashSet<string> seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                        foreach (Match m in ms)
                         {
-                            result.Add(new DriveFolderEntry
+                            string id = m.Groups[1].Value.Trim();
+                            string name = WebUtility.HtmlDecode(m.Groups[2].Value.Trim());
+                            if (!string.IsNullOrEmpty(id) && !string.IsNullOrEmpty(name) && seen.Add(id))
                             {
-                                FileId = id,
-                                FileName = name,
-                                DownloadUrl = "https://drive.google.com/file/d/" + id + "/view?usp=sharing"
-                            });
+                                result.Add(new DriveFolderEntry
+                                {
+                                    FileId = id,
+                                    FileName = name,
+                                    DownloadUrl = "https://drive.google.com/file/d/" + id + "/view?usp=sharing"
+                                });
+                            }
                         }
                     }
+                    // Only cache non-empty results so transient empty/rate-limit HTML responses can be retried cleanly
+                    if (result.Count > 0)
+                    {
+                        _driveFolderCache[fid] = result;
+                        if (logger != null)
+                            logger.Info(string.Format("Cloud Drive folder indexed: {0} file(s) available.", result.Count));
+                    }
+                    lastErr = null;
+                    break;
                 }
-                // Only cache non-empty results so transient empty/rate-limit HTML responses can be retried cleanly
-                if (result.Count > 0)
+                catch (Exception ex)
                 {
-                    _driveFolderCache[fid] = result;
-                    if (logger != null)
-                        logger.Info(string.Format("Cloud Drive folder indexed: {0} file(s) available.", result.Count));
+                    lastErr = ex.Message;
+                    if (attempt < 2) needRetry = true;
                 }
+                if (needRetry) await Task.Delay(1500);
             }
-            catch (Exception ex)
-            {
-                if (logger != null) logger.Warn("Cloud Drive folder scan note: " + ex.Message);
-            }
+            if (!string.IsNullOrEmpty(lastErr) && logger != null)
+                logger.Warn("Cloud Drive folder scan note: " + lastErr);
             return result;
         }
 

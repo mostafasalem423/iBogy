@@ -1142,13 +1142,13 @@ $protected = '(?i)(ScreenSketch|SnippingTool|SoundRecorder|Paint|YourPhone|Phone
 $patterns = @(
     'Microsoft.BingNews','Microsoft.BingWeather','Microsoft.BingFinance','Microsoft.BingSports','Microsoft.BingSearch',
     'Microsoft.SkypeApp','Microsoft.GetHelp','Microsoft.Getstarted','Microsoft.MicrosoftOfficeHub',
-    'Microsoft.MicrosoftSolitaireCollection','Microsoft.People','Microsoft.Todos','Microsoft.WindowsFeedbackHub',
+    'Microsoft.People','Microsoft.Todos','Microsoft.WindowsFeedbackHub',
     'Microsoft.WindowsMaps','Microsoft.ZuneVideo','Microsoft.549981C3F5F10','Microsoft.MixedReality.Portal',
     'Microsoft.Microsoft3DViewer','Microsoft.3DBuilder','Microsoft.Print3D','Microsoft.Office.OneNote',
     'Microsoft.OneConnect','Microsoft.Wallet','Microsoft.PowerAutomateDesktop','MicrosoftCorporationII.QuickAssist',
     'MicrosoftCorporationII.MicrosoftFamily','Microsoft.WindowsCommunicationsApps','Microsoft.OutlookForWindows',
     'Clipchamp.Clipchamp','Microsoft.Clipchamp','Microsoft.Copilot','Microsoft.Teams','MSTeams',
-    'Microsoft.WindowsMeetNow','Microsoft.Messaging','Microsoft.Whiteboard','Microsoft.DevHome','Microsoft.OneDriveSync',
+    'Microsoft.WindowsMeetNow','Microsoft.Messaging','Microsoft.Whiteboard','Microsoft.OneDriveSync',
     '*WindowsBackup*','*LinkedIn*','*SpotifyAB.SpotifyMusic*','*Disney*','*Netflix*','*PrimeVideo*',
     '*TikTok*','*Instagram*','*Facebook*','*CandyCrush*','*BubbleWitch*','*king.com*','*McAfee*'
 )
@@ -1221,7 +1221,7 @@ Write-Output ('SUMMARY:' + $rA + ',' + $rP)
             string psList = @"
 $sysCore = '(?i)^(Microsoft\.UI\.|Microsoft\.VCLibs|Microsoft\.NET\.|Microsoft\.WindowsAppRuntime|Microsoft\.Services\.Store|Microsoft\.DirectX|Microsoft\.Advertising|Microsoft\.Win32WebViewHost|Microsoft\.AAD\.|Microsoft\.AccountsControl|Microsoft\.AsyncTextService|Microsoft\.BioEnrollment|Microsoft\.CredDialogHost|Microsoft\.ECApp|Microsoft\.LockApp|Microsoft\.MicrosoftEdgeDevToolsClient|Microsoft\.WinJS|windows\.immersivecontrolpanel|Windows\.PrintDialog|Windows\.CBSPreview|Microsoft\.Windows\.ShellExperienceHost|Microsoft\.Windows\.StartMenuExperienceHost|Microsoft\.Windows\.Search|Microsoft\.Windows\.CloudExperienceHost|Microsoft\.Windows\.ContentDeliveryManager|Microsoft\.Windows\.OOBENetwork|Microsoft\.Windows\.PeopleExperienceHost|Microsoft\.Windows\.PinningConfirmationDialog|Microsoft\.Windows\.AssignedAccessLockApp|Microsoft\.Windows\.CapturePicker|Microsoft\.Windows\.Apprep\.ChxApp|Microsoft\.Windows\.CallingShellApp|Microsoft\.Windows\.ParentalControls|Microsoft\.Windows\.XGpuEjectDialog|Microsoft\.XboxGameCallableUI|MicrosoftWindows\.Client\.|MicrosoftWindows\.UndockedDevKit|NcsiUwpApp|InputApp|F46D4000-FDDE-4D4C-8E4E-)'
 $protected = '(?i)(ScreenSketch|SnippingTool|SoundRecorder|Paint|YourPhone|PhoneLink|WebExperience|WindowsStore|DesktopAppInstaller|WindowsCalculator|Windows\.Photos|WindowsCamera|WindowsNotepad|WindowsTerminal|HEVC|SecHealthUI|VP9VideoExtensions|WebpImageExtension|AV1VideoExtension|RawImageExtension|MPEG2VideoExtension)'
-$bloat = '(?i)(BingNews|BingWeather|BingFinance|BingSports|BingSearch|SkypeApp|GetHelp|Getstarted|MicrosoftOfficeHub|Solitaire|Microsoft\.People|Microsoft\.Todos|FeedbackHub|WindowsMaps|ZuneVideo|549981C3F5F10|MixedReality|3DViewer|3DBuilder|Print3D|OneNote|OneConnect|Microsoft\.Wallet|PowerAutomateDesktop|QuickAssist|MicrosoftFamily|WindowsCommunicationsApps|OutlookForWindows|Clipchamp|Copilot|MSTeams|Microsoft\.Teams|MeetNow|Microsoft\.Messaging|Whiteboard|DevHome|OneDriveSync|WindowsBackup|LinkedIn|Spotify|Disney|Netflix|PrimeVideo|TikTok|Instagram|Facebook|CandyCrush|BubbleWitch|king\.com|McAfee)'
+$bloat = '(?i)(BingNews|BingWeather|BingFinance|BingSports|BingSearch|SkypeApp|GetHelp|Getstarted|MicrosoftOfficeHub|Microsoft\.People|Microsoft\.Todos|FeedbackHub|WindowsMaps|ZuneVideo|549981C3F5F10|MixedReality|3DViewer|3DBuilder|Print3D|OneNote|OneConnect|Microsoft\.Wallet|PowerAutomateDesktop|QuickAssist|MicrosoftFamily|WindowsCommunicationsApps|OutlookForWindows|Clipchamp|Copilot|MSTeams|Microsoft\.Teams|MeetNow|Microsoft\.Messaging|Whiteboard|OneDriveSync|WindowsBackup|LinkedIn|Spotify|Disney|Netflix|PrimeVideo|TikTok|Instagram|Facebook|CandyCrush|BubbleWitch|king\.com|McAfee)'
 $seen = @{}
 $allPkgs = @(Get-AppxPackage -AllUsers -ErrorAction SilentlyContinue)
 if ($allPkgs.Count -eq 0) { $allPkgs = @(Get-AppxPackage -ErrorAction SilentlyContinue) }
@@ -1389,17 +1389,35 @@ foreach ($p in @($allPkgs | Sort-Object Name)) {
         // =========================================================================
         // 7. SYSTEM REPAIR (DISM + SFC)
         // =========================================================================
+        private static async Task<ProcResult> RunProcessWithElapsedStatusAsync(string exe, string args, int timeoutSec, AppLogger logger, string title, string statusPrefix)
+        {
+            DateTime startUtc = DateTime.UtcNow;
+            using (System.Threading.Timer timer = new System.Threading.Timer(_ =>
+            {
+                try
+                {
+                    TimeSpan el = DateTime.UtcNow - startUtc;
+                    if (logger != null)
+                        logger.SetStatus(string.Format("{0} ({1:00}:{2:00}) ...", statusPrefix, (int)el.TotalMinutes, el.Seconds));
+                }
+                catch { }
+            }, null, 1000, 1000))
+            {
+                return await NativeHelpers.RunProcessAsync(exe, args, timeoutSec, logger, title, false);
+            }
+        }
+
         public static async Task RunSystemRepairAsync(AppLogger logger)
         {
             await EnsureTestModeOffAsync(logger);
             WinUpdateTempSnapshot wuSnap = await EnsureWinUpdateTempAvailableAsync();
             try
             {
-                logger.SetStatus("Running DISM /RestoreHealth ...");
+                logger.SetStatus("Running DISM /RestoreHealth (00:00) ...");
                 logger.Info("Running DISM /Online /Cleanup-Image /RestoreHealth (can take several minutes)...");
                 try
                 {
-                    ProcResult r = await NativeHelpers.RunProcessAsync(Path.Combine(Environment.SystemDirectory, "dism.exe"), "/Online /Cleanup-Image /RestoreHealth", 5400, logger, "DISM RestoreHealth", false);
+                    ProcResult r = await RunProcessWithElapsedStatusAsync(Path.Combine(Environment.SystemDirectory, "dism.exe"), "/Online /Cleanup-Image /RestoreHealth", 5400, logger, "DISM RestoreHealth", "Running DISM /RestoreHealth");
                     if (r.TimedOut) { logger.Warn("DISM timed out."); logger.AddResult("DISM RestoreHealth", "WARN", "Timed out"); }
                     else if (r.ExitCode == 0) { logger.Ok("DISM RestoreHealth completed successfully."); logger.AddResult("DISM RestoreHealth", "OK", "Exit code 0"); }
                     else { logger.Warn("DISM finished with exit code " + r.ExitCode); logger.AddResult("DISM RestoreHealth", "WARN", "Exit " + r.ExitCode); }
@@ -1407,11 +1425,11 @@ foreach ($p in @($allPkgs | Sort-Object Name)) {
                 catch (Exception ex) { logger.Error("DISM failed: " + ex.Message); logger.AddResult("DISM RestoreHealth", "FAIL", ex.Message); }
                 logger.SetSubProgress(0.5);
 
-                logger.SetStatus("Running sfc /scannow ...");
+                logger.SetStatus("Running sfc /scannow (00:00) ...");
                 logger.Info("Running sfc /scannow (can take several minutes)...");
                 try
                 {
-                    ProcResult r = await NativeHelpers.RunProcessAsync(Path.Combine(Environment.SystemDirectory, "sfc.exe"), "/scannow", 5400, logger, "SFC /scannow", false);
+                    ProcResult r = await RunProcessWithElapsedStatusAsync(Path.Combine(Environment.SystemDirectory, "sfc.exe"), "/scannow", 5400, logger, "SFC /scannow", "Running sfc /scannow");
                     if (r.TimedOut) { logger.Warn("SFC timed out."); logger.AddResult("SFC /scannow", "WARN", "Timed out"); }
                     else if (r.ExitCode == 0) { logger.Ok("SFC completed successfully."); logger.AddResult("SFC /scannow", "OK", "Exit code 0"); }
                     else { logger.Warn("SFC finished with exit code " + r.ExitCode); logger.AddResult("SFC /scannow", "WARN", "Exit " + r.ExitCode); }
@@ -1431,11 +1449,11 @@ foreach ($p in @($allPkgs | Sort-Object Name)) {
             long sfcCode = -1;
             try
             {
-                logger.SetStatus("Running fast sfc /scannow check (~1-2 min) ...");
+                logger.SetStatus("Running fast sfc /scannow check (00:00) ...");
                 logger.Info("Running sfc /scannow first (skips slow 15-25 min DISM if Windows system files are already healthy)...");
                 try
                 {
-                    ProcResult r = await NativeHelpers.RunProcessAsync(Path.Combine(Environment.SystemDirectory, "sfc.exe"), "/scannow", 1800, logger, "SFC /scannow", false);
+                    ProcResult r = await RunProcessWithElapsedStatusAsync(Path.Combine(Environment.SystemDirectory, "sfc.exe"), "/scannow", 1800, logger, "SFC /scannow", "Running fast sfc /scannow check");
                     sfcCode = r.ExitCode;
                     if (r.TimedOut) { logger.Warn("SFC timed out."); logger.AddResult("SFC /scannow", "WARN", "Timed out"); }
                     else if (r.ExitCode == 0) { logger.Ok("SFC /scannow passed cleanly (0 errors) - skipping slow DISM RestoreHealth."); logger.AddResult("SFC /scannow", "OK", "Healthy (skipped slow DISM)"); }
@@ -2213,6 +2231,34 @@ if ($p) { Write-Output ('CUR:' + $p.Version) } else { Write-Output 'NONE' }
             catch { }
         }
 
+        private static async Task<bool> InstallGoogleChromeDirectAsync(AppLogger logger)
+        {
+            if (!await WaitInternetAsync(5)) return false;
+            string url = Environment.Is64BitOperatingSystem
+                ? "https://dl.google.com/dl/chrome/install/googlechromestandaloneenterprise64.msi"
+                : "https://dl.google.com/dl/chrome/install/googlechromestandaloneenterprise.msi";
+            string tmpMsi = Path.Combine(Path.GetTempPath(), "iBogy_chrome_" + Guid.NewGuid().ToString("N").Substring(0, 6) + ".msi");
+            try
+            {
+                if (logger != null) logger.Info("Google Chrome: winget hash/source mismatch — falling back to official Google standalone MSI...");
+                if (await OnlinePackageManager.DownloadFileAsync(url, tmpMsi, "", logger, "Google Chrome (Official MSI)"))
+                {
+                    ProcResult r = await NativeHelpers.RunProcessAsync(
+                        Path.Combine(Environment.SystemDirectory, "msiexec.exe"),
+                        string.Format("/i \"{0}\" /qn /norestart", tmpMsi),
+                        600, logger, "Google Chrome Official MSI", false);
+                    if (r.ExitCode == 0 || r.ExitCode == 3010 || r.ExitCode == 1638)
+                    {
+                        if (logger != null) logger.Ok("Google Chrome installed cleanly via official dl.google.com MSI.");
+                        return true;
+                    }
+                }
+            }
+            catch (Exception ex) { if (logger != null) logger.Warn("Google Chrome direct MSI note: " + ex.Message); }
+            finally { try { File.Delete(tmpMsi); } catch { } }
+            return false;
+        }
+
         private static async Task<bool> InstallVisualCpp2008DirectAsync(bool is64, AppLogger logger)
         {
             if (!await WaitInternetAsync(5)) return false;
@@ -2471,9 +2517,11 @@ if ($p) { Write-Output ('CUR:' + $p.Version) } else { Write-Output 'NONE' }
                     }
                     if (!ok)
                     {
-                        // Direct official fallbacks whenever winget is missing OR returns a transient download/source error
+                        // Direct official fallbacks whenever winget is missing OR returns a transient download/hash error (e.g. Chrome 2316632081)
                         if (p.Item2.Contains("Google.PlatformTools") && await InstallGooglePlatformToolsDirectAsync(logger))
                         { ok = true; note = "dl.google.com (C:\\platform-tools)"; }
+                        else if (p.Item2.Contains("Google.Chrome") && await InstallGoogleChromeDirectAsync(logger))
+                        { ok = true; note = "dl.google.com (Official MSI)"; }
                         else if (p.Item2.Contains("Microsoft.VCRedist.2008.x86") && await InstallVisualCpp2008DirectAsync(false, logger))
                         { ok = true; note = "Microsoft Direct EXE"; }
                         else if (p.Item2.Contains("Microsoft.VCRedist.2008.x64") && await InstallVisualCpp2008DirectAsync(true, logger))
@@ -2495,7 +2543,8 @@ if ($p) { Write-Output ('CUR:' + $p.Version) } else { Write-Output 'NONE' }
                         bool fbOk = await TryInstallFromDriveFallbackAsync(p.Item1, p.Item2, driveBackups, localDir, logger);
                         if (!fbOk)
                         {
-                            string why = hasWinget ? ("exit " + lastCode + " " + note) : "winget missing & no Drive backup file";
+                            string detail = (!string.IsNullOrWhiteSpace(note) && !note.Trim().StartsWith("exit ", StringComparison.OrdinalIgnoreCase)) ? (" " + note.Trim()) : "";
+                            string why = hasWinget ? ("exit " + lastCode + detail) : "winget missing & no Drive backup file";
                             logger.Warn("winget: " + p.Item1 + " -> not installed (" + why.Trim() + ")");
                             logger.AddResult("Install " + p.Item1, hasWinget ? "WARN" : "SKIP", hasWinget ? ("exit " + lastCode) : "winget unavailable");
                         }
@@ -2557,10 +2606,11 @@ if ($p) { Write-Output ('CUR:' + $p.Version) } else { Write-Output 'NONE' }
                     {
                         ServiceStartMode cur;
                         using (ServiceController sc = new ServiceController(kv.Key)) { cur = sc.StartType; }
-                        if (TestServiceMatchesMode(kv.Key, kv.Value))
+                        if (TestServiceMatchesMode(kv.Key, kv.Value) || (kv.Key == "BITS" && cur != ServiceStartMode.Disabled))
                         {
-                            logger.Ok(string.Format("Service '{0}' already {1}.", kv.Key, kv.Value));
-                            logger.AddResult("Service " + kv.Key, "OK", "Already " + kv.Value);
+                            string modeLabel = (kv.Key == "BITS" && !TestServiceMatchesMode(kv.Key, kv.Value)) ? cur.ToString() : kv.Value;
+                            logger.Ok(string.Format("Service '{0}' already {1}.", kv.Key, modeLabel));
+                            logger.AddResult("Service " + kv.Key, "OK", "Already " + modeLabel);
                         }
                         else if (await SetServiceStartupAsync(kv.Key, kv.Value))
                         {
@@ -3555,6 +3605,7 @@ Write-Output ('USB_PWR_FIXED:' + $cnt)
         private static bool ShouldSkipInfForThisOs(string infPath, bool is64Bit)
         {
             string norm = infPath.Replace('/', '\\').ToLowerInvariant();
+            string fn = Path.GetFileName(norm);
             if (is64Bit)
             {
                 if (norm.Contains(@"\x86\") || norm.Contains(@"\i386\") || norm.Contains(@"\win32\")) return true;
@@ -3563,6 +3614,10 @@ Write-Output ('USB_PWR_FIXED:' + $cnt)
             {
                 if (norm.Contains(@"\x64\") || norm.Contains(@"\amd64\")) return true;
             }
+
+            // Skip explicit legacy XP / 2K / Vista / Win7 INF filenames on Windows 10/11 (always fail unsigned on modern Windows)
+            if (Regex.IsMatch(fn, @"_(2kxp|xp|xp64|vista|vista64|win7|win764|win2k)\.inf$", RegexOptions.IgnoreCase))
+                return true;
 
             // Skip legacy XP / Vista / Win7 / Win8 / Win81 folders if a newer Win10 / Win11 sibling folder exists (e.g. Rockchip Driver Assistant)
             bool isOldOsFolder = norm.Contains(@"\xp\") || norm.Contains(@"\winxp\") || norm.Contains(@"\vista\") || norm.Contains(@"\win7\") || norm.Contains(@"\win2k\") || norm.Contains(@"\2000\");
@@ -4164,8 +4219,9 @@ Write-Output ('USB_PWR_FIXED:' + $cnt)
                 catch { }
 
                 List<string> infs = new List<string>();
+                HashSet<string> seenInfHashes = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
                 List<string> setups = new List<string>();
-                string dangerousExePattern = @"(uninstall|uninst|remove|dpinst|rkdrvpreinst|driversetup|driverinstall|drvinstaller|installusbdrv|devsetup32|devsetup64|32install|64install)";
+                string dangerousExePattern = @"(uninstall|uninst|remove|dpinst|rkdrvpreinst|driversetup|driverinstall|drvinstaller|installusbdrv|devsetup32|devsetup64|32install|64install|visualcppredist|vcredist)";
                 string handledSuitePattern = @"^(itunes|smart\.?switch|hisuite)";
 
                 foreach (string root in scanRoots)
@@ -4178,7 +4234,18 @@ Write-Output ('USB_PWR_FIXED:' + $cnt)
                             string fn = Path.GetFileName(f);
                             if (ext == ".inf")
                             {
-                                if (!ShouldSkipInfForThisOs(f, is64)) infs.Add(f);
+                                if (ShouldSkipInfForThisOs(f, is64)) continue;
+                                // Deduplicate identical INF files across nested driver packs by SHA-256 so the same INF isn't run 4x
+                                string h = "";
+                                try
+                                {
+                                    using (System.Security.Cryptography.SHA256 sha = System.Security.Cryptography.SHA256.Create())
+                                    using (FileStream fs = File.OpenRead(f))
+                                        h = BitConverter.ToString(sha.ComputeHash(fs));
+                                }
+                                catch { }
+                                if (!string.IsNullOrEmpty(h) && !seenInfHashes.Add(h)) continue;
+                                infs.Add(f);
                             }
                             else if (ext == ".exe" || ext == ".msi")
                             {
@@ -4320,9 +4387,22 @@ Write-Output ('USB_PWR_FIXED:' + $cnt)
                             }
                         }
 
-                        if (r.ExitCode == 0 || r.ExitCode == 3010 || r.ExitCode == 1641 || (ext == ".msi" && r.ExitCode == 1638))
+                        bool alreadyCovered = false;
+                        if (ext == ".msi" && r.ExitCode == 1603)
                         {
-                            logger.Ok("  Chipset driver installed: " + fn);
+                            if (Regex.IsMatch(fn, @"usbdk", RegexOptions.IgnoreCase) && OnlinePackageManager.TestInstalledName(@"UsbDk", ""))
+                                alreadyCovered = true;
+                            else if (Regex.IsMatch(fn, @"MTK.*Serial", RegexOptions.IgnoreCase) && OnlinePackageManager.TestInstalledName(@"(MediaTek|MTK|QcomMtk)", ""))
+                                alreadyCovered = true;
+                        }
+                        else if (r.ExitCode == 8 && Regex.IsMatch(fn, @"^SAMSUNG", RegexOptions.IgnoreCase) && OnlinePackageManager.TestInstalledName(@"(SAMSUNG USB Driver|Smart Switch)", ""))
+                        {
+                            alreadyCovered = true;
+                        }
+
+                        if (r.ExitCode == 0 || r.ExitCode == 3010 || r.ExitCode == 1641 || (ext == ".msi" && r.ExitCode == 1638) || alreadyCovered)
+                        {
+                            logger.Ok(alreadyCovered ? ("  Chipset driver already installed / covered: " + fn) : ("  Chipset driver installed: " + fn));
                             okCnt++;
                             if (Regex.IsMatch(fn, @"QcomMtk\s+Driver\s+Setup\s+[2-9]\.", RegexOptions.IgnoreCase))
                                 installedNewerQcomMtk = true;
