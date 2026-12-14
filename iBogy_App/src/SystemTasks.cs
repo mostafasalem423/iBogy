@@ -591,9 +591,7 @@ namespace iBogy
             {
                 string adv = @"HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced";
                 string exp = @"HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer";
-                // Keep File Explorer Home -> Recent Files & Frequent Folders WORKING!
-                // (Start_TrackDocs = 0 disables Explorer Home Recent Files on Win10/11, so keep it = 1!)
-                NativeHelpers.SetRegDword(adv, "Start_TrackDocs", 1);
+                // Keep File Explorer Home -> Frequent Folders & Recent toggle intact without overwriting user's Start_TrackDocs preference
                 NativeHelpers.SetRegDword(exp, "ShowRecent", 1);
                 NativeHelpers.SetRegDword(exp, "ShowFrequent", 1);
 
@@ -792,14 +790,16 @@ namespace iBogy
                 try
                 {
                     string startKey = @"HKCU:\Software\Microsoft\Windows\CurrentVersion\Start";
-                    NativeHelpers.SetRegDword(startKey, "AllAppsViewMode", 0);   // 0 = Alphabetical A-Z List (removes Win11 25H2/26H2 Category squares!)
+                    NativeHelpers.SetRegDword(startKey, "AllAppsViewMode", 2);   // 2 = Alphabetical A-Z List (0 = Category squares, 1 = Grid, 2 = List!)
+                    NativeHelpers.SetRegDword(startKey, "ShowRecentList", 0);    // Hide Recently Added clutter
                     NativeHelpers.SetRegDword(startKey, "ShowFrequentList", 0);  // Hide Most Used clutter (keeps Pinned + All Apps A-Z list)
 
                     string adv = @"HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced";
                     NativeHelpers.SetRegDword(adv, "Start_Layout", 1);               // More Pins
                     NativeHelpers.SetRegDword(adv, "Start_IrisRecommendations", 0);  // No Microsoft Start ads / tips
                     NativeHelpers.SetRegDword(adv, "Start_AccountNotifications", 0); // No account nag badges
-                    NativeHelpers.SetRegDword(adv, "Start_TrackDocs", 1);            // Keep File Explorer Home Recent Files working!
+                    NativeHelpers.SetRegDword(adv, "Start_TrackDocs", 0);            // Hide 'Recent' files block in Start Menu natively (zero Group Policy!)
+                    NativeHelpers.SetRegDword(adv, "Start_TrackProgs", 0);           // Hide Most Used apps tracking
 
                     string cdm = @"HKCU:\Software\Microsoft\Windows\CurrentVersion\ContentDeliveryManager";
                     NativeHelpers.SetRegDword(cdm, "SystemPaneSuggestionsEnabled", 0);
