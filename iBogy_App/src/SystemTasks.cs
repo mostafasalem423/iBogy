@@ -798,8 +798,8 @@ namespace iBogy
                     NativeHelpers.SetRegDword(adv, "Start_Layout", 1);               // More Pins
                     NativeHelpers.SetRegDword(adv, "Start_IrisRecommendations", 0);  // No Microsoft Start ads / tips
                     NativeHelpers.SetRegDword(adv, "Start_AccountNotifications", 0); // No account nag badges
-                    NativeHelpers.SetRegDword(adv, "Start_TrackDocs", 0);            // Hide 'Recent' files block in Start Menu natively (zero Group Policy!)
-                    NativeHelpers.SetRegDword(adv, "Start_TrackProgs", 0);           // Hide Most Used apps tracking
+                    NativeHelpers.SetRegDword(adv, "Start_TrackDocs", 1);            // Keep File Explorer Home -> Recent Files working (Win11 links both!)
+                    NativeHelpers.SetRegDword(adv, "Start_TrackProgs", 0);           // Hide Most Used apps clutter
 
                     string cdm = @"HKCU:\Software\Microsoft\Windows\CurrentVersion\ContentDeliveryManager";
                     NativeHelpers.SetRegDword(cdm, "SystemPaneSuggestionsEnabled", 0);
