@@ -41,6 +41,7 @@ namespace iBogy
         private bool _checkingUpdate = false;
         private bool _exitingForSelfUpdate = false;
         private bool _exitActivationPromptShown = false;
+        private bool _exitDonatePromptShown = false;
         private UpdateCheckResult _latestUpdateInfo;
 
         private Panel _pnlHeader, _pnlTabs, _pnlTabWin, _pnlTabManual, _pnlTabMobile, _pnlPresets, _pnlOpt;
@@ -351,6 +352,11 @@ namespace iBogy
                 SwitchTab(2);
             }
 
+            // Start GitHub update probe immediately in parallel with local hardware scan (zero startup delay; offline stays 100% usable!)
+            Task<UpdateCheckResult> startupUpdateTask = !_resumeMobileDrivers
+                ? UpdateService.CheckForUpdateAsync(_config, _logger)
+                : null;
+
             SetUiBusy(true);
             try
             {
@@ -395,10 +401,24 @@ namespace iBogy
                 SetUiBusy(false);
             }
 
-            // Background non-blocking GitHub update check (silent on offline / already up to date)
-            if (!_resumeMobileDrivers)
+            // Mandatory update check when online (if offline / Safe Mode -> app stays 100% usable!)
+            if (startupUpdateTask != null)
             {
-                var _ = CheckForUpdateInteractiveAsync(false);
+                try
+                {
+                    UpdateCheckResult upRes = await startupUpdateTask;
+                    if (!IsDisposed && upRes != null && upRes.Success)
+                    {
+                        _latestUpdateInfo = upRes;
+                        UpdateUpdateButtonStyle();
+                        if (upRes.IsUpdateAvailable)
+                        {
+                            OpenUpdateDialog(upRes, true);
+                            return;
+                        }
+                    }
+                }
+                catch { }
             }
 
             // If resumed automatically after Disable Driver Signature reboot -> prompt to install Mobile Tech Drivers immediately!
@@ -438,6 +458,7 @@ namespace iBogy
 
             // If Windows is verified NOT activated, offer the genuine Activation dialog ONCE on close (with official Windows Settings verify button!)
             if (!_exitingForSelfUpdate && !_exitActivationPromptShown
+                && e.CloseReason != CloseReason.WindowsShutDown && e.CloseReason != CloseReason.TaskManagerClosing
                 && _profile != null && _profile.ActivationChecked && !_profile.IsActivated)
             {
                 _exitActivationPromptShown = true;
@@ -445,6 +466,19 @@ namespace iBogy
                 {
                     using (ActivationDialog adlg = new ActivationDialog(_config, false, Icon, _darkMode, _arabicMode, true))
                         adlg.ShowDialog(this);
+                }
+                catch { }
+            }
+
+            // Show optional Support/Donate window for 5 seconds on normal user close (pauses automatically while mouse is inside window!)
+            if (!_exitingForSelfUpdate && !_exitDonatePromptShown
+                && e.CloseReason != CloseReason.WindowsShutDown && e.CloseReason != CloseReason.TaskManagerClosing)
+            {
+                _exitDonatePromptShown = true;
+                try
+                {
+                    using (DonateDialog ddlg = new DonateDialog(_config, Icon, _darkMode, _arabicMode, 5))
+                        ddlg.ShowDialog(this);
                 }
                 catch { }
             }
@@ -715,17 +749,18 @@ namespace iBogy
             }
         }
 
-        private void OpenUpdateDialog(UpdateCheckResult info)
+        private void OpenUpdateDialog(UpdateCheckResult info, bool mandatory = true)
         {
             if (info == null || IsDisposed) return;
             bool launched = false;
-            using (UpdateDialog dlg = new UpdateDialog(info, _logger, Icon, _darkMode, _arabicMode))
+            using (UpdateDialog dlg = new UpdateDialog(info, _logger, Icon, _darkMode, _arabicMode, mandatory))
             {
                 dlg.ShowDialog(this);
                 launched = dlg.SelfUpdateLaunched;
             }
-            if (launched)
+            if (launched || mandatory)
             {
+                // Either launching the verified new version OR user dismissed a mandatory update -> never allow outdated version to run!
                 _exitingForSelfUpdate = true;
                 _running = false;
                 Application.Exit();

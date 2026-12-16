@@ -332,8 +332,8 @@ namespace iBogy
 
         /// <summary>
         /// Downloads the new iBogy release cleanly alongside the current EXE (or Downloads if read-only),
-        /// verifies PE header + exact SHA-256 checksum, and opens Windows Explorer pointing to the verified file.
-        /// Uses zero hidden scripts or self-overwriting droppers for full transparency.
+        /// verifies PE header + exact SHA-256 checksum, and returns the verified executable path.
+        /// Uses zero hidden batch/cmd scripts or self-overwriting droppers.
         /// </summary>
         public static Task<Tuple<bool, string>> DownloadAndApplySelfUpdateAsync(
             UpdateCheckResult info,
@@ -360,6 +360,11 @@ namespace iBogy
 
                     string safeTag = Regex.Replace(info.LatestTag ?? "latest", @"[^A-Za-z0-9\.\-_]", "_");
                     destPath = Path.Combine(targetDir, "iBogy_" + safeTag + ".exe");
+                    if (!string.IsNullOrWhiteSpace(currentExePath)
+                        && string.Equals(Path.GetFullPath(destPath), Path.GetFullPath(currentExePath), StringComparison.OrdinalIgnoreCase))
+                    {
+                        destPath = Path.Combine(targetDir, "iBogy_" + safeTag + "_new.exe");
+                    }
                     string partPath = destPath + ".download";
 
                     NativeHelpers.EnableModernTls();
@@ -453,13 +458,7 @@ namespace iBogy
                     File.Move(partPath, destPath);
 
                     if (onProgress != null)
-                        onProgress(98, "Opening folder with verified update...", "جاري فتح مجلد النسخة الجديدة المتحقّق منها...");
-
-                    try
-                    {
-                        Process.Start(new ProcessStartInfo("explorer.exe", "/select,\"" + destPath + "\"") { UseShellExecute = true });
-                    }
-                    catch { }
+                        onProgress(100, "Update verified and ready to launch!", "التحديث جاهز ومفحوص — جاهز للتشغيل الآن!");
 
                     if (logger != null)
                         logger.Ok("Verified update saved cleanly to: " + destPath);
@@ -476,6 +475,51 @@ namespace iBogy
                     return Tuple.Create(false, ex.Message);
                 }
             });
+        }
+
+        /// <summary>
+        /// Launches the newly verified iBogy executable directly (no batch/cmd scripts),
+        /// passing our PID and old executable path so the new version cleanly deletes the old EXE after we exit.
+        /// </summary>
+        public static bool LaunchVerifiedUpdateAndCleanupOld(string newExePath, string currentExePath, AppLogger logger)
+        {
+            try
+            {
+                if (string.IsNullOrWhiteSpace(newExePath) || !File.Exists(newExePath))
+                    return false;
+
+                int pid = Process.GetCurrentProcess().Id;
+                StringBuilder args = new StringBuilder();
+                args.Append("--wait-pid ").Append(pid.ToString(CultureInfo.InvariantCulture));
+                args.Append(" --updated-from \"").Append(AppConfig.Version).Append("\"");
+
+                if (!string.IsNullOrWhiteSpace(currentExePath) && File.Exists(currentExePath))
+                {
+                    string fullNew = Path.GetFullPath(newExePath);
+                    string fullOld = Path.GetFullPath(currentExePath);
+                    if (!string.Equals(fullNew, fullOld, StringComparison.OrdinalIgnoreCase))
+                        args.Append(" --cleanup-old \"").Append(fullOld).Append("\"");
+                }
+
+                // Release single-instance mutex before spawning the new version so handoff is seamless
+                Program.ReleaseSingleInstanceMutex();
+
+                ProcessStartInfo psi = new ProcessStartInfo(newExePath, args.ToString())
+                {
+                    UseShellExecute = true,
+                    WorkingDirectory = Path.GetDirectoryName(newExePath)
+                };
+                Process.Start(psi);
+
+                if (logger != null)
+                    logger.Ok("Launched new iBOGY update (" + Path.GetFileName(newExePath) + ") — exiting previous version.");
+                return true;
+            }
+            catch (Exception ex)
+            {
+                if (logger != null) logger.Error("Failed to launch update executable: " + ex.Message);
+                return false;
+            }
         }
     }
 }

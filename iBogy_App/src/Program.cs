@@ -17,19 +17,128 @@ namespace iBogy
         private static extern bool ShowWindow(IntPtr hWnd, int nCmdShow);
 
         private const int SW_RESTORE = 9;
+        private static Mutex _singleMutex;
+        private static bool _ownsSingleMutex = false;
+
+        public static void ReleaseSingleInstanceMutex()
+        {
+            try
+            {
+                if (_singleMutex != null)
+                {
+                    if (_ownsSingleMutex)
+                    {
+                        try { _singleMutex.ReleaseMutex(); } catch { }
+                        _ownsSingleMutex = false;
+                    }
+                    try { _singleMutex.Dispose(); } catch { }
+                    _singleMutex = null;
+                }
+            }
+            catch { }
+        }
+
+        private static void CleanupPreviousExecutableAfterUpdate(int waitPid, string oldExePath)
+        {
+            if (waitPid > 0)
+            {
+                try
+                {
+                    using (Process prev = Process.GetProcessById(waitPid))
+                    {
+                        if (!prev.HasExited) prev.WaitForExit(8000);
+                    }
+                }
+                catch { }
+            }
+
+            if (string.IsNullOrWhiteSpace(oldExePath)) return;
+            try
+            {
+                string fullOld = Path.GetFullPath(oldExePath.Trim().Trim('"'));
+                string fullCur = Path.GetFullPath(Application.ExecutablePath);
+                if (string.Equals(fullOld, fullCur, StringComparison.OrdinalIgnoreCase)) return;
+
+                string fileName = Path.GetFileName(fullOld) ?? "";
+                if (!fileName.StartsWith("iBogy", StringComparison.OrdinalIgnoreCase)
+                    || !fileName.EndsWith(".exe", StringComparison.OrdinalIgnoreCase))
+                    return;
+
+                for (int attempt = 0; attempt < 10; attempt++)
+                {
+                    if (!File.Exists(fullOld)) break;
+                    try
+                    {
+                        File.Delete(fullOld);
+                        break;
+                    }
+                    catch
+                    {
+                        Thread.Sleep(250);
+                    }
+                }
+            }
+            catch { }
+        }
 
         [STAThread]
         private static void Main(string[] args)
         {
-            bool createdNew = true;
-            using (Mutex singleMutex = new Mutex(true, @"Local\iBogy_SingleInstance_Mutex", out createdNew))
-            {
-                if (!createdNew)
-                {
-                    BringExistingInstanceToFront();
-                    return;
-                }
+            bool resumeMobileDrivers = false;
+            int waitPid = 0;
+            string cleanupOldPath = "";
+            string updatedFromVersion = "";
 
+            if (args != null)
+            {
+                for (int i = 0; i < args.Length; i++)
+                {
+                    string a = args[i] ?? "";
+                    if (string.Equals(a, "--resume-mobile-drivers", StringComparison.OrdinalIgnoreCase))
+                        resumeMobileDrivers = true;
+                    else if (string.Equals(a, "--wait-pid", StringComparison.OrdinalIgnoreCase) && i + 1 < args.Length)
+                    {
+                        int parsedPid;
+                        if (int.TryParse(args[++i], out parsedPid) && parsedPid > 0) waitPid = parsedPid;
+                    }
+                    else if (string.Equals(a, "--cleanup-old", StringComparison.OrdinalIgnoreCase) && i + 1 < args.Length)
+                        cleanupOldPath = args[++i];
+                    else if (string.Equals(a, "--updated-from", StringComparison.OrdinalIgnoreCase) && i + 1 < args.Length)
+                        updatedFromVersion = args[++i];
+                }
+            }
+
+            // If launched directly from the old iBogy version during Launch Update, wait for old PID & delete old EXE cleanly (zero batch scripts!)
+            if (waitPid > 0 || !string.IsNullOrWhiteSpace(cleanupOldPath))
+            {
+                CleanupPreviousExecutableAfterUpdate(waitPid, cleanupOldPath);
+            }
+
+            bool createdNew = false;
+            int mutexTries = (waitPid > 0) ? 16 : 1;
+            for (int t = 0; t < mutexTries; t++)
+            {
+                bool isNew = false;
+                Mutex m = new Mutex(true, @"Local\iBogy_SingleInstance_Mutex", out isNew);
+                if (isNew)
+                {
+                    _singleMutex = m;
+                    _ownsSingleMutex = true;
+                    createdNew = true;
+                    break;
+                }
+                try { m.Dispose(); } catch { }
+                if (t + 1 < mutexTries) Thread.Sleep(250);
+            }
+
+            if (!createdNew)
+            {
+                BringExistingInstanceToFront();
+                return;
+            }
+
+            try
+            {
                 Application.EnableVisualStyles();
                 // Use GDI+ text rendering (true) to prevent Windows 11 GDI TextRenderer Arabic RTL mid-word breaks & trailing-character clipping
                 Application.SetCompatibleTextRenderingDefault(true);
@@ -46,22 +155,20 @@ namespace iBogy
                     return;
                 }
 
-                bool resumeMobileDrivers = false;
-                if (args != null)
-                {
-                    for (int i = 0; i < args.Length; i++)
-                    {
-                        if (string.Equals(args[i], "--resume-mobile-drivers", StringComparison.OrdinalIgnoreCase))
-                            resumeMobileDrivers = true;
-                    }
-                }
-
                 string appDir = AppDomain.CurrentDomain.BaseDirectory;
                 if (string.IsNullOrWhiteSpace(appDir)) appDir = Environment.CurrentDirectory;
 
                 AppConfig config = AppConfig.Load(appDir);
                 SystemProfile profile = DiagnosticsService.DetectBasicOS();
                 AppLogger logger = new AppLogger(appDir);
+
+                if (!string.IsNullOrWhiteSpace(cleanupOldPath))
+                {
+                    if (!File.Exists(cleanupOldPath))
+                        logger.Ok("Previous iBOGY executable removed cleanly after update: " + Path.GetFileName(cleanupOldPath));
+                    else
+                        logger.Info("Note: Previous executable could not be removed automatically (may be read-only): " + cleanupOldPath);
+                }
 
                 Application.ThreadException += (s, e) =>
                 {
@@ -85,7 +192,11 @@ namespace iBogy
                         logger.Warn("Background task exception observed: " + e.Exception.GetBaseException().Message);
                 };
 
-                Application.Run(new MainForm(appDir, config, profile, logger, resumeMobileDrivers, ""));
+                Application.Run(new MainForm(appDir, config, profile, logger, resumeMobileDrivers, updatedFromVersion));
+            }
+            finally
+            {
+                ReleaseSingleInstanceMutex();
             }
         }
 

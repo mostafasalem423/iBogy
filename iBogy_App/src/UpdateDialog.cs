@@ -1,6 +1,7 @@
 using System;
 using System.Diagnostics;
 using System.Drawing;
+using System.IO;
 using System.Windows.Forms;
 
 namespace iBogy
@@ -11,6 +12,7 @@ namespace iBogy
         private readonly AppLogger _logger;
         private readonly bool _dark;
         private readonly bool _ar;
+        private readonly bool _mandatory;
 
         private readonly Color _cBg;
         private readonly Color _cHeader;
@@ -23,22 +25,25 @@ namespace iBogy
         private static readonly Color cOrange = Color.FromArgb(255, 106, 0);
         private static readonly Color cGreen  = Color.FromArgb(22, 148, 76);
         private static readonly Color cTeal   = Color.FromArgb(14, 130, 140);
+        private static readonly Color cRed    = Color.FromArgb(198, 52, 46);
 
         private ProgressBar _prog;
         private Label _lblProg;
         private Button _btnUpdate;
         private Button _btnOpenPage;
-        private Button _btnLater;
-        private bool _updating = false;
+        private Button _btnExitOrLater;
+        private bool _downloading = false;
+        private string _downloadedExePath = "";
 
         public bool SelfUpdateLaunched { get; private set; }
 
-        public UpdateDialog(UpdateCheckResult info, AppLogger logger, Icon appIcon, bool darkMode, bool arabicMode)
+        public UpdateDialog(UpdateCheckResult info, AppLogger logger, Icon appIcon, bool darkMode, bool arabicMode, bool mandatory = true)
         {
             _info = info ?? new UpdateCheckResult();
             _logger = logger;
             _dark = darkMode;
             _ar = arabicMode;
+            _mandatory = mandatory;
 
             _cBg     = darkMode ? Color.FromArgb(20, 22, 28)   : Color.FromArgb(245, 246, 250);
             _cHeader = darkMode ? Color.FromArgb(24, 27, 34)   : Color.White;
@@ -48,8 +53,10 @@ namespace iBogy
             _cMuted  = darkMode ? Color.FromArgb(156, 165, 182): Color.FromArgb(100, 110, 126);
             _cSlate  = darkMode ? Color.FromArgb(56, 62, 76)   : Color.FromArgb(78, 86, 100);
 
-            Text = _ar ? "يتوفر تحديث جديد — iBOGY" : "Update Available — iBOGY";
-            ClientSize = new Size(572, 386);
+            Text = _ar
+                ? (_mandatory ? "تحديث إجباري جديد — iBOGY" : "يتوفر تحديث جديد — iBOGY")
+                : (_mandatory ? "Required Update — iBOGY" : "Update Available — iBOGY");
+            ClientSize = new Size(572, 392);
             StartPosition = FormStartPosition.CenterParent;
             FormBorderStyle = FormBorderStyle.FixedDialog;
             MaximizeBox = false;
@@ -61,11 +68,11 @@ namespace iBogy
 
             FormClosing += (s, e) =>
             {
-                if (_updating) e.Cancel = true;
+                if (_downloading) e.Cancel = true;
             };
 
             // Header
-            Panel hdr = new Panel { Location = new Point(0, 0), Size = new Size(572, 62), BackColor = _cHeader };
+            Panel hdr = new Panel { Location = new Point(0, 0), Size = new Size(572, 64), BackColor = _cHeader };
             hdr.Paint += (s, e) =>
             {
                 using (SolidBrush br = new SolidBrush(cOrange))
@@ -75,7 +82,9 @@ namespace iBogy
 
             hdr.Controls.Add(new Label
             {
-                Text = _ar ? "يتوفر إصدار جديد من أداة iBOGY!" : "A New Version of iBOGY Is Available!",
+                Text = _ar
+                    ? (_mandatory ? "يتوفر تحديث مهم وإجباري لبرنامج iBOGY!" : "يتوفر إصدار جديد من أداة iBOGY!")
+                    : (_mandatory ? "A Required Update for iBOGY Is Available!" : "A New Version of iBOGY Is Available!"),
                 UseMnemonic = false,
                 RightToLeft = _ar ? RightToLeft.Yes : RightToLeft.No,
                 TextAlign = ContentAlignment.MiddleLeft,
@@ -85,9 +94,9 @@ namespace iBogy
                 ForeColor = cOrange
             });
 
-            string verSubEn = string.Format("Current: v{0}   ->   Latest: {1}  (Verified via GitHub Releases + SHA-256)",
+            string verSubEn = string.Format("Current: v{0}   ->   Latest: {1}  (Official GitHub Release + SHA-256)",
                 _info.CurrentVersion, _info.LatestTag);
-            string verSubAr = string.Format("الإصدار الحالي: v{0}   ←   الإصدار الجديد: {1}  (تحديث آمن ومفحوص عبر GitHub)",
+            string verSubAr = string.Format("الإصدار الحالي: v{0}   ←   الإصدار الجديد: {1}  (تحديث رسمي ومفحوص عبر GitHub)",
                 _info.CurrentVersion, _info.LatestTag);
 
             hdr.Controls.Add(new Label
@@ -96,14 +105,14 @@ namespace iBogy
                 UseMnemonic = false,
                 RightToLeft = _ar ? RightToLeft.Yes : RightToLeft.No,
                 TextAlign = ContentAlignment.MiddleLeft,
-                Location = new Point(16, 34),
+                Location = new Point(16, 35),
                 Size = new Size(540, 20),
                 Font = new Font("Segoe UI Semibold", 8.5f),
                 ForeColor = _dark ? Color.FromArgb(72, 224, 134) : cGreen
             });
 
             // Release Notes Card
-            Panel card = new Panel { Location = new Point(16, 74), Size = new Size(540, 198), BackColor = _cCard };
+            Panel card = new Panel { Location = new Point(16, 76), Size = new Size(540, 198), BackColor = _cCard };
             card.Paint += (s, e) =>
             {
                 using (Pen p = new Pen(_cBorder, 1)) e.Graphics.DrawRectangle(p, 0, 0, card.Width - 1, card.Height - 1);
@@ -113,21 +122,21 @@ namespace iBogy
 
             card.Controls.Add(new Label
             {
-                Text = _ar ? "ما الجديد في هذا الإصدار:" : "What's New in This Release:",
+                Text = _ar ? "ما الجديد في هذا الإصدار (لا يمكن العمل بالإصدار القديم لضمان الأمان):" : "What's New (Updating is required to ensure latest bug fixes):",
                 UseMnemonic = false,
                 RightToLeft = _ar ? RightToLeft.Yes : RightToLeft.No,
                 TextAlign = ContentAlignment.MiddleLeft,
                 Location = new Point(_ar ? 10 : 14, 8),
                 Size = new Size(514, 20),
-                Font = new Font("Segoe UI Semibold", 9.0f),
+                Font = new Font("Segoe UI Semibold", 8.8f),
                 ForeColor = cOrange
             });
 
             string notesText = !string.IsNullOrWhiteSpace(_info.ReleaseNotes)
                 ? _info.ReleaseNotes.Replace("\r\n", "\n").Replace("\n", "\r\n")
                 : (_ar
-                    ? "يتوفر إصدار أحدث من iBOGY على صفحة الإصدارات الرسمية في GitHub مع تحسينات وإصلاحات جديدة.\r\n\r\nاضغط «تحديث تلقائي الآن» ليقوم البرنامج بتحميل النسخة الجديدة والتحقق من بصمتها (SHA-256) واستبدال نفسه وإعادة التشغيل تلقائياً في ثوانٍ."
-                    : "A newer release of iBOGY is available on the official GitHub Releases page with new fixes and improvements.\r\n\r\nClick 'Auto-Update Now' to download, verify its SHA-256 checksum, replace the current file safely, and restart iBOGY automatically.");
+                    ? "يتوفر إصدار أحدث من iBOGY على صفحة الإصدارات الرسمية في GitHub مع إصلاحات وتحسينات مهمة.\r\n\r\nسيتم تحميل التحديث والتحقق من بصمته (SHA-256) تلقائياً الآن، ثم اضغط «تشغيل التحديث الآن» لفتح النسخة الجديدة وحذف القديمة تلقائياً."
+                    : "A newer release of iBOGY is available on official GitHub Releases with important bug fixes and improvements.\r\n\r\nThe update is downloading and verifying its SHA-256 checksum automatically now. Click 'Launch Update' once ready to start the new version and remove the old executable cleanly.");
 
             TextBox txtNotes = new TextBox
             {
@@ -144,28 +153,24 @@ namespace iBogy
                 Text = notesText
             };
             card.Controls.Add(txtNotes);
-            Shown += (s, e) =>
-            {
-                try { txtNotes.SelectionStart = 0; txtNotes.SelectionLength = 0; if (_btnUpdate != null) _btnUpdate.Focus(); } catch { }
-            };
 
             // Progress area
             _lblProg = new Label
             {
-                Text = _ar ? "جاهز للتحميل المباشر مع التحقق التلقائي من بصمة SHA-256." : "Ready to download directly with automatic SHA-256 verification.",
+                Text = _ar ? "جاري بدء تحميل التحديث تلقائياً والتحقق من بصمة SHA-256..." : "Starting automatic download & SHA-256 verification...",
                 UseMnemonic = false,
                 RightToLeft = _ar ? RightToLeft.Yes : RightToLeft.No,
                 TextAlign = ContentAlignment.MiddleLeft,
-                Location = new Point(16, 280),
+                Location = new Point(16, 282),
                 Size = new Size(540, 20),
-                Font = new Font("Segoe UI", 8.3f),
+                Font = new Font("Segoe UI Semibold", 8.3f),
                 ForeColor = _cMuted
             };
             Controls.Add(_lblProg);
 
             _prog = new ProgressBar
             {
-                Location = new Point(16, 304),
+                Location = new Point(16, 306),
                 Size = new Size(540, 16),
                 Minimum = 0,
                 Maximum = 100,
@@ -175,11 +180,13 @@ namespace iBogy
             Controls.Add(_prog);
 
             // Bottom Action Buttons (RTL mirrored cleanly in Arabic!)
-            _btnUpdate = MakeBtn(_ar ? "تحميل التحديث الآن" : "Download Update Now", _ar ? 336 : 16, 334, 220, 36, cGreen, 9.1f);
-            _btnOpenPage = MakeBtn(_ar ? "فتح صفحة التحميل" : "Open GitHub Page", _ar ? 148 : 246, 334, 178, 36, cTeal, 8.8f);
-            _btnLater = MakeBtn(_ar ? "لاحقاً" : "Later", _ar ? 16 : 434, 334, 122, 36, _cSlate, 8.9f);
+            _btnUpdate = MakeBtn(_ar ? "جاري التحميل..." : "Downloading...", _ar ? 316 : 16, 338, 240, 36, cGreen, 9.0f);
+            _btnOpenPage = MakeBtn(_ar ? "فتح صفحة التحميل" : "Open GitHub Page", _ar ? 148 : 266, 338, 158, 36, cTeal, 8.6f);
+            _btnExitOrLater = MakeBtn(
+                _ar ? (_mandatory ? "إغلاق البرنامج" : "لاحقاً") : (_mandatory ? "Exit App" : "Later"),
+                _ar ? 16 : 434, 338, 122, 36, _mandatory ? cRed : _cSlate, 8.8f);
 
-            _btnUpdate.Click += async (s, e) => await StartSelfUpdateAsync();
+            _btnUpdate.Click += async (s, e) => await OnPrimaryButtonClickAsync();
             _btnOpenPage.Click += (s, e) =>
             {
                 try
@@ -189,8 +196,23 @@ namespace iBogy
                 }
                 catch { }
             };
-            _btnLater.Click += (s, e) => { if (!_updating) Close(); };
-            CancelButton = _btnLater;
+            _btnExitOrLater.Click += (s, e) =>
+            {
+                if (!_downloading)
+                {
+                    SelfUpdateLaunched = false;
+                    DialogResult = DialogResult.Cancel;
+                    Close();
+                }
+            };
+            CancelButton = _btnExitOrLater;
+
+            Shown += async (s, e) =>
+            {
+                try { txtNotes.SelectionStart = 0; txtNotes.SelectionLength = 0; } catch { }
+                // Auto-download the verified update immediately (Antigravity-style: downloads automatically -> shows Launch Update!)
+                await DownloadUpdateAutomaticallyAsync();
+            };
         }
 
         private Button MakeBtn(string text, int x, int y, int w, int h, Color back, float pt)
@@ -228,21 +250,74 @@ namespace iBogy
             return b;
         }
 
-        private void SetButtonsEnabled(bool enabled)
+        private void SetDownloadingUiState(bool busy)
         {
-            _btnUpdate.Enabled = enabled;
-            _btnOpenPage.Enabled = enabled;
-            _btnLater.Enabled = enabled;
+            _downloading = busy;
+            _btnUpdate.Enabled = !busy;
+            _btnOpenPage.Enabled = !busy;
+            _btnExitOrLater.Enabled = !busy;
             _btnUpdate.Invalidate();
             _btnOpenPage.Invalidate();
-            _btnLater.Invalidate();
+            _btnExitOrLater.Invalidate();
         }
 
-        private async System.Threading.Tasks.Task StartSelfUpdateAsync()
+        private async System.Threading.Tasks.Task OnPrimaryButtonClickAsync()
         {
-            if (_updating) return;
-            _updating = true;
-            SetButtonsEnabled(false);
+            if (_downloading) return;
+
+            if (!string.IsNullOrWhiteSpace(_downloadedExePath) && File.Exists(_downloadedExePath))
+            {
+                LaunchVerifiedUpdateNow();
+                return;
+            }
+
+            await DownloadUpdateAutomaticallyAsync();
+        }
+
+        private void LaunchVerifiedUpdateNow()
+        {
+            if (string.IsNullOrWhiteSpace(_downloadedExePath) || !File.Exists(_downloadedExePath)) return;
+
+            _btnUpdate.Enabled = false;
+            _lblProg.Text = _ar ? "جاري تشغيل النسخة الجديدة وحذف القديمة..." : "Launching new version and cleaning up old executable...";
+
+            bool ok = UpdateService.LaunchVerifiedUpdateAndCleanupOld(_downloadedExePath, Application.ExecutablePath, _logger);
+            if (ok)
+            {
+                SelfUpdateLaunched = true;
+                DialogResult = DialogResult.OK;
+                Close();
+            }
+            else
+            {
+                _btnUpdate.Enabled = true;
+                _btnUpdate.Invalidate();
+                try
+                {
+                    Process.Start(new ProcessStartInfo("explorer.exe", "/select,\"" + _downloadedExePath + "\"") { UseShellExecute = true });
+                }
+                catch { }
+                MessageBoxOptions opts = _ar ? (MessageBoxOptions.RtlReading | MessageBoxOptions.RightAlign) : (MessageBoxOptions)0;
+                MessageBox.Show(
+                    _ar
+                        ? ("تعذّر تشغيل النسخة الجديدة تلقائياً، ولكن تم تحميلها وفحصها بنجاح هنا:\r\n" + _downloadedExePath + "\r\n\r\nتم فتح المجلد — شغّل النسخة الجديدة يدوياً.")
+                        : ("Could not launch the new version automatically, but it was verified and saved here:\r\n" + _downloadedExePath + "\r\n\r\nExplorer has been opened — please run it directly."),
+                    _ar ? "تشغيل التحديث" : "Launch Update",
+                    MessageBoxButtons.OK,
+                    MessageBoxIcon.Information,
+                    MessageBoxDefaultButton.Button1,
+                    opts);
+            }
+        }
+
+        private async System.Threading.Tasks.Task DownloadUpdateAutomaticallyAsync()
+        {
+            if (_downloading) return;
+            _downloadedExePath = "";
+            SetDownloadingUiState(true);
+            _prog.Value = 0;
+            _lblProg.ForeColor = _cMuted;
+            _btnUpdate.Text = _ar ? "جاري تحميل التحديث..." : "Downloading Update...";
 
             try
             {
@@ -267,52 +342,39 @@ namespace iBogy
                     },
                     _logger);
 
+                if (IsDisposed) return;
+
                 if (res.Item1)
                 {
+                    _downloadedExePath = res.Item2;
                     _prog.Value = 100;
                     _lblProg.ForeColor = _dark ? Color.FromArgb(72, 224, 134) : cGreen;
-                    _lblProg.Text = _ar ? "تم تحميل التحديث والتحقق من بصمة SHA-256 بنجاح!" : "Update downloaded & SHA-256 verified successfully!";
-                    _updating = false;
-                    MessageBoxOptions opts = _ar ? (MessageBoxOptions.RtlReading | MessageBoxOptions.RightAlign) : (MessageBoxOptions)0;
-                    MessageBox.Show(
-                        _ar
-                            ? ("تم تحميل النسخة الجديدة والتحقق من سلامتها بنجاح:\r\n" + res.Item2 + "\r\n\r\nتم فتح المجلد تلقائياً — أغلق هذه النسخة وشغّل النسخة الجديدة.")
-                            : ("New verified update saved cleanly to:\r\n" + res.Item2 + "\r\n\r\nWindows Explorer has been opened directly to it. Close this window and launch the new version."),
-                        _ar ? "اكتمل تحميل التحديث" : "Update Ready",
-                        MessageBoxButtons.OK,
-                        MessageBoxIcon.Information,
-                        MessageBoxDefaultButton.Button1,
-                        opts);
-                    DialogResult = DialogResult.OK;
-                    Close();
+                    _lblProg.Text = _ar
+                        ? "التحديث جاهز ومفحوص (SHA-256) — اضغط «تشغيل التحديث الآن» لاستبدال النسخة القديمة!"
+                        : "Update verified (SHA-256) — click 'Launch Update' to open the new version & delete old!";
+                    _btnUpdate.Text = _ar ? "تشغيل التحديث الآن (Launch Update)" : "Launch Update (Restart Now)";
+                    SetDownloadingUiState(false);
+                    AcceptButton = _btnUpdate;
+                    _btnUpdate.Focus();
                 }
                 else
                 {
-                    _updating = false;
-                    SetButtonsEnabled(true);
+                    SetDownloadingUiState(false);
                     _prog.Value = 0;
                     _lblProg.ForeColor = Color.FromArgb(225, 68, 58);
                     _lblProg.Text = _ar
-                        ? ("تعذّر التحديث التلقائي: " + res.Item2)
-                        : ("Auto-update failed: " + res.Item2);
-
-                    MessageBoxOptions opts = _ar ? (MessageBoxOptions.RtlReading | MessageBoxOptions.RightAlign) : (MessageBoxOptions)0;
-                    MessageBox.Show(
-                        _ar
-                            ? ("لم يتمكن البرنامج من إكمال التحديث التلقائي:\r\n" + res.Item2 + "\r\n\r\nيمكنك الضغط على «فتح صفحة التحميل» لتحميل التحديث يدوياً بأمان.")
-                            : ("Automatic update could not finish:\r\n" + res.Item2 + "\r\n\r\nYou can click 'Open GitHub Page' to download the latest release manually."),
-                        _ar ? "تنبيه التحديث" : "Update Notice",
-                        MessageBoxButtons.OK,
-                        MessageBoxIcon.Warning,
-                        MessageBoxDefaultButton.Button1,
-                        opts);
+                        ? ("تعذّر التحميل التلقائي: " + res.Item2)
+                        : ("Auto-download failed: " + res.Item2);
+                    _btnUpdate.Text = _ar ? "إعادة محاولة التحميل" : "Retry Download";
                 }
             }
             catch (Exception ex)
             {
-                _updating = false;
-                SetButtonsEnabled(true);
+                if (IsDisposed) return;
+                SetDownloadingUiState(false);
+                _lblProg.ForeColor = Color.FromArgb(225, 68, 58);
                 _lblProg.Text = ex.Message;
+                _btnUpdate.Text = _ar ? "إعادة محاولة التحميل" : "Retry Download";
             }
         }
     }

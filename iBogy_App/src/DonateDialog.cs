@@ -13,8 +13,13 @@ namespace iBogy
         private readonly bool _ar;
         private readonly Image _imgVf;
         private readonly Image _imgIp;
+        private Timer _autoCloseTimer;
+        private Label _lblBottom;
+        private Button _btnClose;
+        private int _remainingMs = 0;
+        private bool _userInteracted = false;
 
-        public DonateDialog(AppConfig cfg, Icon appIcon, bool darkMode, bool arabicMode)
+        public DonateDialog(AppConfig cfg, Icon appIcon, bool darkMode, bool arabicMode, int autoCloseSeconds = 0)
         {
             cfg = cfg ?? new AppConfig();
             _ar = arabicMode;
@@ -252,31 +257,90 @@ namespace iBogy
 
             // ---- Bottom Bar ----
             int bottomY = cardY + cardH + 14;
-            Controls.Add(new Label
+            _lblBottom = new Label
             {
                 Text = _ar ? "شكراً من القلب لكل شخص بيدعم أو بيدعي لنا  |  البرنامج هيفضل مجاني للأبد"
                            : "Thank you from the heart for supporting iBOGY  |  Free Forever",
                 UseMnemonic = false,
                 RightToLeft = _ar ? RightToLeft.Yes : RightToLeft.No,
                 TextAlign = ContentAlignment.MiddleLeft,
-                Location = new Point(_ar ? 136 : 18, bottomY + 4),
-                Size = new Size(formW - 154, 24),
-                Font = new Font("Segoe UI Semibold", 8.7f),
+                Location = new Point(_ar ? 152 : 18, bottomY + 4),
+                Size = new Size(formW - 170, 24),
+                Font = new Font("Segoe UI Semibold", 8.5f),
                 ForeColor = muted
-            });
+            };
+            Controls.Add(_lblBottom);
 
-            Button btnClose = MakeCardBtn(_ar ? "إغلاق" : "Close", _ar ? 18 : (formW - 126), bottomY, 108, 32, orange, 9.2f, _ar);
-            btnClose.Click += (s, e) => Close();
-            Controls.Add(btnClose);
-            CancelButton = btnClose;
+            _btnClose = MakeCardBtn(_ar ? "إغلاق" : "Close", _ar ? 18 : (formW - 142), bottomY, 124, 32, orange, 9.0f, _ar);
+            _btnClose.Click += (s, e) => Close();
+            Controls.Add(_btnClose);
+            CancelButton = _btnClose;
 
             ClientSize = new Size(formW, bottomY + 46);
+
+            if (autoCloseSeconds > 0)
+            {
+                _remainingMs = autoCloseSeconds * 1000;
+                UpdateAutoCloseUi(false);
+
+                _autoCloseTimer = new Timer { Interval = 250 };
+                _autoCloseTimer.Tick += (s, e) =>
+                {
+                    if (IsDisposed || !Visible) return;
+                    if (_userInteracted)
+                    {
+                        _autoCloseTimer.Stop();
+                        UpdateAutoCloseUi(true);
+                        return;
+                    }
+
+                    bool cursorInside = Bounds.Contains(Cursor.Position);
+                    if (cursorInside)
+                    {
+                        UpdateAutoCloseUi(true);
+                        return;
+                    }
+
+                    _remainingMs -= 250;
+                    if (_remainingMs <= 0)
+                    {
+                        _autoCloseTimer.Stop();
+                        try { Close(); } catch { }
+                        return;
+                    }
+
+                    UpdateAutoCloseUi(false);
+                };
+                Shown += (s, e) => { try { if (_autoCloseTimer != null) _autoCloseTimer.Start(); } catch { } };
+                FormClosing += (s, e) => { try { if (_autoCloseTimer != null) _autoCloseTimer.Stop(); } catch { } };
+            }
+        }
+
+        private void UpdateAutoCloseUi(bool paused)
+        {
+            if (_btnClose == null || _lblBottom == null || IsDisposed) return;
+            int sec = Math.Max(1, (int)Math.Ceiling(_remainingMs / 1000.0));
+            if (paused)
+            {
+                _btnClose.Text = _ar ? "إغلاق الآن" : "Close Now";
+                _lblBottom.Text = _ar
+                    ? "العداد متوقف أثناء وجود الماوس هنا  |  شكراً من القلب لدعمك"
+                    : "Auto-close paused while cursor is on window  |  Thank you for supporting iBOGY";
+            }
+            else
+            {
+                _btnClose.Text = _ar ? string.Format("إغلاق ({0})", sec) : string.Format("Close ({0}s)", sec);
+                _lblBottom.Text = _ar
+                    ? string.Format("شكراً لاستخدامك iBOGY  |  سيغلق تلقائياً خلال {0} ثوانٍ (قف بالماوس هنا للتوقف)", sec)
+                    : string.Format("Thank you for using iBOGY  |  Closing in {0}s (move cursor here to pause)", sec);
+            }
         }
 
         protected override void Dispose(bool disposing)
         {
             if (disposing)
             {
+                try { if (_autoCloseTimer != null) { _autoCloseTimer.Stop(); _autoCloseTimer.Dispose(); } } catch { }
                 try { if (_imgVf != null) _imgVf.Dispose(); } catch { }
                 try { if (_imgIp != null) _imgIp.Dispose(); } catch { }
             }
@@ -363,6 +427,8 @@ namespace iBogy
 
         private void CopyWithToast(string val, string label)
         {
+            _userInteracted = true;
+            UpdateAutoCloseUi(true);
             try
             {
                 Clipboard.SetText(val);
@@ -376,6 +442,8 @@ namespace iBogy
 
         private void OpenUrlSafe(string url)
         {
+            _userInteracted = true;
+            UpdateAutoCloseUi(true);
             if (string.IsNullOrWhiteSpace(url)) return;
             try { Process.Start(new ProcessStartInfo(url) { UseShellExecute = true }); }
             catch
