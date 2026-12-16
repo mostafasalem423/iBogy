@@ -280,10 +280,11 @@ namespace iBogy
 
             if (autoCloseSeconds > 0)
             {
-                _remainingMs = autoCloseSeconds * 1000;
+                int initialMs = autoCloseSeconds * 1000;
+                _remainingMs = initialMs;
                 UpdateAutoCloseUi(false);
 
-                _autoCloseTimer = new Timer { Interval = 250 };
+                _autoCloseTimer = new Timer { Interval = 100 };
                 _autoCloseTimer.Tick += (s, e) =>
                 {
                     if (IsDisposed || !Visible) return;
@@ -297,11 +298,12 @@ namespace iBogy
                     bool cursorInside = Bounds.Contains(Cursor.Position);
                     if (cursorInside)
                     {
+                        _remainingMs = initialMs;
                         UpdateAutoCloseUi(true);
                         return;
                     }
 
-                    _remainingMs -= 250;
+                    _remainingMs -= 100;
                     if (_remainingMs <= 0)
                     {
                         _autoCloseTimer.Stop();
