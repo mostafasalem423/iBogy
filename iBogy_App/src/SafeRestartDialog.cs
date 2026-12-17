@@ -373,34 +373,47 @@ namespace iBogy
 
             if (advancedF7Menu)
             {
+                string shutExe = NativeHelpers.ResolveSystemTool("shutdown.exe");
+                string reExe   = NativeHelpers.ResolveSystemTool("reagentc.exe");
+                string bcdExe  = NativeHelpers.ResolveSystemTool("bcdedit.exe");
                 string shutArgs = "/r /o /f /t 0";
-                if (logger != null) logger.Info("User confirmed Advanced Startup (F7) reboot — executing shutdown.exe " + shutArgs);
+                if (logger != null) logger.Info("User confirmed Advanced Startup (F7) reboot — verifying WinRE & executing shutdown.exe " + shutArgs);
                 try
                 {
-                    ProcResult sr = await NativeHelpers.RunProcessAsync("shutdown.exe", shutArgs, 15, null, null, true);
+                    // Proactively verify Windows Recovery Environment (WinRE) is enabled BEFORE calling shutdown /r /o!
+                    // Without WinRE enabled, shutdown /r /o either fails or Windows silently reboots normally without the Blue menu.
+                    try
+                    {
+                        ProcResult reInfo = await NativeHelpers.RunProcessAsync(reExe, "/info", 15, null, null, true);
+                        bool winReReady = reInfo.ExitCode == 0 &&
+                            (reInfo.CombinedOutput ?? "").IndexOf("Enabled", StringComparison.OrdinalIgnoreCase) >= 0;
+                        if (!winReReady)
+                        {
+                            if (logger != null) logger.Warn("WinRE is currently disabled — enabling WinRE (reagentc /enable) before Advanced Startup reboot...");
+                            await NativeHelpers.RunProcessAsync(reExe, "/enable", 25, null, null, true);
+                        }
+                    }
+                    catch { }
+
+                    ProcResult sr = await NativeHelpers.RunProcessAsync(shutExe, shutArgs, 15, null, null, true);
                     if (sr.ExitCode != 0)
                     {
-                        if (logger != null) logger.Warn("shutdown.exe /r /o returned " + sr.ExitCode + " — enabling WinRE (reagentc /enable) and retrying...");
-                        await NativeHelpers.RunProcessAsync(System.IO.Path.Combine(Environment.SystemDirectory, "reagentc.exe"), "/enable", 20, null, null, true);
-                        ProcResult sr2 = await NativeHelpers.RunProcessAsync("shutdown.exe", shutArgs, 15, null, null, true);
-                        if (sr2.ExitCode != 0)
-                        {
-                            if (logger != null) logger.Warn("WinRE unavailable on this Windows build — enabling Boot Menu (F8) and restarting...");
-                            await NativeHelpers.RunProcessAsync("bcdedit.exe", "/set {bootmgr} displaybootmenu yes", 15, null, null, true);
-                            Process.Start("shutdown.exe", "/r /f /t 0");
-                        }
+                        if (logger != null) logger.Warn("shutdown.exe /r /o returned " + sr.ExitCode + " — enabling Boot Menu fallback and restarting...");
+                        await NativeHelpers.RunProcessAsync(bcdExe, "/set {bootmgr} displaybootmenu yes", 15, null, null, true);
+                        Process.Start(shutExe, "/r /f /t 0");
                     }
                 }
                 catch
                 {
-                    try { Process.Start("shutdown.exe", "/r /o /f /t 0"); } catch { }
+                    try { Process.Start(shutExe, "/r /o /f /t 0"); } catch { }
                 }
             }
             else
             {
+                string shutExe = NativeHelpers.ResolveSystemTool("shutdown.exe");
                 string shutArgs = "/r /f /t 0";
                 if (logger != null) logger.Info("User confirmed safe restart — executing shutdown.exe " + shutArgs);
-                try { Process.Start("shutdown.exe", shutArgs); } catch { }
+                try { Process.Start(shutExe, shutArgs); } catch { }
             }
             return true;
         }

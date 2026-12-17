@@ -6,7 +6,7 @@
   <img src="iBogy_App/assets/logo_dark_hd.png" alt="iBOGY Logo" width="280" />
 </picture>
 
-# iBOGY Optimizer & Mobile Tech Toolkit (`3.0.5-Beta`)
+# iBOGY Optimizer & Mobile Tech Toolkit (`3.0.6-Beta`)
 
 **Portable Windows 10 / 11 Optimizer, Safe Windows Debloater, Virus Rescue & DLL Repair Utility, and Mobile Software Drivers Toolkit — by `Mostafa Salem (BOGY)`**
 
@@ -23,17 +23,17 @@
 
 ## Overview
 
-**iBOGY (`iBogy.exe`)** is a lightweight (~1,166 KB), standalone, portable C# WinForms desktop utility for **Windows 10** (including **LTSC / IoT Enterprise LTSC** and lite/modded builds) and **Windows 11**. It runs directly with zero installation and relies only on the `.NET Framework 4.x` already built into Windows.
+**iBOGY (`iBogy.exe`)** is a lightweight (~1,192 KB), standalone, portable C# WinForms desktop utility for **Windows 10** (including **LTSC / IoT Enterprise LTSC** and lite/modded builds) and **Windows 11**. It runs directly with zero installation and relies only on the `.NET Framework 4.x` already built into Windows.
 
 Designed for both everyday Windows post-install setup and mobile phone servicing workstations, iBOGY combines system optimization, an interactive safe debloater with Deep Clean, Windows policy/virus recovery, hybrid offline/online app and runtime setup, and a dedicated technician-gated live mobile USB driver health checker inside a clean **3-tab**, bilingual (**English LTR / Arabic RTL**), dual-theme (**Light / Dark**) interface.
 
 > **Emergency / Safe Mode Fallback (`iBogy_Emergency_Repair.bat`):** If you encounter a severely damaged PC where Windows' built-in `.NET Framework 4.x` itself is broken or you are booting into **offline Safe Mode (no Wi-Fi)**, download [`iBogy_Emergency_Repair.bat`](https://github.com/mostafasalem423/iBogy/releases/latest/download/iBogy_Emergency_Repair.bat) (source in [`iBogy_App/iBogy_Emergency_Repair.bat`](iBogy_App/iBogy_Emergency_Repair.bat)) and run it first — it automatically detects Safe Mode and Online/Offline status, unlocks malware policies, repairs `.NET` & core Windows files locally (`SFC` / offline `DISM` + local `Installers\` fallback), and hands off to `iBogy.exe`.
 
-> **Licensing & Cost:** `iBOGY 3.0.5-Beta` is free and open-source under the **GNU General Public License v3.0 (`GPL-3.0`)** — `Copyright (C) 2026 Mostafa Salem (BOGY)`, with no ads or paid locks. Optional donation options are provided inside the app and website for anyone who wishes to support ongoing updates. All supported apps, runtimes, and drivers are installed from their official upstream sources or designated local/cloud installers.
+> **Licensing & Cost:** `iBOGY 3.0.6-Beta` is free and open-source under the **GNU General Public License v3.0 (`GPL-3.0`)** — `Copyright (C) 2026 Mostafa Salem (BOGY)`, with no ads or paid locks. Optional donation options are provided inside the app and website for anyone who wishes to support ongoing updates. All supported apps, runtimes, and drivers are installed from their official upstream sources or designated local/cloud installers.
 
 ---
 
-## Screenshots (`v3.0.5-Beta` — Clean 3-Tab Interface)
+## Screenshots (`v3.0.6-Beta` — Clean 3-Tab Interface)
 
 ### English UI (Dark Mode)
 | Windows Setup & Optimizer (Tab 1) | Manual Tools & Repair (Tab 2) | Mobile Software Technicians (Tab 3) |
@@ -89,8 +89,8 @@ Dedicated workspace built for mobile phone software repair technicians:
   * Re-enables and starts **16 critical USB/PnP/Apple services** (`PlugPlay`, `DeviceInstall`, `DsmSvc`, `DeviceAssociationService`, `ShellHWDetection`, `BrokerInfrastructure`, `SystemEventsBroker`, `WudfPf`, `WUDFRd`, `WudfSvc`, `WinUSB`, `USBSTOR`, `UsbDk`, `libusb0`, `Apple Mobile Device Service`, `Bonjour Service`), restores `DriverSearching\SearchOrderConfig=1`, clears `DeviceInstall\Restrictions`, disables **USB Selective Suspend** (AC/DC) and D3 idle power-saving across `Enum\USB`, and triggers a live `pnputil /scan-devices` rescan.
 * **Live Driver Signature Enforcement Check & F7 Startup Workflow:**
   * Live status banner inspects kernel `DISABLE_INTEGRITY_CHECKS`, `bcdedit` (`nointegritychecks`, `loadoptions`, `testsigning`), `UEFI Secure Boot`, and `Memory Integrity (HVCI)`, warning clearly if Windows Test Mode is currently active.
-  * **`Disable Driver Signature & Auto-Reopen`:** Applies the clean 3-command driver signing sequence (`bcdedit /set nointegritychecks ON` + `bcdedit /set loadoptions DISABLE_INTEGRITY_CHECKS` + `bcdedit /set TESTSIGNING OFF`, allowing unsigned mobile drivers without the Test Mode watermark), registers a self-deleting one-time logon task (`--resume-mobile-drivers`), and offers a normal restart when Secure Boot is OFF (or Windows Advanced Startup `F7` when Secure Boot is ON).
-  * Also includes standalone **`Reboot to Blue Startup Menu Only`** (modifies zero settings), **`Restore Default Driver Protection`** (`TESTSIGNING OFF` + `nointegritychecks OFF` + `/deletevalue loadoptions`), **`Fix Stuck Phone Port`** (terminates stuck `adb.exe` / `fastboot.exe`), and a direct **`Device Manager`** shortcut.
+  * **`Disable Driver Signature & Auto-Reopen`:** Applies the clean 3-command driver signing sequence (`bcdedit /set nointegritychecks ON` + `bcdedit /set loadoptions DISABLE_INTEGRITY_CHECKS` + `bcdedit /set TESTSIGNING OFF`, allowing unsigned mobile drivers without the Test Mode watermark), registers a self-deleting one-time logon task (`--resume-mobile-drivers`), verifies WinRE (`reagentc`), and reboots straight into Windows Recovery / Advanced Startup (`shutdown /r /o`) with step-by-step `F7` (`Press 7`) instructions.
+  * Includes **`Fix MTP`** (one-click repair for broken Portable Device / MTP file transfer without disturbing flashing ports), **`Signed` vs `Unsigned` drivers sections** with checkboxes, **`Select All` / `Signed Only` / `Unsigned Only`**, and silent **`Force Install Selected`**, plus **`Reboot to Blue Startup Menu Only`**, **`Restore Default Driver Protection`**, **`Fix Stuck Phone Port`**, and **`Device Manager`**.
 * **Safe Antivirus Exclusions & Windows Firewall Controls (Keep Antivirus ON):**
   * **`Auto-Allow Installed Phone Programs`:** Scans fixed drives and common folders for installed mobile servicing tools and excludes only their specific folders so Windows Antivirus stays active protecting the rest of the PC.
   * **`Add Safe Program Folder...`:** Allows excluding a single trusted program folder while blocking unsafe broad paths (whole drives like `C:\`/`D:\`, `Windows`, `Program Files`, `Desktop`, `Downloads`, `Temp`, `Startup`).
@@ -151,7 +151,7 @@ The standalone binary is built directly to `..\iBogy.exe`.
 
 ## نبذة سريعة بالعربية (تظبيط الويندوز، حذف الزوائد، إنقاذ من فيروس وتعريفات صيانة الموبايل)
 
-**`iBOGY` (`3.0.5-Beta`)** هي أداة محمولة مجانية (~1,166 كيلوبايت، بدون تثبيت) بواجهة جديدة من **3 تبويبات** لتجهيز وتحسين **ويندوز 10 وويندوز 11**، مع نافذة تفاعلية لاختيار وحذف البرامج الزائدة مع **تنظيف عميق (`Deep Clean`)**، وزر **إزالة قيود «يديره المؤسسة» (`Reset Windows Policies`)**، و**إرجاع قائمة ابدأ القديمة (قائمة حروف A-Z بلا مربعات وإعلانات)**، و**مكسر الصوت القديم**، وضبط **مصر وتوقيت القاهرة وإصلاح العربي للبرامج القديمة** مع بقاء الويندوز وتطبيقات المتجر بالإنجليزية، وكاشف ذكي لبرنامج الحماية الحالي، ووضع **الإنقاذ من الفيروسات (`Virus Rescue`)** + سكريبت الطوارئ `iBogy_Emergency_Repair.bat`، وتبويب ثالث مستقل محمي برسالة تأكيد **لفنيي صيانة الموبايل وتعريفات السوفت وير (`Mobile Software Drivers`)**.
+**`iBOGY` (`3.0.6-Beta`)** هي أداة محمولة مجانية (~1,192 كيلوبايت، بدون تثبيت) بواجهة جديدة من **3 تبويبات** لتجهيز وتحسين **ويندوز 10 وويندوز 11**، مع نافذة تفاعلية لاختيار وحذف البرامج الزائدة مع **تنظيف عميق (`Deep Clean`)**، وزر **إزالة قيود «يديره المؤسسة» (`Reset Windows Policies`)**، و**إرجاع قائمة ابدأ القديمة (قائمة حروف A-Z بلا مربعات وإعلانات)**، و**مكسر الصوت القديم**، وضبط **مصر وتوقيت القاهرة وإصلاح العربي للبرامج القديمة** مع بقاء الويندوز وتطبيقات المتجر بالإنجليزية، وكاشف ذكي لبرنامج الحماية الحالي، ووضع **الإنقاذ من الفيروسات (`Virus Rescue`)** + سكريبت الطوارئ `iBogy_Emergency_Repair.bat`، وتبويب ثالث مستقل محمي برسالة تأكيد **لفنيي صيانة الموبايل وتعريفات السوفت وير (`Mobile Software Drivers`)**.
 
 * **التحميل الجاهز:** حمّل آخر إصدار من ملف `iBogy.exe` مباشرة من قسم **Releases** في هذه الصفحة وتأكد من بصمة `SHA-256`.
 * **الإبلاغ عن الأخطاء:** في حالة وجود مشكلة تقنية، افتح تقريراً جديداً في قسم **Issues** مع إرفاق السطور المتعلقة بالمشكلة من ملف التقرير داخل مجلد `Logs\`.

@@ -1929,26 +1929,29 @@ namespace iBogy
                 "- Apple iPhone & iPad (iTunes support)\r\n" +
                 "- Samsung, Huawei, Xiaomi, Oppo & Motorola\r\n" +
                 "- MediaTek, Qualcomm, Spreadtrum & Android\r\n\r\n" +
-                "Also fixes phones disconnecting on the USB cable during repair!",
+                "Also fixes USB cable drops & MTP file transfer!",
                 "افحص تعريفات الموبايل الناقصة على جهازك وثبّتها أو صلّحها بضغطة واحدة:\r\n" +
                 "• آيفون وآيباد وخدمات توصيل آبل\r\n" +
                 "• سامسونج وهواوي وشاومي وأوبو وموتورولا\r\n" +
                 "• ميدياتك وكوالكوم وسبريد وأندرويد\r\n\r\n" +
-                "مع حل مشكلة فصل وتوصيل الموبايل على الكابل وقت السوفت!",
-                12, 28, 312, 166, 7.85f);
+                "مع إصلاح فصل الكابل ومشكلة نقل الملفات MTP!",
+                12, 26, 312, 148, 7.8f);
 
-            _lblMobDrvSource = NewLabel(cardMobDrv, "", 12, 196, new Font("Segoe UI Semibold", 7.8f), cOrange, false, 312, 20);
+            _lblMobDrvSource = NewLabel(cardMobDrv, "", 12, 178, new Font("Segoe UI Semibold", 7.8f), cOrange, false, 312, 18);
 
-            Button btnTabCheckDrv = NewBilingualButton(cardMobDrv, "Check Phone Drivers & Fix Missing", "فحص حالة التعريفات وإصلاح الناقص", 14, 222, 308, 38, cGreen, 8.9f, false,
-                "Opens a clear list showing which phone drivers are installed and working, and lets you install or repair any missing ones.",
-                "يفتح قائمة واضحة توضّح أي تعريفات مثبّتة وشغالة وأيها ناقص لتثبيته أو إصلاحه بضغطة واحدة.");
-            Button btnTabInstallDrv = NewBilingualButton(cardMobDrv, "Install All Phone Drivers", "تثبيت جميع تعريفات الموبايل", 14, 266, 308, 38, cOrange, 8.8f, false,
+            Button btnTabCheckDrv = NewBilingualButton(cardMobDrv, "Check Phone Drivers & Fix Missing", "فحص حالة التعريفات وإصلاح الناقص", 14, 202, 308, 36, cGreen, 8.8f, false,
+                "Opens a clear list split into Signed vs. Unsigned drivers with checkboxes, Force Install, and Fix MTP.",
+                "يفتح قائمة مقسمة لتعريفات موقّعة وغير موقّعة مع تحديد الكل، تثبيت إجباري، وإصلاح MTP.");
+            Button btnTabInstallDrv = NewBilingualButton(cardMobDrv, "Install All Phone Drivers", "تثبيت جميع تعريفات الموبايل", 14, 244, 308, 36, cOrange, 8.7f, false,
                 "Installs the complete phone repair driver collection automatically.",
                 "يثبّت مجموعة تعريفات صيانة الموبايل الكاملة دفعة واحدة.");
-            Button btnTabFixUsb = NewBilingualButton(cardMobDrv, "Fix Phone Disconnecting on USB Cable", "إصلاح فصل الموبايل أثناء التوصيل بالكابل", 14, 310, 308, 36, cTeal, 8.4f, false,
+            Button btnTabFixUsb = NewBilingualButton(cardMobDrv, "Fix Phone Disconnecting on USB Cable", "إصلاح فصل الموبايل أثناء التوصيل بالكابل", 14, 286, 308, 34, cTeal, 8.3f, false,
                 "Fixes modified Windows copies where phones stop responding when switching modes on the same USB cable, and stops Windows from putting USB ports to sleep.",
                 "يحل مشكلة النسخ المعدّلة التي يفصل فيها الموبايل على الكابل أثناء تبديل وضعه، ويمنع الويندوز من إيقاف طاقة منافذ التوصيل.");
-            Button btnTabOpenDrvDir = NewBilingualButton(cardMobDrv, "Open Local Drivers Folder", "فتح مجلد التعريفات المحلي", 14, 352, 308, 32, Color.Gray, 8.2f, true, "", "");
+            Button btnTabFixMtp = NewBilingualButton(cardMobDrv, "Fix MTP", "Fix MTP (إصلاح نقل الملفات)", 14, 326, 308, 34, cPurple, 8.5f, false,
+                "Repairs Windows MTP (Portable Device) file transfer so phones open storage normally without affecting flashing ports.",
+                "يصلّح مشكلة عدم قراءة ملفات الموبايل (MTP) على الكمبيوتر نهائياً بدون التأثير على بورتات السوفت وير.");
+            Button btnTabOpenDrvDir = NewBilingualButton(cardMobDrv, "Open Local Drivers Folder", "فتح مجلد التعريفات المحلي", 14, 366, 308, 32, Color.Gray, 8.1f, true, "", "");
 
             // CARD 3 (x = 688, y = 62, w = 316, h = 414): Allow Safe Programs & Firewall
             Panel cardMobExcl = NewBilingualCard(_pnlTabMobile, "Allow Safe Programs & Firewall", "السماح للبرامج الآمنة وجدار الحماية", 688, 62, 316, 414,
@@ -2035,6 +2038,23 @@ namespace iBogy
                         "تم فحص وتشغيل جميع خدمات التعرف التلقائي على الموبايل والآيفون وإلغاء فصل الطاقة التلقائي عن منافذ التوصيل.\r\n\r\n" +
                         "إذا كانت نسخة الويندوز لديك معدّلة، يُفضّل إعادة تشغيل الجهاز مرة واحدة في الوقت المناسب لك لتثبيت الإصلاح.", fixes),
                     "USB Cable Fix Complete", "تم إصلاح توصيل الكابل", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            };
+            btnTabFixMtp.Click     += async (s, e) =>
+            {
+                if (_running) return;
+                int fixes = 0;
+                await RunManualAsync("Fix MTP", async () =>
+                {
+                    fixes = await SystemTasks.RepairMtpConnectionAsync(_logger);
+                });
+                ShowMsg(
+                    string.Format("Fix MTP finished ({0} repair(s) applied)!\r\n\r\n" +
+                        "Windows Portable Device (MTP) filters, USB services, and official MTP driver registration have been restored cleanly without touching phone flashing ports.\r\n\r\n" +
+                        "If a phone is currently connected, unplug and replug the USB cable once.", fixes),
+                    string.Format("تم تشغيل Fix MTP بنجاح (تم تطبيق {0} إصلاح)!\r\n\r\n" +
+                        "تمت استعادة تعريفات وخدمات نقل الملفات (MTP) وإزالة أي تعارض بدون التأثير على بورتات السوفت وير.\r\n\r\n" +
+                        "لو الموبايل متوصل بالكابل حالياً، افصل الكابل ووصّله تاني.", fixes),
+                    "Fix MTP Complete", "تم إصلاح نقل الملفات (MTP)", MessageBoxButtons.OK, MessageBoxIcon.Information);
             };
             btnTabOpenDrvDir.Click += (s, e) =>
             {
@@ -2223,13 +2243,14 @@ namespace iBogy
         private async Task RunRebootToF7OnlyAsync()
         {
             if (_running) return;
-            await SafeRestartHelper.RequestSafeRestartAsync(
+            bool restarted = await SafeRestartHelper.RequestSafeRestartAsync(
                 this, Icon, _darkMode, _arabicMode,
                 true,
-                "Restarting directly into the blue Windows startup menu ONLY (choose Troubleshoot -> Advanced options -> Startup Settings -> Restart -> Press number 7). No settings will be modified and iBOGY will not auto-reopen.",
-                "إعادة التشغيل للتحويل مباشرة إلى شاشة الإقلاع الزرقاء فقط (للدخول واختيار الرقم ٧). لن يتم تعديل أي إعدادات أو جدولة فتح تلقائي للبرنامج.",
+                "Restarting directly into the blue Windows startup menu ONLY: Troubleshoot -> Advanced options -> Startup Settings -> Restart -> Press number 7. No settings will be modified and iBOGY will not auto-reopen.",
+                "إعادة التشغيل للدخول مباشرة إلى شاشة الريكفري الزرقاء فقط: استكشاف الأخطاء (Troubleshoot) ← خيارات متقدمة ← إعدادات بدء التشغيل ← إعادة التشغيل ← اضغط رقم ٧. لن يتم تعديل أي إعدادات.",
                 null,
                 _logger);
+            if (restarted) _exitingForSelfUpdate = true;
         }
 
         private async Task RunDisableDriverSignatureFlowAsync()
@@ -2249,30 +2270,33 @@ namespace iBogy
             }
 
             // Step 1: Apply the exact 3 bcdedit commands (nointegritychecks ON + loadoptions DISABLE_INTEGRITY_CHECKS + TESTSIGNING OFF)
-            bool bcdApplied = false;
             await RunManualAsync("Disable Driver Signature (Test Mode OFF)", async () =>
             {
-                bcdApplied = await SystemTasks.DisableDriverSignatureEnforcementAsync(_logger);
+                await SystemTasks.DisableDriverSignatureEnforcementAsync(_logger);
             });
             await RefreshDriverSignatureBannerAsync(false);
 
-            // Step 2: If Secure Boot is OFF and all 3 BCD commands succeeded -> normal safe restart activates them cleanly (no F7 needed!).
-            // If Secure Boot is ON -> Windows requires the Blue Startup Menu (F7 / Key 7).
-            bool useBlueMenu = !bcdApplied || SystemTasks.IsSecureBootEnabled();
-            string enReason = useBlueMenu
-                ? "Secure Boot is enabled, so Windows requires restarting into the blue startup menu (press number 7) to allow older phone drivers without Test Mode. iBOGY will reopen automatically ONCE after Windows starts."
-                : "Applied all 3 Driver Signature commands (nointegritychecks ON, loadoptions DISABLE_INTEGRITY_CHECKS, TESTSIGNING OFF).\r\n\r\nRestart Windows normally once so older phone drivers work cleanly with Test Mode OFF — iBOGY will reopen automatically ONCE after Windows starts.";
-            string arReason = useBlueMenu
-                ? "الإقلاع الآمن (Secure Boot) مفعّل، لذا سيتم التحويل إلى شاشة الإقلاع الزرقاء للضغط على رقم ٧ للسماح بتثبيت التعريفات القديمة بدون وضع الاختبار. سيفتح البرنامج تلقائياً مرة واحدة فور تشغيل الويندوز."
-                : "تم تطبيق الأوامر الثلاثة بنجاح (تعطيل توقيع التعريفات مع إيقاف وضع الاختبار Test Mode).\r\n\r\nأعد تشغيل الويندوز بشكل طبيعي مرة واحدة ليتم تفعيل التعريفات بدون علامة Test Mode — وسيفتح البرنامج تلقائياً مرة واحدة فور تشغيل الويندوز.";
+            // Step 2: ALWAYS reboot into Windows Recovery / Blue Startup Settings menu (shutdown /r /o)
+            // and guide the technician to press 7 so unsigned drivers work reliably across all Windows 10/11 builds!
+            string enReason =
+                "Applied all 3 BCD commands (Test Mode OFF + nointegritychecks ON + loadoptions DISABLE_INTEGRITY_CHECKS).\r\n\r\n" +
+                "Next: Restarting directly to the Blue Recovery Menu -> choose:\r\n" +
+                "Troubleshoot -> Advanced options -> Startup Settings -> Restart -> Press 7 (or F7).\r\n" +
+                "iBOGY will reopen automatically once after Windows starts.";
+            string arReason =
+                "تم تنفيذ الأوامر الثلاثة بنجاح (إيقاف وضع الاختبار Test Mode OFF + تعطيل فحص التوقيع nointegritychecks + loadoptions).\r\n\r\n" +
+                "الخطوة التالية: سيتم إدخالك مباشرة لشاشة الريكفري الزرقاء — اختر بالترتيب:\r\n" +
+                "Troubleshoot ← Advanced options ← Startup Settings ← Restart ← ثم اضغط رقم ٧.\r\n" +
+                "سيفتح البرنامج تلقائياً مرة واحدة فور تشغيل الويندوز.";
 
-            await SafeRestartHelper.RequestSafeRestartAsync(
+            bool restarted = await SafeRestartHelper.RequestSafeRestartAsync(
                 this, Icon, _darkMode, _arabicMode,
-                useBlueMenu,
+                true,
                 enReason,
                 arReason,
                 () => SystemTasks.RegisterOneTimeMobileResumeTaskAsync(Application.ExecutablePath, _logger),
                 _logger);
+            if (restarted) _exitingForSelfUpdate = true;
         }
 
         private async Task RunInstallMobileDriversFlowAsync()

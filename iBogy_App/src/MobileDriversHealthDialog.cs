@@ -20,27 +20,31 @@ namespace iBogy
         private readonly Color _cAmber  = Color.FromArgb(204, 120, 8);
         private readonly Color _cRed    = Color.FromArgb(196, 42, 42);
         private readonly Color _cTeal   = Color.FromArgb(18, 128, 144);
+        private readonly Color _cPurple = Color.FromArgb(106, 72, 186);
 
-        private Panel _summaryPanel, _progressPanel;
+        private Panel _summaryPanel, _toolsPanel, _progressPanel;
         private Color _summaryAccent;
         private Label _lblSummary;
         private Label _lblDlTitle, _lblDlPct, _lblInstTitle, _lblInstPct;
         private ProgressBar _pbDownload, _pbInstall;
         private Panel _listPanel;
-        private Button _btnFixAll, _btnRefresh, _btnClose;
+        private Button _btnSelAll, _btnSelClear, _btnSelSigned, _btnSelUnsigned, _btnFixMtp;
+        private Button _btnFixAll, _btnForceSelected, _btnRefresh, _btnClose;
         private List<SystemTasks.MobileDriverHealthItem> _items = new List<SystemTasks.MobileDriverHealthItem>();
+        private readonly Dictionary<string, CheckBox> _rowChecks = new Dictionary<string, CheckBox>(StringComparer.OrdinalIgnoreCase);
         private bool _busy = false;
         private bool _previewMode = false;
 
-        private Action<int, string> _dlHandler;
-        private Action<int> _progHandler;
-        private Action<string> _statusHandler;
-
         // Cached reusable row fonts (prevents HWND & GDI Font leaks on Refresh)
+        private readonly Font _fSecHdr   = new Font("Segoe UI Semibold", 8.9f, FontStyle.Bold);
         private readonly Font _fRowBadge = new Font("Segoe UI Semibold", 7.8f);
         private readonly Font _fRowName  = new Font("Segoe UI Semibold", 8.8f);
         private readonly Font _fRowDet   = new Font("Segoe UI", 7.8f);
         private readonly Font _fRowBtn   = new Font("Segoe UI Semibold", 8.0f);
+
+        private Action<int, string> _dlHandler;
+        private Action<int> _progHandler;
+        private Action<string> _statusHandler;
 
         public MobileDriversHealthDialog(string localDriversDir, AppConfig cfg, AppLogger logger, Icon appIcon, bool darkMode, bool arabicMode)
         {
@@ -60,8 +64,8 @@ namespace iBogy
             _cMuted  = darkMode ? Color.FromArgb(164, 172, 188) : Color.FromArgb(90, 98, 114);
             _cSlate  = darkMode ? Color.FromArgb(56, 60, 74) : Color.FromArgb(72, 78, 92);
 
-            const int formW = 860;
-            const int formH = 674;
+            const int formW = 900;
+            const int formH = 716;
 
             DoubleBuffered = true;
             Text = _ar ? "فحص حالة تعريفات صيانة الموبايل والإصلاح التلقائي" : "Mobile Software Drivers Health Check & Auto-Fix";
@@ -82,20 +86,20 @@ namespace iBogy
 
             hdr.Controls.Add(new Label
             {
-                Text = _ar ? "مجموعة تعريفات صيانة الموبايل الكاملة (v1 / v2 / v3) — فتح السيت أب مباشرة"
-                           : "All Mobile Tech Drivers Catalog (v1 / v2 / v3) — Interactive Setup Launcher",
+                Text = _ar ? "مجموعة تعريفات صيانة الموبايل الكاملة — التعريفات الموقّعة (Signed) وغير الموقّعة (Unsigned)"
+                           : "All Mobile Tech Drivers Catalog — Signed vs. Unsigned Sections & Silent Force Install",
                 UseMnemonic = false,
                 RightToLeft = _ar ? RightToLeft.Yes : RightToLeft.No,
                 TextAlign = ContentAlignment.MiddleLeft,
                 Location = new Point(16, 7),
                 Size = new Size(formW - 32, 25),
-                Font = new Font("Segoe UI Semibold", 11.4f),
+                Font = new Font("Segoe UI Semibold", 11.1f),
                 ForeColor = _cOrange
             });
             hdr.Controls.Add(new Label
             {
-                Text = _ar ? "فحص مباشر + جميع إصدارات ميدياتك وكوالكوم وسبريد وهواوي وروكشيب وسامسونج وآيفون وأندرويد وموتورولا (اضغط أي تعريف لفتح ملف التثبيت الخاص به)"
-                           : "Live health check + all merged MediaTek, Qualcomm, SPD, Huawei, Rockchip, Samsung, Apple, LibUSB, UsbDk, AllWinner, Google ADB & Motorola setups",
+                Text = _ar ? "حدّد التعريفات لإعادة التثبيت الإجباري الصامت، أو اختر الموقّعة فقط للعمل بدون تعطيل توقيع التعريفات، أو اضغط Fix MTP لإصلاح قراءة الموبايل"
+                           : "Check items for silent Force Install, select Signed Only to install without disabling Driver Signature, or click Fix MTP to repair file transfer",
                 UseMnemonic = false,
                 RightToLeft = _ar ? RightToLeft.Yes : RightToLeft.No,
                 TextAlign = ContentAlignment.MiddleLeft,
@@ -105,8 +109,8 @@ namespace iBogy
                 ForeColor = _cMuted
             });
 
-            // ---- Summary Banner ----
-            _summaryPanel = new Panel { Location = new Point(16, 68), Size = new Size(formW - 32, 40), BackColor = _cCard };
+            // ---- Summary Banner (y=68, h=38) ----
+            _summaryPanel = new Panel { Location = new Point(16, 68), Size = new Size(formW - 32, 38), BackColor = _cCard };
             _summaryPanel.Paint += (s, e) =>
             {
                 using (Pen p = new Pen(_cBorder, 1)) e.Graphics.DrawRectangle(p, 0, 0, _summaryPanel.Width - 1, _summaryPanel.Height - 1);
@@ -121,26 +125,63 @@ namespace iBogy
                 UseMnemonic = false,
                 RightToLeft = _ar ? RightToLeft.Yes : RightToLeft.No,
                 TextAlign = ContentAlignment.MiddleLeft,
-                Location = new Point(14, 6),
+                Location = new Point(14, 5),
                 Size = new Size(formW - 60, 28),
-                Font = new Font("Segoe UI Semibold", 9.1f),
+                Font = new Font("Segoe UI Semibold", 9.0f),
                 ForeColor = _cText
             };
             _summaryPanel.Controls.Add(_lblSummary);
 
-            // ---- Scrollable List Container ----
+            // ---- Selection & Quick Tools Bar (y=112, h=36) ----
+            _toolsPanel = new Panel { Location = new Point(16, 112), Size = new Size(formW - 32, 36), BackColor = _cCard };
+            _toolsPanel.Paint += (s, e) =>
+            {
+                using (Pen p = new Pen(_cBorder, 1)) e.Graphics.DrawRectangle(p, 0, 0, _toolsPanel.Width - 1, _toolsPanel.Height - 1);
+            };
+            Controls.Add(_toolsPanel);
+
+            int tw = _toolsPanel.Width;
+            if (_ar)
+            {
+                _btnSelAll      = MakeBtn("تحديد الكل",         tw - 134, 4, 126, 28, _cSlate,  8.1f);
+                _btnSelClear    = MakeBtn("إلغاء التحديد",      tw - 266, 4, 124, 28, _cSlate,  8.1f);
+                _btnSelSigned   = MakeBtn("تحديد الموقّعة فقط", tw - 422, 4, 148, 28, _cGreen,  8.1f);
+                _btnSelUnsigned = MakeBtn("غير الموقّعة فقط",   tw - 576, 4, 146, 28, _cAmber,  8.1f);
+                _btnFixMtp      = MakeBtn("Fix MTP (إصلاح الميديا)", 8,    4, 196, 28, _cPurple, 8.3f);
+            }
+            else
+            {
+                _btnSelAll      = MakeBtn("Select All",     8,        4, 114, 28, _cSlate,  8.1f);
+                _btnSelClear    = MakeBtn("Clear",          128,      4, 92,  28, _cSlate,  8.1f);
+                _btnSelSigned   = MakeBtn("Signed Only",    226,      4, 134, 28, _cGreen,  8.1f);
+                _btnSelUnsigned = MakeBtn("Unsigned Only",  366,      4, 142, 28, _cAmber,  8.1f);
+                _btnFixMtp      = MakeBtn("Fix MTP",        tw - 172, 4, 164, 28, _cPurple, 8.4f);
+            }
+            _toolsPanel.Controls.Add(_btnSelAll);
+            _toolsPanel.Controls.Add(_btnSelClear);
+            _toolsPanel.Controls.Add(_btnSelSigned);
+            _toolsPanel.Controls.Add(_btnSelUnsigned);
+            _toolsPanel.Controls.Add(_btnFixMtp);
+
+            _btnSelAll.Click      += (s, e) => ApplySelectionFilter(it => true);
+            _btnSelClear.Click    += (s, e) => ApplySelectionFilter(it => false);
+            _btnSelSigned.Click   += (s, e) => ApplySelectionFilter(it => it.IsSigned);
+            _btnSelUnsigned.Click += (s, e) => ApplySelectionFilter(it => !it.IsSigned);
+            _btnFixMtp.Click      += async (s, e) => await FixMtpAsync();
+
+            // ---- Scrollable List Container (y=154, h=394) ----
             _listPanel = new Panel
             {
-                Location = new Point(16, 114),
-                Size = new Size(formW - 32, 396),
+                Location = new Point(16, 154),
+                Size = new Size(formW - 32, 394),
                 BackColor = _cCard,
                 BorderStyle = BorderStyle.FixedSingle,
                 AutoScroll = true
             };
             Controls.Add(_listPanel);
 
-            // ---- Dual Live Progress Panel (Bar 1: Download | Bar 2: Install & Repair 0-100%) ----
-            _progressPanel = new Panel { Location = new Point(16, 518), Size = new Size(formW - 32, 92), BackColor = _cCard };
+            // ---- Dual Live Progress Panel (y=556, h=92) ----
+            _progressPanel = new Panel { Location = new Point(16, 556), Size = new Size(formW - 32, 92), BackColor = _cCard };
             _progressPanel.Paint += (s, e) =>
             {
                 using (Pen p = new Pen(_cBorder, 1)) e.Graphics.DrawRectangle(p, 0, 0, _progressPanel.Width - 1, _progressPanel.Height - 1);
@@ -153,7 +194,6 @@ namespace iBogy
             int barX = 14;
             int barW = pw - 28;
 
-            // Row 1: Download Progress
             _lblDlTitle = new Label
             {
                 Text = _ar ? "التحميل: جاهز" : "Download: Ready",
@@ -188,7 +228,6 @@ namespace iBogy
             _progressPanel.Controls.Add(_lblDlPct);
             _progressPanel.Controls.Add(_pbDownload);
 
-            // Row 2: Install & Repair Progress (proportional 0..100% across all selected drivers!)
             _lblInstTitle = new Label
             {
                 Text = _ar ? "التثبيت والإصلاح: جاهز" : "Install & Repair: Ready",
@@ -223,26 +262,31 @@ namespace iBogy
             _progressPanel.Controls.Add(_lblInstPct);
             _progressPanel.Controls.Add(_pbInstall);
 
-            // ---- Bottom Action Bar ----
+            // ---- Bottom Action Bar (y=658, h=42) ----
             if (_ar)
             {
-                _btnClose   = MakeBtn("إغلاق", 16, 620, 118, 40, _cOrange, 9.2f);
-                _btnRefresh = MakeBtn("إعادة الفحص", 146, 620, 150, 40, _cTeal, 9.0f);
-                _btnFixAll  = MakeBtn("إصلاح وتثبيت كل الناقص تلقائياً", 484, 620, 360, 40, _cGreen, 9.2f);
+                _btnClose         = MakeBtn("إغلاق",                       16,  658, 106, 42, _cSlate,  9.0f);
+                _btnRefresh       = MakeBtn("إعادة الفحص",                 130, 658, 134, 42, _cTeal,   8.9f);
+                _btnForceSelected = MakeBtn("تثبيت إجباري للمحدد (0)",     272, 658, 294, 42, _cOrange, 9.0f);
+                _btnFixAll        = MakeBtn("إصلاح كل الناقص تلقائياً",    574, 658, 310, 42, _cGreen,  9.0f);
             }
             else
             {
-                _btnFixAll  = MakeBtn("Auto-Fix All Missing / Broken", 16, 620, 360, 40, _cGreen, 9.2f);
-                _btnRefresh = MakeBtn("Refresh Check", 388, 620, 150, 40, _cTeal, 9.0f);
-                _btnClose   = MakeBtn("Close", formW - 134, 620, 118, 40, _cOrange, 9.2f);
+                _btnFixAll        = MakeBtn("Auto-Fix Missing / Broken",   16,          658, 310, 42, _cGreen,  9.0f);
+                _btnForceSelected = MakeBtn("Force Install Selected (0)",  334,         658, 294, 42, _cOrange, 9.0f);
+                _btnRefresh       = MakeBtn("Refresh Check",               636,         658, 134, 42, _cTeal,   8.9f);
+                _btnClose         = MakeBtn("Close",                       formW - 122, 658, 106, 42, _cSlate,  9.0f);
             }
             Controls.Add(_btnFixAll);
+            Controls.Add(_btnForceSelected);
             Controls.Add(_btnRefresh);
             Controls.Add(_btnClose);
 
+            _btnForceSelected.Enabled = false;
             _btnClose.Click += (s, e) => { if (!_busy) Close(); };
             _btnRefresh.Click += async (s, e) => { if (!_busy) await RefreshScanAsync(); };
             _btnFixAll.Click += async (s, e) => await FixAllMissingAsync();
+            _btnForceSelected.Click += async (s, e) => await ForceInstallSelectedAsync();
             CancelButton = _btnClose;
 
             WireLoggerProgress();
@@ -257,6 +301,7 @@ namespace iBogy
             {
                 UnwireLoggerProgress();
                 DisposeChildControls(_listPanel);
+                try { _fSecHdr.Dispose(); } catch { }
                 try { _fRowBadge.Dispose(); } catch { }
                 try { _fRowName.Dispose(); } catch { }
                 try { _fRowDet.Dispose(); } catch { }
@@ -470,10 +515,20 @@ namespace iBogy
         private void SetBusy(bool busy, string instStatus)
         {
             _busy = busy;
+            _btnSelAll.Enabled = !busy;
+            _btnSelClear.Enabled = !busy;
+            _btnSelSigned.Enabled = !busy;
+            _btnSelUnsigned.Enabled = !busy;
+            _btnFixMtp.Enabled = !busy;
             _btnFixAll.Enabled = !busy;
             _btnRefresh.Enabled = !busy;
             _btnClose.Enabled = !busy;
             _listPanel.Enabled = !busy;
+            if (busy)
+                _btnForceSelected.Enabled = false;
+            else
+                UpdateSelectionCountUi();
+
             if (!string.IsNullOrEmpty(instStatus))
             {
                 _lblInstTitle.RightToLeft = _ar ? RightToLeft.Yes : RightToLeft.No;
@@ -485,6 +540,40 @@ namespace iBogy
                 _pbDownload.Style = ProgressBarStyle.Continuous;
             }
             Cursor = busy ? Cursors.AppStarting : Cursors.Default;
+        }
+
+        private List<string> GetSelectedKeys()
+        {
+            List<string> keys = new List<string>();
+            foreach (SystemTasks.MobileDriverHealthItem it in _items)
+            {
+                CheckBox cb;
+                if (_rowChecks.TryGetValue(it.Key, out cb) && cb != null && cb.Checked)
+                    keys.Add(it.Key);
+            }
+            return keys;
+        }
+
+        private void UpdateSelectionCountUi()
+        {
+            int count = GetSelectedKeys().Count;
+            _btnForceSelected.Text = _ar
+                ? string.Format("تثبيت إجباري للمحدد ({0})", count)
+                : string.Format("Force Install Selected ({0})", count);
+            _btnForceSelected.Enabled = !_busy && (count > 0);
+            _btnForceSelected.Invalidate();
+        }
+
+        private void ApplySelectionFilter(Func<SystemTasks.MobileDriverHealthItem, bool> predicate)
+        {
+            if (_busy || predicate == null) return;
+            foreach (SystemTasks.MobileDriverHealthItem it in _items)
+            {
+                CheckBox cb;
+                if (_rowChecks.TryGetValue(it.Key, out cb) && cb != null)
+                    cb.Checked = predicate(it);
+            }
+            UpdateSelectionCountUi();
         }
 
         private async Task RefreshScanAsync()
@@ -520,19 +609,33 @@ namespace iBogy
                 SetBusy(false, "");
                 ResetProgressBars(
                     _ar ? "التحميل: جاهز" : "Download: Ready",
-                    _ar ? "التثبيت والإصلاح: جاهز — اختر تعريفاً أو اضغط إصلاح الكل" : "Install & Repair: Ready — pick any driver or click Auto-Fix All");
+                    _ar ? "التثبيت والإصلاح: جاهز — حدّد التعريفات أو اضغط تثبيت إجباري أو إصلاح الناقص" : "Install & Repair: Ready — check items for Force Install or Auto-Fix Missing");
             }
         }
 
         private void RenderList()
         {
+            // Preserve user's checked keys across refresh
+            HashSet<string> prevChecked = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (KeyValuePair<string, CheckBox> kv in _rowChecks)
+            {
+                if (kv.Value != null && kv.Value.Checked) prevChecked.Add(kv.Key);
+            }
+
             _listPanel.SuspendLayout();
             DisposeChildControls(_listPanel);
+            _rowChecks.Clear();
 
             int okCnt = 0, warnCnt = 0, missCnt = 0;
             HashSet<string> missingFamilies = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            List<SystemTasks.MobileDriverHealthItem> signedItems = new List<SystemTasks.MobileDriverHealthItem>();
+            List<SystemTasks.MobileDriverHealthItem> unsignedItems = new List<SystemTasks.MobileDriverHealthItem>();
+
             foreach (SystemTasks.MobileDriverHealthItem it in _items)
             {
+                if (it.IsSigned) signedItems.Add(it);
+                else unsignedItems.Add(it);
+
                 if (it.State == "OK") okCnt++;
                 else if (it.State == "WARN") { warnCnt++; missingFamilies.Add(string.IsNullOrEmpty(it.Family) ? it.Key : it.Family); }
                 else { missCnt++; missingFamilies.Add(string.IsNullOrEmpty(it.Family) ? it.Key : it.Family); }
@@ -545,110 +648,216 @@ namespace iBogy
             if (_ar)
             {
                 _lblSummary.Text = needFixCnt == 0
-                    ? string.Format("ممتاز! جميع تعريفات وخدمات الموبايل مثبّتة وتعمل سليم ({0} إصدار جاهز لفتح السيت أب في أي وقت)!", _items.Count)
-                    : string.Format("إجمالي الإصدارات: {0}  |  مثبّت: {1}  |  ناقص/يحتاج إصلاح: {2} فئة — اضغط أي تعريف لفتح السيت أب!", _items.Count, okCnt, needFixCnt);
+                    ? string.Format("جميع التعريفات مثبّتة ({0} موقّعة + {1} غير موقّعة) — حدّد أي تعريف واضغط تثبيت إجباري لإعادة تثبيته!", signedItems.Count, unsignedItems.Count)
+                    : string.Format("إجمالي: {0} ({1} موقّع / {2} غير موقّع)  |  مثبّت: {3}  |  ناقص/يحتاج إصلاح: {4} فئة", _items.Count, signedItems.Count, unsignedItems.Count, okCnt, needFixCnt);
                 _btnFixAll.Text = needFixCnt > 0
-                    ? string.Format("تثبيت وإصلاح كل الفئات الناقصة ({0})", needFixCnt)
+                    ? string.Format("إصلاح كل الفئات الناقصة ({0})", needFixCnt)
                     : "كل التعريفات مثبّتة وتعمل تمام!";
             }
             else
             {
                 _lblSummary.Text = needFixCnt == 0
-                    ? string.Format("All mobile driver families are installed & healthy ({0} setups ready to launch anytime)!", _items.Count)
-                    : string.Format("Total Setups: {0}  |  Installed: {1}  |  Missing/Repair Needed: {2} family(s) — Click any row to open Setup!", _items.Count, okCnt, needFixCnt);
+                    ? string.Format("All healthy ({0} Signed + {1} Unsigned) — check any drivers & click Force Install Selected anytime!", signedItems.Count, unsignedItems.Count)
+                    : string.Format("Total: {0} ({1} Signed / {2} Unsigned)  |  Installed: {3}  |  Missing/Repair Needed: {4} family(s)", _items.Count, signedItems.Count, unsignedItems.Count, okCnt, needFixCnt);
                 _btnFixAll.Text = needFixCnt > 0
-                    ? string.Format("Install / Repair Missing Families ({0})", needFixCnt)
+                    ? string.Format("Auto-Fix Missing Families ({0})", needFixCnt)
                     : "All Driver Families Healthy!";
             }
             _btnFixAll.Enabled = !_busy && (needFixCnt > 0);
             _btnFixAll.BackColor = (needFixCnt > 0) ? _cGreen : _cSlate;
 
             int rowW = _listPanel.Width - 30;
-            if (rowW < 760) rowW = 790;
+            if (rowW < 800) rowW = 830;
             int y = 4;
 
-            for (int i = 0; i < _items.Count; i++)
+            if (signedItems.Count > 0)
             {
-                SystemTasks.MobileDriverHealthItem item = _items[i];
-                Panel row = new Panel
-                {
-                    Location = new Point(4, y),
-                    Size = new Size(rowW, 46),
-                    BackColor = (i % 2 == 0) ? _cCard : _cRowAlt
-                };
-                row.Paint += (s, e) =>
-                {
-                    using (Pen p = new Pen(_cBorder, 1))
-                        e.Graphics.DrawLine(p, 0, row.Height - 1, row.Width, row.Height - 1);
-                };
+                y = AddSectionHeader(
+                    _ar
+                        ? string.Format("القسم الأول: التعريفات الموقّعة رسمياً (Signed) — تثبّت بدون تعطيل Driver Signature ({0})", signedItems.Count)
+                        : string.Format("Section 1: Officially Signed Drivers — Install directly without disabling Driver Signature ({0})", signedItems.Count),
+                    _cGreen, rowW, y);
+                for (int i = 0; i < signedItems.Count; i++)
+                    y = AddDriverRow(signedItems[i], i, rowW, y, prevChecked.Contains(signedItems[i].Key));
+            }
 
-                bool isOk = (item.State == "OK");
-                bool isWarn = (item.State == "WARN");
-                Color badgeCol = isOk ? _cGreen : (isWarn ? _cAmber : _cRed);
-                string badgeTxt = _ar
-                    ? (isOk ? "مثبّت ويعمل" : (isWarn ? "يحتاج إصلاح" : "غير مثبّت"))
-                    : (isOk ? "Installed / OK" : (isWarn ? "Needs Repair" : "Missing"));
-
-                int badgeX = _ar ? (rowW - 122) : 8;
-                int btnX   = _ar ? 8 : (rowW - 118);
-                int txtX   = _ar ? 126 : 132;
-                int txtW   = rowW - 256;
-
-                Label lblBadge = new Label
-                {
-                    Text = badgeTxt,
-                    UseMnemonic = false,
-                    RightToLeft = _ar ? RightToLeft.Yes : RightToLeft.No,
-                    TextAlign = ContentAlignment.MiddleCenter,
-                    Location = new Point(badgeX, 10),
-                    Size = new Size(114, 26),
-                    BackColor = badgeCol,
-                    ForeColor = Color.White,
-                    Font = _fRowBadge
-                };
-                row.Controls.Add(lblBadge);
-
-                Label lblName = new Label
-                {
-                    Text = _ar ? item.NameAr : item.NameEn,
-                    UseMnemonic = false,
-                    RightToLeft = _ar ? RightToLeft.Yes : RightToLeft.No,
-                    TextAlign = ContentAlignment.MiddleLeft,
-                    Location = new Point(txtX, 4),
-                    Size = new Size(txtW, 20),
-                    Font = _fRowName,
-                    ForeColor = _cText
-                };
-                row.Controls.Add(lblName);
-
-                Label lblDet = new Label
-                {
-                    Text = _ar ? item.DetailAr : item.DetailEn,
-                    UseMnemonic = false,
-                    RightToLeft = _ar ? RightToLeft.Yes : RightToLeft.No,
-                    TextAlign = ContentAlignment.MiddleLeft,
-                    Location = new Point(txtX, 24),
-                    Size = new Size(txtW, 18),
-                    Font = _fRowDet,
-                    ForeColor = isOk ? _cMuted : (isWarn ? (_dark ? Color.FromArgb(255, 198, 92) : _cAmber) : (_dark ? Color.FromArgb(255, 118, 112) : _cRed))
-                };
-                row.Controls.Add(lblDet);
-
-                string btnTxt = _ar
-                    ? (isOk ? "فتح السيت أب" : (isWarn ? "إصلاح الآن" : "تثبيت (سيت أب)"))
-                    : (isOk ? "Open Setup" : (isWarn ? "Repair Now" : "Install Setup"));
-                Color btnCol = isOk ? _cSlate : (isWarn ? _cOrange : _cGreen);
-
-                Button btnRow = MakeBtnWithFont(btnTxt, btnX, 9, 110, 28, btnCol, _fRowBtn);
-                SystemTasks.MobileDriverHealthItem captured = item;
-                btnRow.Click += async (s, e) => await FixSingleAsync(captured);
-                row.Controls.Add(btnRow);
-
-                _listPanel.Controls.Add(row);
-                y += 46;
+            if (unsignedItems.Count > 0)
+            {
+                y += 6;
+                y = AddSectionHeader(
+                    _ar
+                        ? string.Format("القسم الثاني: التعريفات غير الموقّعة / القديمة (Unsigned) — لو رفضها الويندوز فعّل F7 أولاً ({0})", unsignedItems.Count)
+                        : string.Format("Section 2: Unsigned / Legacy Drivers — Disable Driver Signature (F7) first if Windows blocks them ({0})", unsignedItems.Count),
+                    _cAmber, rowW, y);
+                for (int i = 0; i < unsignedItems.Count; i++)
+                    y = AddDriverRow(unsignedItems[i], i, rowW, y, prevChecked.Contains(unsignedItems[i].Key));
             }
 
             _listPanel.ResumeLayout();
+            UpdateSelectionCountUi();
+        }
+
+        private int AddSectionHeader(string title, Color accent, int rowW, int y)
+        {
+            Panel sec = new Panel
+            {
+                Location = new Point(4, y),
+                Size = new Size(rowW, 30),
+                BackColor = _dark ? Color.FromArgb(34, 38, 48) : Color.FromArgb(236, 240, 248)
+            };
+            sec.Paint += (s, e) =>
+            {
+                using (SolidBrush br = new SolidBrush(accent))
+                    e.Graphics.FillRectangle(br, _ar ? (sec.Width - 5) : 0, 0, 5, sec.Height);
+                using (Pen p = new Pen(_cBorder, 1))
+                    e.Graphics.DrawLine(p, 0, sec.Height - 1, sec.Width, sec.Height - 1);
+            };
+            sec.Controls.Add(new Label
+            {
+                Text = title,
+                UseMnemonic = false,
+                RightToLeft = _ar ? RightToLeft.Yes : RightToLeft.No,
+                TextAlign = ContentAlignment.MiddleLeft,
+                Location = new Point(_ar ? 10 : 12, 3),
+                Size = new Size(rowW - 22, 24),
+                Font = _fSecHdr,
+                ForeColor = accent
+            });
+            _listPanel.Controls.Add(sec);
+            return y + 32;
+        }
+
+        private int AddDriverRow(SystemTasks.MobileDriverHealthItem item, int indexInSec, int rowW, int y, bool isChecked)
+        {
+            Panel row = new Panel
+            {
+                Location = new Point(4, y),
+                Size = new Size(rowW, 46),
+                BackColor = (indexInSec % 2 == 0) ? _cCard : _cRowAlt
+            };
+            row.Paint += (s, e) =>
+            {
+                using (Pen p = new Pen(_cBorder, 1))
+                    e.Graphics.DrawLine(p, 0, row.Height - 1, row.Width, row.Height - 1);
+            };
+
+            bool isOk = (item.State == "OK");
+            bool isWarn = (item.State == "WARN");
+            Color badgeCol = isOk ? _cGreen : (isWarn ? _cAmber : _cRed);
+            string badgeTxt = _ar
+                ? (isOk ? "مثبّت ويعمل" : (isWarn ? "يحتاج إصلاح" : "غير مثبّت"))
+                : (isOk ? "Installed / OK" : (isWarn ? "Needs Repair" : "Missing"));
+
+            int chkX   = _ar ? (rowW - 26)  : 8;
+            int badgeX = _ar ? (rowW - 148) : 34;
+            int btnX   = _ar ? 8            : (rowW - 118);
+            int txtX   = _ar ? 126          : 156;
+            int txtW   = rowW - 282;
+
+            CheckBox cb = new CheckBox
+            {
+                Location = new Point(chkX, 13),
+                Size = new Size(20, 20),
+                Checked = isChecked,
+                BackColor = Color.Transparent,
+                Cursor = Cursors.Hand
+            };
+            cb.CheckedChanged += (s, e) => UpdateSelectionCountUi();
+            _rowChecks[item.Key] = cb;
+            row.Controls.Add(cb);
+
+            Label lblBadge = new Label
+            {
+                Text = badgeTxt,
+                UseMnemonic = false,
+                RightToLeft = _ar ? RightToLeft.Yes : RightToLeft.No,
+                TextAlign = ContentAlignment.MiddleCenter,
+                Location = new Point(badgeX, 10),
+                Size = new Size(114, 26),
+                BackColor = badgeCol,
+                ForeColor = Color.White,
+                Font = _fRowBadge
+            };
+            row.Controls.Add(lblBadge);
+
+            Label lblName = new Label
+            {
+                Text = _ar ? item.NameAr : item.NameEn,
+                UseMnemonic = false,
+                RightToLeft = _ar ? RightToLeft.Yes : RightToLeft.No,
+                TextAlign = ContentAlignment.MiddleLeft,
+                Location = new Point(txtX, 4),
+                Size = new Size(txtW, 20),
+                Font = _fRowName,
+                ForeColor = _cText
+            };
+            row.Controls.Add(lblName);
+
+            Label lblDet = new Label
+            {
+                Text = _ar ? item.DetailAr : item.DetailEn,
+                UseMnemonic = false,
+                RightToLeft = _ar ? RightToLeft.Yes : RightToLeft.No,
+                TextAlign = ContentAlignment.MiddleLeft,
+                Location = new Point(txtX, 24),
+                Size = new Size(txtW, 18),
+                Font = _fRowDet,
+                ForeColor = isOk ? _cMuted : (isWarn ? (_dark ? Color.FromArgb(255, 198, 92) : _cAmber) : (_dark ? Color.FromArgb(255, 118, 112) : _cRed))
+            };
+            row.Controls.Add(lblDet);
+
+            string btnTxt = _ar
+                ? (isOk ? "فتح السيت أب" : (isWarn ? "إصلاح الآن" : "تثبيت (سيت أب)"))
+                : (isOk ? "Open Setup" : (isWarn ? "Repair Now" : "Install Setup"));
+            Color btnCol = isOk ? _cSlate : (isWarn ? _cOrange : _cGreen);
+
+            Button btnRow = MakeBtnWithFont(btnTxt, btnX, 9, 110, 28, btnCol, _fRowBtn);
+            SystemTasks.MobileDriverHealthItem captured = item;
+            btnRow.Click += async (s, e) => await FixSingleAsync(captured);
+            row.Controls.Add(btnRow);
+
+            _listPanel.Controls.Add(row);
+            return y + 46;
+        }
+
+        private async Task FixMtpAsync()
+        {
+            if (_busy) return;
+            ResetProgressBars(
+                _ar ? "التحميل: غير مطلوب" : "Download: Not required",
+                _ar ? "جاري تشغيل Fix MTP لإصلاح تعريفات نقل الملفات..." : "Running Fix MTP (repairing Portable Device & USB transfer)...");
+            SetBusy(true, _ar ? "جاري إصلاح MTP..." : "Running Fix MTP...");
+            _pbInstall.Style = ProgressBarStyle.Marquee;
+            _pbInstall.MarqueeAnimationSpeed = 24;
+            _lblInstPct.Text = "...";
+            try
+            {
+                int fixes = await Task.Run(() => SystemTasks.RepairMtpConnectionAsync(_logger));
+                _pbInstall.Style = ProgressBarStyle.Continuous;
+                _pbInstall.Value = 100;
+                _lblInstPct.Text = "100%";
+                SetBusy(false, "");
+
+                string msgEn = string.Format(
+                    "Fix MTP completed ({0} repair(s) applied)!\r\n\r\n" +
+                    "Standard phone file transfer (MTP) drivers and USB services are restored without touching your flashing/service ports.\r\n\r\n" +
+                    "If a phone is currently plugged in, unplug and replug the USB cable once.", fixes);
+                string msgAr = string.Format(
+                    "تم تشغيل Fix MTP بنجاح (تم تطبيق {0} إصلاح)!\r\n\r\n" +
+                    "تم إصلاح تعريفات وخدمات نقل الملفات (MTP) بأمان بدون التأثير على بورتات السوفت وير.\r\n\r\n" +
+                    "لو الموبايل متوصل بالكابل حالياً، افصل الكابل ووصّله تاني.", fixes);
+
+                if (_ar)
+                    MessageBox.Show(msgAr, "Fix MTP — تم الإصلاح", MessageBoxButtons.OK, MessageBoxIcon.Information, MessageBoxDefaultButton.Button1, MessageBoxOptions.RtlReading | MessageBoxOptions.RightAlign);
+                else
+                    MessageBox.Show(msgEn, "Fix MTP Complete", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            }
+            catch (Exception ex)
+            {
+                if (_logger != null) _logger.Warn("Fix MTP error: " + ex.Message);
+                SetBusy(false, "");
+            }
+            await RefreshScanAsync();
         }
 
         private async Task FixSingleAsync(SystemTasks.MobileDriverHealthItem item)
@@ -656,13 +865,13 @@ namespace iBogy
             if (_busy || item == null) return;
             ResetProgressBars(
                 _ar ? "التحميل: جاري التجهيز..." : "Download: Preparing...",
-                _ar ? ("جاري تثبيت / إصلاح: " + item.NameAr + " ...") : ("Installing / repairing: " + item.NameEn + " ..."));
-            SetBusy(true, _ar ? ("جاري تثبيت / إصلاح: " + item.NameAr + " ...") : ("Installing / repairing: " + item.NameEn + " ..."));
+                _ar ? ("جاري فتح: " + item.NameAr + " ...") : ("Launching setup: " + item.NameEn + " ..."));
+            SetBusy(true, _ar ? ("جاري فتح: " + item.NameAr + " ...") : ("Launching setup: " + item.NameEn + " ..."));
             try
             {
                 bool forceReinstall = (item.State == "OK");
-                // Run completely off UI thread so UI stays 100% responsive with live progress bars!
-                await Task.Run(() => SystemTasks.RepairMobileDriversAsync(new List<string> { item.Key }, _localDriversDir, _cfg, _logger, forceReinstall));
+                // Single-row button keeps interactive setup wizard (silentMode: false)
+                await Task.Run(() => SystemTasks.RepairMobileDriversAsync(new List<string> { item.Key }, _localDriversDir, _cfg, _logger, forceReinstall, false));
                 _pbInstall.Value = 100;
                 _lblInstPct.Text = "100%";
             }
@@ -677,6 +886,40 @@ namespace iBogy
             await RefreshScanAsync();
         }
 
+        private async Task ForceInstallSelectedAsync()
+        {
+            if (_busy) return;
+            List<string> keys = GetSelectedKeys();
+            if (keys.Count == 0) return;
+
+            ResetProgressBars(
+                _ar ? "التحميل: جاري فحص الحزم المطلوبة..." : "Download: Checking required packs...",
+                _ar ? string.Format("جاري التثبيت الإجباري الصامت لـ {0} تعريف...", keys.Count) : string.Format("Silent Force Install for {0} selected item(s)...", keys.Count));
+            SetBusy(true, _ar
+                ? string.Format("جاري التثبيت الإجباري الصامت لـ {0} تعريف...", keys.Count)
+                : string.Format("Silent Force Install for {0} selected item(s)...", keys.Count));
+            try
+            {
+                int done = await Task.Run(() => SystemTasks.RepairMobileDriversAsync(keys, _localDriversDir, _cfg, _logger, true, true));
+                _pbInstall.Value = 100;
+                _lblInstPct.Text = "100%";
+                SetBusy(false, "");
+                await RefreshScanAsync();
+
+                string msgEn = string.Format("Silent Force Install finished for {0} / {1} selected item(s)!", done, keys.Count);
+                string msgAr = string.Format("تم التثبيت الإجباري الصامت بنجاح لـ {0} من أصل {1} تعريف محدد!", done, keys.Count);
+                if (_ar)
+                    MessageBox.Show(msgAr, "تثبيت إجباري للمحدد", MessageBoxButtons.OK, MessageBoxIcon.Information, MessageBoxDefaultButton.Button1, MessageBoxOptions.RtlReading | MessageBoxOptions.RightAlign);
+                else
+                    MessageBox.Show(msgEn, "Force Install Selected Complete", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            }
+            catch (Exception ex)
+            {
+                if (_logger != null) _logger.Warn("Force Install Selected error: " + ex.Message);
+                SetBusy(false, "");
+            }
+        }
+
         private async Task FixAllMissingAsync()
         {
             if (_busy) return;
@@ -689,7 +932,6 @@ namespace iBogy
                 if (it.IsPrimaryInFamily && seenFam.Add(fam))
                     keys.Add(it.Key);
             }
-            // Fallback in case a non-primary item was the only one in its family
             foreach (SystemTasks.MobileDriverHealthItem it in _items)
             {
                 if (it.State == "OK") continue;
@@ -701,14 +943,13 @@ namespace iBogy
 
             ResetProgressBars(
                 _ar ? "التحميل: جاري فحص الحزم المطلوبة..." : "Download: Checking required packs...",
-                _ar ? string.Format("جاري تثبيت وإصلاح {0} عنصر...", keys.Count) : string.Format("Installing & repairing {0} item(s)...", keys.Count));
+                _ar ? string.Format("جاري التثبيت والإصلاح الصامت لـ {0} عنصر...", keys.Count) : string.Format("Silent Installing & repairing {0} item(s)...", keys.Count));
             SetBusy(true, _ar
-                ? string.Format("جاري تثبيت وإصلاح {0} عنصر...", keys.Count)
-                : string.Format("Installing & repairing {0} item(s)...", keys.Count));
+                ? string.Format("جاري التثبيت والإصلاح الصامت لـ {0} عنصر...", keys.Count)
+                : string.Format("Silent Installing & repairing {0} item(s)...", keys.Count));
             try
             {
-                // Run completely off UI thread so Download & Install bars animate smoothly with ZERO Not Responding!
-                int done = await Task.Run(() => SystemTasks.RepairMobileDriversAsync(keys, _localDriversDir, _cfg, _logger));
+                int done = await Task.Run(() => SystemTasks.RepairMobileDriversAsync(keys, _localDriversDir, _cfg, _logger, false, true));
                 _pbInstall.Value = 100;
                 _lblInstPct.Text = "100%";
                 SetBusy(false, "");
