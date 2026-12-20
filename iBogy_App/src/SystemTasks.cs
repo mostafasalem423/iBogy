@@ -2966,6 +2966,187 @@ if ($p) { Write-Output ('CUR:' + $p.Version) } else { Write-Output 'NONE' }
             }
         }
 
+        private static string FindAdbExePath()
+        {
+            try
+            {
+                string defaultPath = @"C:\platform-tools\adb.exe";
+                if (File.Exists(defaultPath)) return defaultPath;
+                string pathEnv = Environment.GetEnvironmentVariable("PATH") ?? "";
+                foreach (string d in pathEnv.Split(';'))
+                {
+                    if (string.IsNullOrWhiteSpace(d)) continue;
+                    try
+                    {
+                        string cand = Path.Combine(d.Trim(), "adb.exe");
+                        if (File.Exists(cand)) return cand;
+                    }
+                    catch { }
+                }
+            }
+            catch { }
+            return null;
+        }
+
+        public static async Task<Tuple<bool, string, string>> RunSchoolTabletSetupAsync(AppLogger logger)
+        {
+            if (logger != null)
+                logger.SetStatus("Preparing School Tablet setup (ADB check) ...");
+
+            string adb = FindAdbExePath();
+            if (string.IsNullOrEmpty(adb))
+            {
+                bool online = await WaitInternetAsync(3);
+                if (online)
+                {
+                    if (logger != null) logger.Info("ADB not found locally — installing Google Platform Tools ...");
+                    await InstallGooglePlatformToolsDirectAsync(logger);
+                    adb = FindAdbExePath();
+                }
+            }
+            if (string.IsNullOrEmpty(adb))
+            {
+                string enErr = "ADB (adb.exe) was not found and could not be downloaded.\r\nConnect to the internet or install 'Google Android USB & ADB / Fastboot' from the Drivers Health Check first.";
+                string arErr = "أداة الاتصال (adb.exe) غير موجودة وتعذّر تحميلها.\r\nاتصل بالإنترنت أو ثبّت تعريف Google Android USB & ADB من شاشة فحص التعريفات أولاً.";
+                if (logger != null) logger.Warn("School Tablet aborted: adb.exe not found.");
+                return Tuple.Create(false, enErr, arErr);
+            }
+
+            if (logger != null) logger.SetStatus("Starting ADB server & checking connected tablet ...");
+            await NativeHelpers.RunProcessAsync(adb, "start-server", 25, null, null, true);
+            ProcResult devRes = await NativeHelpers.RunProcessAsync(adb, "devices", 20, null, null, true);
+
+            bool hasAuthorizedDevice = false;
+            bool hasUnauthorizedDevice = false;
+            bool pastHeader = false;
+            foreach (string raw in (devRes.StdOut ?? "").Split(new char[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries))
+            {
+                string line = raw.Trim();
+                if (line.StartsWith("List of devices", StringComparison.OrdinalIgnoreCase))
+                {
+                    pastHeader = true;
+                    continue;
+                }
+                if (!pastHeader) continue;
+                string[] parts = Regex.Split(line, @"\s+");
+                if (parts.Length >= 2)
+                {
+                    string st = parts[1].ToLowerInvariant();
+                    if (st == "device") hasAuthorizedDevice = true;
+                    else if (st == "unauthorized") hasUnauthorizedDevice = true;
+                }
+            }
+
+            if (!hasAuthorizedDevice)
+            {
+                if (hasUnauthorizedDevice)
+                {
+                    if (logger != null) logger.Warn("School Tablet aborted: device is unauthorized.");
+                    return Tuple.Create(
+                        false,
+                        "The tablet is connected, but USB Debugging is NOT authorized yet.\r\nLook at the tablet screen, check 'Always allow from this computer', tap 'Allow', and try again.",
+                        "التابلت متصل بالكمبيوتر، لكن لم تتم الموافقة على تصحيح أخطاء USB بعد.\r\nافتح شاشة التابلت، علّم على «السماح دائماً من هذا الكمبيوتر»، واضغط «سماح»، ثم أعد المحاولة.");
+                }
+                if (logger != null) logger.Warn("School Tablet aborted: no ADB device connected.");
+                return Tuple.Create(
+                    false,
+                    "No tablet detected via ADB.\r\nEnable USB Debugging on the tablet, plug in the USB cable, accept the authorization prompt, and try again.",
+                    "لم يتم العثور على أي تابلت متصل عبر ADB.\r\nفعّل خيار تصحيح أخطاء USB من خيارات المطور، وصّل الكابل، ووافق على الرسالة ثم أعد المحاولة.");
+            }
+
+            string[] packages = new string[]
+            {
+                "com.samsung.android.app.updatecenter",
+                "com.samsung.android.mapsagent",
+                "com.samsung.android.rampart",
+                "com.samsung.android.cidmanager",
+                "com.samsung.android.knox.attestation",
+                "com.samsung.android.sm.devicesecurity",
+                "com.samsung.android.app.omcagent",
+                "com.sec.android.app.samsungapps",
+                "com.samsung.android.knox.analytics.uploader",
+                "com.samsung.android.mdm",
+                "com.samsung.android.knox.kpecore",
+                "com.mygalaxy.service",
+                "com.samsung.android.knox.containercore",
+                "com.samsung.knox.securefolder",
+                "com.wssyncmldm",
+                "com.google.android.gms.supervision"
+            };
+
+            int removed = 0;
+            int alreadyAbsent = 0;
+            int failed = 0;
+
+            for (int i = 0; i < packages.Length; i++)
+            {
+                string pkg = packages[i];
+                if (logger != null)
+                {
+                    logger.SetStatus(string.Format("School Tablet [{0}/{1}]: Removing {2} ...", i + 1, packages.Length, pkg));
+                    logger.SetSubProgress((double)(i + 1) / (packages.Length + 3));
+                }
+                ProcResult r = await NativeHelpers.RunProcessAsync(adb, "shell pm uninstall --user 0 " + pkg, 25, null, null, true);
+                string combined = ((r.StdOut ?? "") + " " + (r.StdErr ?? "")).Trim();
+                if (combined.IndexOf("Success", StringComparison.OrdinalIgnoreCase) >= 0)
+                {
+                    removed++;
+                    if (logger != null) logger.Ok("  Removed: " + pkg);
+                }
+                else if (combined.IndexOf("not installed for 0", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                         combined.IndexOf("Unknown package", StringComparison.OrdinalIgnoreCase) >= 0)
+                {
+                    alreadyAbsent++;
+                    if (logger != null) logger.Info("  Already absent: " + pkg);
+                }
+                else
+                {
+                    failed++;
+                    if (logger != null) logger.Warn("  Could not remove " + pkg + (string.IsNullOrEmpty(combined) ? "" : (" (" + combined + ")")));
+                }
+            }
+
+            // Rename tablet to iBogy across global, secure & system settings
+            if (logger != null) logger.SetStatus("Renaming tablet to iBogy ...");
+            string[] renameCmds = new string[]
+            {
+                "shell settings put global device_name iBogy",
+                "shell settings put secure bluetooth_name iBogy",
+                "shell settings put system device_name iBogy"
+            };
+            int renameOk = 0;
+            foreach (string cmd in renameCmds)
+            {
+                ProcResult rr = await NativeHelpers.RunProcessAsync(adb, cmd, 20, null, null, true);
+                if (rr.ExitCode == 0) renameOk++;
+            }
+            if (logger != null)
+            {
+                logger.Ok(string.Format("School Tablet finished: {0} removed, {1} already absent, {2} skipped/failed | Renamed to iBogy ({3}/3 settings).", removed, alreadyAbsent, failed, renameOk));
+                logger.AddResult("School Tablet Setup", failed == 0 ? "OK" : "WARN", removed + " removed, renamed iBogy");
+                logger.SetSubProgress(1.0);
+            }
+
+            string enSummary = string.Format(
+                "School Tablet setup completed!\r\n\r\n" +
+                "- Packages removed: {0}\r\n" +
+                "- Already absent: {1}\r\n" +
+                "- Could not remove: {2}\r\n" +
+                "- Device name set to 'iBogy': {3}/3 settings\r\n\r\n" +
+                "Restart the tablet to apply all changes cleanly.",
+                removed, alreadyAbsent, failed, renameOk);
+            string arSummary = string.Format(
+                "تم تنفيذ إعداد تابلت المدرسة بنجاح!\r\n\r\n" +
+                "• حزم تم حذفها: {0}\r\n" +
+                "• غير موجودة مسبقاً: {1}\r\n" +
+                "• تعذّر حذفها: {2}\r\n" +
+                "• تسمية التابلت باسم iBogy: تم ({3}/3 إعدادات)\r\n\r\n" +
+                "أعد تشغيل التابلت لتطبيق التعديلات بالكامل.",
+                removed, alreadyAbsent, failed, renameOk);
+
+            return Tuple.Create(true, enSummary, arSummary);
+        }
+
         // =========================================================================
         // 14b. FIX USB MODE-SWITCH / RE-ENUMERATION ON MODDED WINDOWS
         //      (MTK Preloader -> BROM -> DA, Qualcomm EDL 9008, iPhone DFU -> Exploit)
@@ -4798,9 +4979,21 @@ Write-Output ('MTP_BOUNCED:' + $bounced)
                 }
                 catch { }
 
-                // 1b) Supplement from DriverStore\FileRepository (<25ms, 100% language-independent, catches legacy non-DCH INFs like Google android_winusb.inf & rockusb.inf!)
+                // 1b) Supplement ONLY explicit non-inbox 3rd-party phone INFs from DriverStore\FileRepository
+                //     (never dump all ~900 folders — stock Windows INFs like mtkmbim7_x64.inf/usb.inf/usbser.inf/qcwwan.inf caused false OK!)
                 try
                 {
+                    HashSet<string> allowedRepoInfs = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+                    {
+                        "android_winusb.inf",
+                        "androidusb.inf",
+                        "rockusb.inf",
+                        "usbvcom.inf",
+                        "usbdrv.inf",
+                        "sprdvcom.inf",
+                        "rdavcom.inf",
+                        "hw_usbvcom.inf"
+                    };
                     string repoDir = Path.Combine(Environment.SystemDirectory, @"DriverStore\FileRepository");
                     if (Directory.Exists(repoDir))
                     {
@@ -4810,6 +5003,7 @@ Write-Output ('MTP_BOUNCED:' + $bounced)
                             int infIdx = folder.IndexOf(".inf_", StringComparison.OrdinalIgnoreCase);
                             if (infIdx <= 0) continue;
                             string orig = folder.Substring(0, infIdx + 4);
+                            if (!allowedRepoInfs.Contains(orig)) continue;
                             string dedup = orig + "|FileRepo";
                             if (seen.Add(dedup))
                             {
@@ -4890,6 +5084,23 @@ Write-Output ('MTP_BOUNCED:' + $bounced)
             return hits;
         }
 
+        private static List<string> MatchPnpOrigInf(List<PnpDriverEntry> all, string regexPattern)
+        {
+            List<string> hits = new List<string>();
+            if (all == null) return hits;
+            Regex rx = new Regex(regexPattern, RegexOptions.IgnoreCase);
+            foreach (PnpDriverEntry e in all)
+            {
+                if (e.IsNonPhoneBus) continue;
+                string orig = e.OriginalName ?? "";
+                if (rx.IsMatch(orig))
+                {
+                    if (!hits.Contains(orig)) hits.Add(orig);
+                }
+            }
+            return hits;
+        }
+
         private static bool SysDriverFileExists(params string[] fileNames)
         {
             string dir = Path.Combine(Environment.SystemDirectory, "drivers");
@@ -4918,18 +5129,26 @@ Write-Output ('MTP_BOUNCED:' + $bounced)
 
         private static bool IsAdbExeAvailable()
         {
-            try
+            return !string.IsNullOrEmpty(FindAdbExePath());
+        }
+
+        private static MobileDriverHealthItem MakeVersionedDriverItem(
+            string key, string family, bool isPrimary, bool isSigned,
+            string nameEn, string nameAr, bool installed, bool needsEft)
+        {
+            return new MobileDriverHealthItem
             {
-                if (File.Exists(@"C:\platform-tools\adb.exe")) return true;
-                string pathEnv = Environment.GetEnvironmentVariable("PATH") ?? "";
-                foreach (string d in pathEnv.Split(';'))
-                {
-                    if (string.IsNullOrWhiteSpace(d)) continue;
-                    try { if (File.Exists(Path.Combine(d.Trim(), "adb.exe"))) return true; } catch { }
-                }
-            }
-            catch { }
-            return false;
+                Key = key,
+                Family = family,
+                IsPrimaryInFamily = isPrimary,
+                IsSigned = isSigned,
+                NameEn = nameEn,
+                NameAr = nameAr,
+                State = installed ? "OK" : "MISSING",
+                DetailEn = installed ? "Installed — click Open Setup to reinstall/run this version" : "Not installed — click Install Setup to launch installer",
+                DetailAr = installed ? "مثبّت — اضغط فتح السيت أب لإعادة تثبيت هذا الإصدار" : "غير مثبّت — اضغط تثبيت لفتح ملف السيت أب",
+                NeedsEftPack = needsEft
+            };
         }
 
         public static async Task<List<MobileDriverHealthItem>> CheckAllMobileDriversHealthAsync()
@@ -4938,59 +5157,50 @@ Write-Output ('MTP_BOUNCED:' + $bounced)
             OnlinePackageManager.ClearCaches();
             List<PnpDriverEntry> pnp = await EnumerateThirdPartyDriversAsync();
 
-            // --- Family checks (100% language-independent via DriverDatabase + FileRepository + System32\drivers + Services) ---
+            // --- Per-version accurate checks (14 Signed + 10 Unsigned = 24 total; zero shared family false-OKs!) ---
 
-            // 1) MediaTek (v1..v6 — all installers from merged packs)
-            bool mtkOk = MatchPnpDrivers(pnp, @"(mtk_usb|mtkcdc|mtk_cdc|mtkmbim|usb2ser|usbvcom|cdc-acm|oplus|mdmcpq|mdmtkr|mtk_sp|mediatek.*(usb|vcom|preloader|cdc|modem))").Count > 0
-                || SysDriverFileExists("usb2ser.sys", "mtk_usb.sys", "usbvcom.sys")
-                || OnlinePackageManager.TestInstalledName(@"(MediaTek.*(SP|USB|VCOM|Driver)|MTK.*Driver|OPLUS.*Driver)", "");
-            string mtkSt = mtkOk ? "OK" : "MISSING";
-            string mtkEn = mtkOk ? "MediaTek driver installed — click Open Setup to run this version" : "Not installed — click Install Setup to launch installer";
-            string mtkAr = mtkOk ? "تعريف ميدياتك مثبّت — اضغط فتح السيت أب لتشغيل هذا الإصدار" : "غير مثبّت — اضغط تثبيت لفتح ملف السيت أب";
-            items.Add(new MobileDriverHealthItem { Key = "mtk_v1", Family = "mtk", IsPrimaryInFamily = true,  IsSigned = true,  NameEn = "MediaTek v1 (QcomMtk 4.0.1.6)",     NameAr = "ميدياتك v1 (QcomMtk 4.0.1.6)",     State = mtkSt, DetailEn = mtkEn, DetailAr = mtkAr, NeedsEftPack = true });
-            items.Add(new MobileDriverHealthItem { Key = "mtk_v2", Family = "mtk", IsPrimaryInFamily = false, IsSigned = false, NameEn = "MediaTek v2 (Preloader Setup)",     NameAr = "ميدياتك v2 (Preloader)",           State = mtkSt, DetailEn = mtkEn, DetailAr = mtkAr, NeedsEftPack = true });
-            items.Add(new MobileDriverHealthItem { Key = "mtk_v3", Family = "mtk", IsPrimaryInFamily = false, IsSigned = false, NameEn = "MediaTek v3 (MTK SP Setup)",        NameAr = "ميدياتك v3 (MTK SP)",              State = mtkSt, DetailEn = mtkEn, DetailAr = mtkAr, NeedsEftPack = true });
-            items.Add(new MobileDriverHealthItem { Key = "mtk_v4", Family = "mtk", IsPrimaryInFamily = false, IsSigned = false, NameEn = "MediaTek v4 (Nokia MTK Serial)",    NameAr = "ميدياتك v4 (نوكيا MTK)",           State = mtkSt, DetailEn = mtkEn, DetailAr = mtkAr, NeedsEftPack = true });
-            items.Add(new MobileDriverHealthItem { Key = "mtk_v5", Family = "mtk", IsPrimaryInFamily = false, IsSigned = false, NameEn = "MediaTek v5 (VCOM / BROM)",         NameAr = "ميدياتك v5 (VCOM / BROM)",         State = mtkSt, DetailEn = mtkEn, DetailAr = mtkAr, NeedsEftPack = true });
-            items.Add(new MobileDriverHealthItem { Key = "mtk_v6", Family = "mtk", IsPrimaryInFamily = false, IsSigned = true,  NameEn = "MediaTek v6 (OPPO / MTK CDC)",      NameAr = "ميدياتك v6 (أوبو / MTK CDC)",      State = mtkSt, DetailEn = mtkEn, DetailAr = mtkAr, NeedsEftPack = true });
+            // 1) MediaTek (v1 Signed, v2..v6 Unsigned — verified Authenticode signatures)
+            bool mtkV1Ok = OnlinePackageManager.TestInstalledName(@"(OPLUS.*Driver|QcomMtk.*4\.)", "");
+            bool mtkV2Ok = OnlinePackageManager.TestInstalledName(@"(QcomMtk.*preloader|MediaTek.*Preloader)", "");
+            bool mtkV3Ok = OnlinePackageManager.TestInstalledName(@"(MediaTek SP Driver|MTK.*SP.*Driver)", "");
+            bool mtkV4Ok = OnlinePackageManager.TestInstalledName(@"(^USB Serial Port Driver|MTK_USB Serial)", "");
+            bool mtkV5Ok = MatchPnpOrigInf(pnp, @"^(usbvcom|mtk_usb)\.inf$").Count > 0 || SysDriverFileExists("usbvcom.sys", "mtk_usb.sys");
+            bool mtkV6Ok = MatchPnpOrigInf(pnp, @"^(cdc-acm|oplus).*\.inf$").Count > 0;
+            items.Add(MakeVersionedDriverItem("mtk_v1", "mtk", true,  true,  "MediaTek v1 (QcomMtk 4.0.1.6)",  "ميدياتك v1 (QcomMtk 4.0.1.6)",  mtkV1Ok, true));
+            items.Add(MakeVersionedDriverItem("mtk_v2", "mtk", false, false, "MediaTek v2 (Preloader Setup)",  "ميدياتك v2 (Preloader)",        mtkV2Ok, true));
+            items.Add(MakeVersionedDriverItem("mtk_v3", "mtk", false, false, "MediaTek v3 (MTK SP Setup)",     "ميدياتك v3 (MTK SP)",           mtkV3Ok, true));
+            items.Add(MakeVersionedDriverItem("mtk_v4", "mtk", false, false, "MediaTek v4 (Nokia MTK Serial)", "ميدياتك v4 (نوكيا MTK)",        mtkV4Ok, true));
+            items.Add(MakeVersionedDriverItem("mtk_v5", "mtk", false, false, "MediaTek v5 (VCOM / BROM)",      "ميدياتك v5 (VCOM / BROM)",      mtkV5Ok, true));
+            items.Add(MakeVersionedDriverItem("mtk_v6", "mtk", false, false, "MediaTek v6 (OPPO / MTK CDC)",   "ميدياتك v6 (أوبو / MTK CDC)",   mtkV6Ok, true));
 
-            // 2) Qualcomm (v1..v3)
-            bool qcOk = MatchPnpDrivers(pnp, @"(qcusb|qcser|qcfilter|qdbusb|qdloader|qu_usb_serial|qcmdm|qualcomm.*(hs-usb|qdloader|usb|serial|diagnostics))").Count > 0
-                || SysDriverFileExists("qcusbser.sys", "qcusbwwan.sys")
-                || OnlinePackageManager.TestInstalledName(@"(Qualcomm.*USB.*Driver|QDLoader|QUD)", "");
-            string qcSt = qcOk ? "OK" : "MISSING";
-            string qcEn = qcOk ? "Qualcomm driver installed — click Open Setup to run this version" : "Not installed — click Install Setup to launch installer";
-            string qcAr = qcOk ? "تعريف كوالكوم مثبّت — اضغط فتح السيت أب لتشغيل هذا الإصدار" : "غير مثبّت — اضغط تثبيت لفتح ملف السيت أب";
-            items.Add(new MobileDriverHealthItem { Key = "qualcomm_v1", Family = "qualcomm", IsPrimaryInFamily = false, IsSigned = true,  NameEn = "Qualcomm v1 (QDLoader 9008)",     NameAr = "كوالكوم v1 (QDLoader 9008)", State = qcSt, DetailEn = qcEn, DetailAr = qcAr, NeedsEftPack = true });
-            items.Add(new MobileDriverHealthItem { Key = "qualcomm_v2", Family = "qualcomm", IsPrimaryInFamily = true,  IsSigned = true,  NameEn = "Qualcomm v2 (QUD 10049.36)",      NameAr = "كوالكوم v2 (QUD 10049)",     State = qcSt, DetailEn = qcEn, DetailAr = qcAr, NeedsEftPack = true });
-            items.Add(new MobileDriverHealthItem { Key = "qualcomm_v3", Family = "qualcomm", IsPrimaryInFamily = false, IsSigned = false, NameEn = "Qualcomm v3 (EFT All-in-One)",    NameAr = "كوالكوم v3 (EFT شامل)",      State = qcSt, DetailEn = qcEn, DetailAr = qcAr, NeedsEftPack = true });
+            // 2) Qualcomm (v1, v2, v3 — all verified Signed)
+            bool qcV1Ok = OnlinePackageManager.TestInstalledName(@"QDLoader HS-USB Driver", "");
+            bool qcV2Ok = OnlinePackageManager.TestInstalledName(@"Qualcomm USB Drivers For Windows", "");
+            bool qcV3Ok = OnlinePackageManager.TestInstalledName(@"(QualcommDrivers|Qualcomm.*EFT)", "");
+            items.Add(MakeVersionedDriverItem("qualcomm_v1", "qualcomm", false, true, "Qualcomm v1 (QDLoader 9008)",  "كوالكوم v1 (QDLoader 9008)", qcV1Ok, true));
+            items.Add(MakeVersionedDriverItem("qualcomm_v2", "qualcomm", true,  true, "Qualcomm v2 (QUD 10049.36)",   "كوالكوم v2 (QUD 10049)",     qcV2Ok, true));
+            items.Add(MakeVersionedDriverItem("qualcomm_v3", "qualcomm", false, true, "Qualcomm v3 (EFT All-in-One)", "كوالكوم v3 (EFT شامل)",      qcV3Ok, true));
 
-            // 3) SPD / Unisoc (v1..v3)
-            bool spdOk = MatchPnpDrivers(pnp, @"(sprdvcom|sprdvmdm|sprdadb|rdavcom|unisoc|spreadtrum)").Count > 0
-                || SysDriverFileExists("sprdvcom.sys", "sprdvmdm.sys", "rdavcom.sys");
-            string spdSt = spdOk ? "OK" : "MISSING";
-            string spdEn = spdOk ? "SPD / Unisoc driver installed — click Open Setup to run this version" : "Not installed — click Install Setup to launch installer";
-            string spdAr = spdOk ? "تعريف سبريد مثبّت — اضغط فتح السيت أب لتشغيل هذا الإصدار" : "غير مثبّت — اضغط تثبيت لفتح ملف السيت أب";
-            items.Add(new MobileDriverHealthItem { Key = "spd_v1", Family = "spd", IsPrimaryInFamily = true,  IsSigned = true,  NameEn = "SPD / Unisoc v1 (R4.24.2705)",  NameAr = "سبريد ويونيسوك v1 (R4.24.2705)", State = spdSt, DetailEn = spdEn, DetailAr = spdAr, NeedsEftPack = true });
-            items.Add(new MobileDriverHealthItem { Key = "spd_v2", Family = "spd", IsPrimaryInFamily = false, IsSigned = false, NameEn = "SPD / Unisoc v2 (EFT Setup)",   NameAr = "سبريد ويونيسوك v2 (EFT)",        State = spdSt, DetailEn = spdEn, DetailAr = spdAr, NeedsEftPack = true });
-            items.Add(new MobileDriverHealthItem { Key = "spd_v3", Family = "spd", IsPrimaryInFamily = false, IsSigned = false, NameEn = "SPD / Unisoc v3 (Nokia SPD)",   NameAr = "سبريد ويونيسوك v3 (نوكيا SPD)",  State = spdSt, DetailEn = spdEn, DetailAr = spdAr, NeedsEftPack = true });
+            // 3) SPD / Unisoc (v1 & v2 Signed, v3 Unsigned)
+            bool spdV1Ok = MatchPnpOrigInf(pnp, @"^(sprdvcom|rdavcom)\.inf$").Count > 0 || SysDriverFileExists("sprdvcom.sys", "rdavcom.sys");
+            bool spdV2Ok = MatchPnpOrigInf(pnp, @"^sprdvmdm\.inf$").Count > 0 || SysDriverFileExists("sprdvmdm.sys");
+            bool spdV3Ok = MatchPnpOrigInf(pnp, @"^sprdadb\.inf$").Count > 0;
+            items.Add(MakeVersionedDriverItem("spd_v1", "spd", true,  true,  "SPD / Unisoc v1 (R4.24.2705)", "سبريد ويونيسوك v1 (R4.24.2705)", spdV1Ok, true));
+            items.Add(MakeVersionedDriverItem("spd_v2", "spd", false, true,  "SPD / Unisoc v2 (EFT Setup)",  "سبريد ويونيسوك v2 (EFT)",        spdV2Ok, true));
+            items.Add(MakeVersionedDriverItem("spd_v3", "spd", false, false, "SPD / Unisoc v3 (Nokia SPD)",  "سبريد ويونيسوك v3 (نوكيا SPD)",  spdV3Ok, true));
 
-            // 4) Huawei (v1..v2)
-            bool hwOk = MatchPnpDrivers(pnp, @"(hw_usbvcom|hw_quser|hw_goadb|hw_gohdb|hw_usbdev|ew_usbccgpfilter|huawei)").Count > 0
+            // 4) Huawei (v1 Signed, v2 Unsigned)
+            bool hwV1Ok = OnlinePackageManager.TestInstalledName(@"HiSuite", "");
+            bool hwV2Ok = MatchPnpOrigInf(pnp, @"^(hw_usbvcom|hw_quser|hw_cdcacm|ew_usbccgpfilter)\.inf$").Count > 0
                 || SysDriverFileExists("hw_usbvcom.sys", "hw_quusbmdm.sys", "ew_usbccgpfilter.sys");
-            string hwSt = hwOk ? "OK" : "MISSING";
-            string hwEn = hwOk ? "Huawei driver installed — click Open Setup to run this version" : "Not installed — click Install Setup to launch installer";
-            string hwAr = hwOk ? "تعريف هواوي مثبّت — اضغط فتح السيت أب لتشغيل هذا الإصدار" : "غير مثبّت — اضغط تثبيت لفتح ملف السيت أب";
-            items.Add(new MobileDriverHealthItem { Key = "huawei_v1", Family = "huawei", IsPrimaryInFamily = false, IsSigned = true,  NameEn = "Huawei v1 (HiSuite USB Setup)", NameAr = "هواوي v1 (HiSuite)",     State = hwSt, DetailEn = hwEn, DetailAr = hwAr, NeedsEftPack = true });
-            items.Add(new MobileDriverHealthItem { Key = "huawei_v2", Family = "huawei", IsPrimaryInFamily = true,  IsSigned = false, NameEn = "Huawei v2 (USB COM 1.0 Setup)", NameAr = "هواوي v2 (USB COM 1.0)", State = hwSt, DetailEn = hwEn, DetailAr = hwAr, NeedsEftPack = true });
+            items.Add(MakeVersionedDriverItem("huawei_v1", "huawei", false, true,  "Huawei v1 (HiSuite USB Setup)", "هواوي v1 (HiSuite)",     hwV1Ok, true));
+            items.Add(MakeVersionedDriverItem("huawei_v2", "huawei", true,  false, "Huawei v2 (USB COM 1.0 Setup)", "هواوي v2 (USB COM 1.0)", hwV2Ok, true));
 
-            // 5) Rockchip (v1..v2)
-            bool rkOk = MatchPnpDrivers(pnp, @"rockusb|rockchip").Count > 0 || SysDriverFileExists("rockusb.sys");
-            string rkSt = rkOk ? "OK" : "MISSING";
-            string rkEn = rkOk ? "Rockchip driver installed — click Open Setup to run this version" : "Not installed — click Install Setup to launch installer";
-            string rkAr = rkOk ? "تعريف روكشيب مثبّت — اضغط فتح السيت أب لتشغيل هذا الإصدار" : "غير مثبّت — اضغط تثبيت لفتح ملف السيت أب";
-            items.Add(new MobileDriverHealthItem { Key = "rockchip_v1", Family = "rockchip", IsPrimaryInFamily = false, IsSigned = false, NameEn = "Rockchip v1 (Driver Assistant 4.1)",   NameAr = "روكشيب v1 (إصدار 4.1)",   State = rkSt, DetailEn = rkEn, DetailAr = rkAr, NeedsEftPack = true });
-            items.Add(new MobileDriverHealthItem { Key = "rockchip_v2", Family = "rockchip", IsPrimaryInFamily = true,  IsSigned = true,  NameEn = "Rockchip v2 (Driver Assistant 5.1.1)", NameAr = "روكشيب v2 (إصدار 5.1.1)", State = rkSt, DetailEn = rkEn, DetailAr = rkAr, NeedsEftPack = true });
+            // 5) Rockchip (v1 & v2 — both verified Unsigned)
+            bool rkV1Ok = OnlinePackageManager.TestInstalledName(@"(DriverAssitant.*4\.|Rockchip.*4\.)", "");
+            bool rkV2Ok = MatchPnpOrigInf(pnp, @"^rockusb\.inf$").Count > 0 || SysDriverFileExists("rockusb.sys");
+            items.Add(MakeVersionedDriverItem("rockchip_v1", "rockchip", false, false, "Rockchip v1 (Driver Assistant 4.1)",   "روكشيب v1 (إصدار 4.1)",   rkV1Ok, true));
+            items.Add(MakeVersionedDriverItem("rockchip_v2", "rockchip", true,  false, "Rockchip v2 (Driver Assistant 5.1.1)", "روكشيب v2 (إصدار 5.1.1)", rkV2Ok, true));
 
             // 6) Samsung (Smart Switch USB)
             {
@@ -5055,13 +5265,13 @@ Write-Output ('MTP_BOUNCED:' + $bounced)
                 });
             }
 
-            // 8) LibUSB-Win32 Filter Driver
+            // 8) LibUSB-Win32 Filter Driver (Microsoft WHQL Signed)
             {
                 ServiceControllerStatus st; ServiceStartMode sm;
                 bool ok = SysDriverFileExists("libusb0.sys") || TryGetServiceState("libusb0", out st, out sm) || OnlinePackageManager.TestInstalledName(@"LibUSB-Win32", "");
                 items.Add(new MobileDriverHealthItem
                 {
-                    Key = "libusb", Family = "libusb", IsPrimaryInFamily = true, IsSigned = false,
+                    Key = "libusb", Family = "libusb", IsPrimaryInFamily = true, IsSigned = true,
                     NameEn = "LibUSB-Win32 Filter Driver",
                     NameAr = "تعريف فلتر التوصيل (LibUSB)",
                     State = ok ? "OK" : "MISSING",
@@ -5101,7 +5311,7 @@ Write-Output ('MTP_BOUNCED:' + $bounced)
 
             // 10) AllWinner USB Driver
             {
-                bool hasAw = MatchPnpDrivers(pnp, @"usbdrv\.inf|allwinner").Count > 0 || SysDriverFileExists("usbdrv_AMD64.sys", "usbdrv.sys");
+                bool hasAw = MatchPnpOrigInf(pnp, @"^usbdrv\.inf$").Count > 0 || SysDriverFileExists("usbdrv_AMD64.sys", "usbdrv.sys");
                 items.Add(new MobileDriverHealthItem
                 {
                     Key = "allwinner", Family = "allwinner", IsPrimaryInFamily = true, IsSigned = false,
@@ -5404,8 +5614,11 @@ Write-Output ('MTP_BOUNCED:' + $bounced)
                         NativeHelpers.ResolveSystemTool("msiexec.exe"),
                         string.Format("/i \"{0}\" /qn /norestart REBOOT=ReallySuppress", setupPath),
                         600, logger, label, false);
-                    bool ok = (r.ExitCode == 0 || r.ExitCode == 3010 || r.ExitCode == 1641 || r.ExitCode == 1638 || r.ExitCode == 1603);
-                    if (ok && logger != null) logger.Ok(label + " silent MSI completed (" + fn + ").");
+                    bool ok = (r.ExitCode == 0 || r.ExitCode == 3010 || r.ExitCode == 1641 || r.ExitCode == 1638);
+                    if (ok && logger != null)
+                        logger.Ok(label + " silent MSI completed (" + fn + ").");
+                    else if (!ok && logger != null)
+                        logger.Warn(label + " silent MSI failed (" + fn + ", exit " + r.ExitCode + ")" + (r.ExitCode == 1603 ? " — blocked or fatal MSI error (if unsigned driver, disable Driver Signature via F7 first)." : "."));
                     return ok;
                 }
 

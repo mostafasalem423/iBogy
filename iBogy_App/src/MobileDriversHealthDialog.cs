@@ -34,6 +34,7 @@ namespace iBogy
         private readonly Dictionary<string, CheckBox> _rowChecks = new Dictionary<string, CheckBox>(StringComparer.OrdinalIgnoreCase);
         private bool _busy = false;
         private bool _previewMode = false;
+        private bool _sigDisabledNow = false;
 
         // Cached reusable row fonts (prevents HWND & GDI Font leaks on Refresh)
         private readonly Font _fSecHdr   = new Font("Segoe UI Semibold", 8.9f, FontStyle.Bold);
@@ -588,7 +589,14 @@ namespace iBogy
             try
             {
                 // Run completely off UI thread so window NEVER says Not Responding!
-                _items = await Task.Run(() => SystemTasks.CheckAllMobileDriversHealthAsync());
+                Tuple<List<SystemTasks.MobileDriverHealthItem>, bool> scan = await Task.Run(async () =>
+                {
+                    List<SystemTasks.MobileDriverHealthItem> list = await SystemTasks.CheckAllMobileDriversHealthAsync();
+                    SystemTasks.DriverSigStatus sigSt = await SystemTasks.CheckDriverSignatureStatusAsync();
+                    return Tuple.Create(list, sigSt != null && sigSt.IsDisabledActive);
+                });
+                _items = scan.Item1;
+                _sigDisabledNow = scan.Item2;
                 RenderList();
                 if (_logger != null)
                 {
@@ -627,7 +635,8 @@ namespace iBogy
             _rowChecks.Clear();
 
             int okCnt = 0, warnCnt = 0, missCnt = 0;
-            HashSet<string> missingFamilies = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            HashSet<string> okFamilies = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            HashSet<string> allFamilies = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             List<SystemTasks.MobileDriverHealthItem> signedItems = new List<SystemTasks.MobileDriverHealthItem>();
             List<SystemTasks.MobileDriverHealthItem> unsignedItems = new List<SystemTasks.MobileDriverHealthItem>();
 
@@ -636,9 +645,24 @@ namespace iBogy
                 if (it.IsSigned) signedItems.Add(it);
                 else unsignedItems.Add(it);
 
-                if (it.State == "OK") okCnt++;
-                else if (it.State == "WARN") { warnCnt++; missingFamilies.Add(string.IsNullOrEmpty(it.Family) ? it.Key : it.Family); }
-                else { missCnt++; missingFamilies.Add(string.IsNullOrEmpty(it.Family) ? it.Key : it.Family); }
+                string fam = string.IsNullOrEmpty(it.Family) ? it.Key : it.Family;
+                allFamilies.Add(fam);
+
+                if (it.State == "OK")
+                {
+                    okCnt++;
+                    okFamilies.Add(fam);
+                }
+                else if (it.State == "WARN") { warnCnt++; }
+                else { missCnt++; }
+            }
+
+            // A family only counts as missing when ZERO items in that family are OK
+            HashSet<string> missingFamilies = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (string fam in allFamilies)
+            {
+                if (!okFamilies.Contains(fam))
+                    missingFamilies.Add(fam);
             }
 
             int needFixCnt = missingFamilies.Count;
@@ -648,20 +672,24 @@ namespace iBogy
             if (_ar)
             {
                 _lblSummary.Text = needFixCnt == 0
-                    ? string.Format("جميع التعريفات مثبّتة ({0} موقّعة + {1} غير موقّعة) — حدّد أي تعريف واضغط تثبيت إجباري لإعادة تثبيته!", signedItems.Count, unsignedItems.Count)
-                    : string.Format("إجمالي: {0} ({1} موقّع / {2} غير موقّع)  |  مثبّت: {3}  |  ناقص/يحتاج إصلاح: {4} فئة", _items.Count, signedItems.Count, unsignedItems.Count, okCnt, needFixCnt);
+                    ? (missCnt == 0 && warnCnt == 0
+                        ? string.Format("جميع التعريفات مثبّتة ({0} موقّعة + {1} غير موقّعة) — حدّد أي تعريف واضغط تثبيت إجباري!", signedItems.Count, unsignedItems.Count)
+                        : string.Format("كل الفئات الأساسية مثبّتة  |  مثبّت: {0}  |  إصدارات غير مثبّتة: {1} (اختر أي إصدار للتثبيت الإجباري)", okCnt, missCnt + warnCnt))
+                    : string.Format("إجمالي: {0} ({1} موقّع / {2} غير موقّع)  |  مثبّت: {3}  |  غير مثبّت: {4} ({5} فئة ناقصة)", _items.Count, signedItems.Count, unsignedItems.Count, okCnt, missCnt + warnCnt, needFixCnt);
                 _btnFixAll.Text = needFixCnt > 0
                     ? string.Format("إصلاح كل الفئات الناقصة ({0})", needFixCnt)
-                    : "كل التعريفات مثبّتة وتعمل تمام!";
+                    : "كل الفئات الأساسية مثبّتة!";
             }
             else
             {
                 _lblSummary.Text = needFixCnt == 0
-                    ? string.Format("All healthy ({0} Signed + {1} Unsigned) — check any drivers & click Force Install Selected anytime!", signedItems.Count, unsignedItems.Count)
-                    : string.Format("Total: {0} ({1} Signed / {2} Unsigned)  |  Installed: {3}  |  Missing/Repair Needed: {4} family(s)", _items.Count, signedItems.Count, unsignedItems.Count, okCnt, needFixCnt);
+                    ? (missCnt == 0 && warnCnt == 0
+                        ? string.Format("All healthy ({0} Signed + {1} Unsigned) — check any drivers & click Force Install Selected anytime!", signedItems.Count, unsignedItems.Count)
+                        : string.Format("All core families installed  |  OK: {0}  |  Not installed: {1} optional version(s) (check to Force Install)", okCnt, missCnt + warnCnt))
+                    : string.Format("Total: {0} ({1} Signed / {2} Unsigned)  |  OK: {3}  |  Missing: {4} ({5} missing family(s))", _items.Count, signedItems.Count, unsignedItems.Count, okCnt, missCnt + warnCnt, needFixCnt);
                 _btnFixAll.Text = needFixCnt > 0
                     ? string.Format("Auto-Fix Missing Families ({0})", needFixCnt)
-                    : "All Driver Families Healthy!";
+                    : "All Core Driver Families Healthy!";
             }
             _btnFixAll.Enabled = !_busy && (needFixCnt > 0);
             _btnFixAll.BackColor = (needFixCnt > 0) ? _cGreen : _cSlate;
@@ -684,11 +712,14 @@ namespace iBogy
             if (unsignedItems.Count > 0)
             {
                 y += 6;
-                y = AddSectionHeader(
-                    _ar
-                        ? string.Format("القسم الثاني: التعريفات غير الموقّعة / القديمة (Unsigned) — لو رفضها الويندوز فعّل F7 أولاً ({0})", unsignedItems.Count)
-                        : string.Format("Section 2: Unsigned / Legacy Drivers — Disable Driver Signature (F7) first if Windows blocks them ({0})", unsignedItems.Count),
-                    _cAmber, rowW, y);
+                string unsignedHdr = _ar
+                    ? (_sigDisabledNow
+                        ? string.Format("القسم الثاني: غير الموقّعة (Unsigned) ({0}) — جاهز (التوقيع معطّل الآن)", unsignedItems.Count)
+                        : string.Format("القسم الثاني: غير الموقّعة (Unsigned) ({0}) — تحذير: الحماية مفعّلة — استخدم F7 أولاً", unsignedItems.Count))
+                    : (_sigDisabledNow
+                        ? string.Format("Section 2: Unsigned / Legacy Drivers ({0}) — Ready (Signature Enforcement OFF)", unsignedItems.Count)
+                        : string.Format("Section 2: Unsigned / Legacy Drivers ({0}) — Warning: Signature Enforcement ON — use F7 first", unsignedItems.Count));
+                y = AddSectionHeader(unsignedHdr, _sigDisabledNow ? _cGreen : _cAmber, rowW, y);
                 for (int i = 0; i < unsignedItems.Count; i++)
                     y = AddDriverRow(unsignedItems[i], i, rowW, y, prevChecked.Contains(unsignedItems[i].Key));
             }
@@ -923,12 +954,20 @@ namespace iBogy
         private async Task FixAllMissingAsync()
         {
             if (_busy) return;
+            HashSet<string> okFam = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (SystemTasks.MobileDriverHealthItem it in _items)
+            {
+                if (it.State == "OK")
+                    okFam.Add(string.IsNullOrEmpty(it.Family) ? it.Key : it.Family);
+            }
+
             List<string> keys = new List<string>();
             HashSet<string> seenFam = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             foreach (SystemTasks.MobileDriverHealthItem it in _items)
             {
                 if (it.State == "OK") continue;
                 string fam = string.IsNullOrEmpty(it.Family) ? it.Key : it.Family;
+                if (okFam.Contains(fam)) continue;
                 if (it.IsPrimaryInFamily && seenFam.Add(fam))
                     keys.Add(it.Key);
             }
@@ -936,6 +975,7 @@ namespace iBogy
             {
                 if (it.State == "OK") continue;
                 string fam = string.IsNullOrEmpty(it.Family) ? it.Key : it.Family;
+                if (okFam.Contains(fam)) continue;
                 if (seenFam.Add(fam))
                     keys.Add(it.Key);
             }

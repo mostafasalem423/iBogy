@@ -1898,24 +1898,27 @@ namespace iBogy
             NewBilingualBodyLabel(cardSig,
                 "Windows blocks older unsigned phone drivers by default.\r\n\r\nClick the orange button below to restart into the blue startup menu (press number 7) so Windows allows them — iBOGY will reopen once automatically after Windows starts.",
                 "بيمنع الويندوز تثبيت بعض تعريفات صيانة الموبايل القديمة افتراضياً.\r\n\r\nاضغط الزرار البرتقالي بالأسفل للدخول لشاشة الإقلاع الزرقاء (واضغط رقم ٧)، وسيفتح البرنامج تلقائياً مرة واحدة بعد تشغيل الويندوز لإكمال التثبيت.",
-                12, 30, 292, 124, 8.1f);
+                12, 26, 292, 110, 7.9f);
 
-            Button btnTabDisSig = NewBilingualButton(cardSig, "Disable Driver Signature & Auto-Reopen", "تعطيل توقيع التعريفات والفتح التلقائي", 14, 160, 288, 36, cOrangeDeep, 8.3f, false,
+            Button btnTabDisSig = NewBilingualButton(cardSig, "Disable Driver Signature & Auto-Reopen", "تعطيل توقيع التعريفات والفتح التلقائي", 14, 142, 288, 34, cOrangeDeep, 8.2f, false,
                 "Prepares Windows, sets iBOGY to reopen once after restart, and takes you to the blue startup screen (press number 7).",
                 "يجهّز النظام ويضبط فتح البرنامج تلقائياً لمرة واحدة، ثم يحوّلك لشاشة الإقلاع الزرقاء للضغط على رقم ٧.");
-            Button btnTabF7 = NewBilingualButton(cardSig, "Reboot to Blue Startup Menu Only", "الدخول لشاشة الإقلاع الزرقاء فقط", 14, 202, 288, 34, cPurple, 8.3f, false,
+            Button btnTabF7 = NewBilingualButton(cardSig, "Reboot to Blue Startup Menu Only", "الدخول لشاشة الإقلاع الزرقاء فقط", 14, 182, 288, 32, cPurple, 8.2f, false,
                 "Restarts straight into the blue Windows startup menu ONLY without changing settings or auto-reopening iBOGY.",
                 "إعادة التشغيل للدخول إلى شاشة الإقلاع الزرقاء فقط بدون تعديل أي إعدادات أو فتح تلقائي للبرنامج.");
-            Button btnTabOffTest = NewBilingualButton(cardSig, "Restore Default Driver Protection", "إرجاع حماية التعريفات وإخفاء وضع الاختبار", 14, 242, 288, 32, cGreen, 8.2f, false,
+            Button btnTabOffTest = NewBilingualButton(cardSig, "Restore Default Driver Protection", "إرجاع حماية التعريفات وإخفاء وضع الاختبار", 14, 220, 288, 30, cGreen, 8.1f, false,
                 "Turns normal Windows driver protection back ON and hides the 'Test Mode' corner text if visible.",
                 "يعيد حماية توقيع التعريفات لوضعها الطبيعي ويخفي الكتابة المائية لوضع الاختبار من أسفل الشاشة.");
-            Button btnTabKillAdb = NewBilingualButton(cardSig, "Fix Stuck Phone Port", "فك تعليقة منفذ الموبايل", 14, 280, 140, 32, cRed, 8.0f, false,
+            Button btnTabKillAdb = NewBilingualButton(cardSig, "Fix Stuck Phone Port", "فك تعليقة منفذ الموبايل", 14, 256, 140, 30, cRed, 7.9f, false,
                 "Closes stuck background phone connection processes when your phone is plugged in but not detected.",
                 "يقفل اتصالات الموبايل المعلّقة في الخلفية لما توصل الموبايل بالكابل وميقراش معاك.");
-            Button btnTabDevMgr = NewBilingualButton(cardSig, "Device Manager", "إدارة الأجهزة", 162, 280, 140, 32, cTeal, 8.0f, false, "", "");
+            Button btnTabDevMgr = NewBilingualButton(cardSig, "Device Manager", "إدارة الأجهزة", 162, 256, 140, 30, cTeal, 7.9f, false, "", "");
+            Button btnTabSchoolTablet = NewBilingualButton(cardSig, "School Tablet (Remove Knox + Rename iBogy)", "تابلت المدرسة (إزالة قيود + تسمية iBogy)", 14, 292, 288, 32, cOrange, 7.7f, false,
+                "Removes the 16 Samsung/Knox/supervision restrictions via ADB and renames the tablet to 'iBogy'. Requires USB Debugging ON.",
+                "يزيل 16 حزمة من قيود سامسونج ونوكس والإشراف عبر ADB ويسمي التابلت iBogy. يتطلب تفعيل تصحيح أخطاء USB.");
 
-            NewBilingualMutedLabel(cardSig, "Blue Startup Screen Steps:", "خطوات الشاشة الزرقاء بالترتيب:", 12, 326, 292, 16, 7.6f);
-            _lblF7Path = NewLabel(cardSig, "Troubleshoot -> Advanced options\r\n-> Startup Settings -> Restart -> 7", 10, 344, new Font("Segoe UI Semibold", 7.4f), cOrange, false, 296, 48);
+            NewBilingualMutedLabel(cardSig, "Blue Startup Screen Steps:", "خطوات الشاشة الزرقاء بالترتيب:", 12, 332, 292, 16, 7.5f);
+            _lblF7Path = NewLabel(cardSig, "Troubleshoot -> Advanced options\r\n-> Startup Settings -> Restart -> 7", 10, 350, new Font("Segoe UI Semibold", 7.4f), cOrange, false, 296, 46);
             _lblF7Path.RightToLeft = RightToLeft.No;
             _lblF7Path.TextAlign = ContentAlignment.MiddleCenter;
 
@@ -2013,6 +2016,37 @@ namespace iBogy
             };
             btnTabKillAdb.Click    += async (s, e) => await RunManualAsync("Fix Stuck Phone Connection", () => SystemTasks.KillAdbAndFastbootAsync(_logger));
             btnTabDevMgr.Click     += (s, e) => { try { Process.Start(new ProcessStartInfo("devmgmt.msc") { UseShellExecute = true }); } catch { } };
+            btnTabSchoolTablet.Click += async (s, e) =>
+            {
+                if (_running) return;
+                DialogResult ask = ShowMsg(
+                    "Connect the Samsung School Tablet via USB and make sure:\r\n" +
+                    "1. USB Debugging is enabled in Developer Options.\r\n" +
+                    "2. You tapped 'Allow' on the tablet authorization prompt.\r\n\r\n" +
+                    "This will remove the 16 Samsung/Knox/supervision packages for user 0 and rename the tablet to 'iBogy'.\r\n\r\nProceed now?",
+                    "وصّل تابلت المدرسة بكابل USB وتأكد من:\r\n" +
+                    "١. تفعيل خيار تصحيح أخطاء USB من خيارات المطور.\r\n" +
+                    "٢. الضغط على «سماح» في الرسالة التي تظهر على شاشة التابلت.\r\n\r\n" +
+                    "سيتم إزالة 16 حزمة من قيود سامسونج ونوكس والإشراف وتسمية التابلت باسم iBogy.\r\n\r\nهل تريد البدء الآن؟",
+                    "School Tablet Setup", "إعداد تابلت المدرسة",
+                    MessageBoxButtons.YesNo, MessageBoxIcon.Question);
+                if (ask != DialogResult.Yes) return;
+
+                Tuple<bool, string, string> res = null;
+                await RunManualAsync("School Tablet Setup", async () =>
+                {
+                    res = await SystemTasks.RunSchoolTabletSetupAsync(_logger);
+                });
+                if (res != null)
+                {
+                    ShowMsg(
+                        res.Item2, res.Item3,
+                        res.Item1 ? "School Tablet Complete" : "School Tablet — Action Needed",
+                        res.Item1 ? "تم إعداد تابلت المدرسة" : "تابلت المدرسة — يرجى المراجعة",
+                        MessageBoxButtons.OK,
+                        res.Item1 ? MessageBoxIcon.Information : MessageBoxIcon.Warning);
+                }
+            };
             btnTabCheckDrv.Click   += async (s, e) =>
             {
                 if (_running) return;
