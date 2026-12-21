@@ -32,6 +32,8 @@ Free code signing provided by [SignPath.io](https://signpath.io/), certificate b
 - **No Unsolicited Bundling:** Official upstream software and drivers are fetched directly from their vendors or designated user-supplied local/cloud folders (`Installers\` / `Drivers\`). No license keys, cracks, or adware are ever bundled with `iBogy.exe` or `iBogyKeyFix.exe`.
 
 ### Privacy Policy
+This program will not transfer any information to other networked systems unless specifically requested by the user or the person installing or operating it.
+
 - **iBOGY** performs **zero silent telemetry** and never uploads personal files, browsing history, or documents.
 - Diagnostics logs are saved locally in `Logs\iBogy_YYYYMMDD_HHmmss.log`.
 - The optional Beta Error Report upload (controlled explicitly by the user) automatically strips Windows profile directories (`\Users\[USER]`), usernames (`[USER]`), computer hostnames (`[PC]`), and private LAN IP addresses (`[IP]`) before submission.

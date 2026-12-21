@@ -152,12 +152,23 @@ The standalone binaries (`iBogy.exe` and `iBogyKeyFix.exe`) are built directly t
 
 ---
 
-## نبذة سريعة بالعربية (آي بوجي / برنامج بوجي — تصليح ويندوز بدون فورمات، إنقاذ من الفيروسات وتعريفات صيانة الموبايل)
+## نبذة سريعة بالعربية (iBOGY / iBogy — تصليح ويندوز بدون فورمات، إنقاذ من الفيروسات وتعريفات صيانة الموبايل)
 
-**`iBOGY` (`iBogy` — آي بوجي / برنامج بوجي `4.0.1`)** هي أداة محمولة مجانية (~1,212 كيلوبايت، بدون تثبيت) مفتوحة المصدر على **`GitHub` (`iBogy GitHub`)** بواجهة منظمة من **3 تبويبات** لتجهيز وتصليح **ويندوز 10 وويندوز 11 بدون فورمات**، مع تفعيل فوري لقائمة كليك يمين الكلاسيكية (ريستارت نظيف لـ `Explorer`)، وتحويل DNS إلى **Google DNS (`8.8.8.8` / `8.8.4.4`)**، وتثبيت **كل البرامج الأساسية أونلاين** (`Chrome`، `WinRAR`، `7-Zip`، `VLC`، `IDM`، `UltraViewer`، `MSXML 4 & 6`، `MySQL Connector/ODBC 5.1 + Latest`، `DirectX` الأصلي، `.NET 5–10 x64/x86`، `VSTO`، `Visual C++`، وكوديك `HEVC` الذكي) مع اكتشاف تلقائي لمجلد الفلاشة `Installers\`، وأدوات المطورين (`.NET SDK 10/11`، `Git`، `GitHub CLI`، `Python`، `Java`، `Node.js`، `ADB`)، وأداة مصحح الكيبورد الذكي **`iBogyKeyFix.exe` (`Ctrl + ذ`)**، وخزنة **`BOGY Private Pack`** المحمية بكلمة مرور قبل وبعد التحميل، وإصلاح جذري لزر **`Fix MTP` (حل مشكلة MTP)**، وحذف الزوائد التفاعلي (`Deep Clean`)، ووضع **إنقاذ الويندوز من الفيروسات وإصلاح ملفات `DLL`**، وفحص دقيق لتعريفات صيانة الموبايل (`14 Signed + 10 Unsigned`) وزر **تابلت المدرسة (`School Tablet`)**.
+**`iBOGY` (`iBogy` — `4.0.1`)** هي أداة محمولة مجانية (~1,212 كيلوبايت، بدون تثبيت) مفتوحة المصدر على **`GitHub` (`iBogy GitHub`)** بواجهة منظمة من **3 تبويبات** لتجهيز وتصليح **ويندوز 10 وويندوز 11 بدون فورمات**، مع تفعيل فوري لقائمة كليك يمين الكلاسيكية (ريستارت نظيف لـ `Explorer`)، وتحويل DNS إلى **Google DNS (`8.8.8.8` / `8.8.4.4`)**، وتثبيت **كل البرامج الأساسية أونلاين** (`Chrome`، `WinRAR`، `7-Zip`، `VLC`، `IDM`، `UltraViewer`، `MSXML 4 & 6`، `MySQL Connector/ODBC 5.1 + Latest`، `DirectX` الأصلي، `.NET 5–10 x64/x86`، `VSTO`، `Visual C++`، وكوديك `HEVC` الذكي) مع اكتشاف تلقائي لمجلد الفلاشة `Installers\`، وأدوات المطورين (`.NET SDK 10/11`، `Git`، `GitHub CLI`، `Python`، `Java`، `Node.js`، `ADB`)، وأداة مصحح الكيبورد الذكي **`iBogyKeyFix.exe` (`Ctrl + ذ`)**، وخزنة **`BOGY Private Pack`** المحمية بكلمة مرور قبل وبعد التحميل، وإصلاح جذري لزر **`Fix MTP` (حل مشكلة MTP)**، وحذف الزوائد التفاعلي (`Deep Clean`)، ووضع **إنقاذ الويندوز من الفيروسات وإصلاح ملفات `DLL`**، وفحص دقيق لتعريفات صيانة الموبايل (`14 Signed + 10 Unsigned`) وزر **تابلت المدرسة (`School Tablet`)**.
 
 * **التحميل الجاهز:** حمّل آخر إصدار من ملف `iBogy.exe` مباشرة من قسم **Releases** في هذه الصفحة وتأكد من بصمة `SHA-256`.
 * **الإبلاغ عن الأخطاء:** في حالة وجود مشكلة تقنية، افتح تقريراً جديداً في قسم **Issues** مع إرفاق السطور المتعلقة بالمشكلة من ملف التقرير داخل مجلد `Logs\`.
+
+---
+
+## Code signing policy
+
+Free code signing provided by [SignPath.io](https://signpath.io/), certificate by [SignPath Foundation](https://signpath.org/).
+
+* **Committers and reviewers:** Mostafa Salem (`@mostafasalem423`)
+* **Approvers:** Mostafa Salem (`@mostafasalem423`)
+* **Privacy statement:** This program will not transfer any information to other networked systems unless specifically requested by the user or the person installing or operating it.
+* Full policy & build provenance: [`SECURITY.md`](SECURITY.md)
 
 ---
 
