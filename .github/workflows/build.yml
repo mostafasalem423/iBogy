@@ -1,0 +1,56 @@
+name: Build iBOGY
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+  release:
+    types: [ published ]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v4
+
+      - name: Build iBogy.exe and iBogyKeyFix.exe
+        shell: cmd
+        run: iBogy_App\Build_iBogy.bat
+
+      - name: Run iBogyKeyFix self-test
+        shell: pwsh
+        run: |
+          & .\iBogyKeyFix.exe --self-test
+          if ($LASTEXITCODE -ne 0) {
+            throw "iBogyKeyFix self-test failed with exit code $LASTEXITCODE"
+          }
+
+      - name: Generate SHA-256 checksums
+        shell: pwsh
+        run: |
+          foreach ($exe in @('iBogy.exe', 'iBogyKeyFix.exe')) {
+            $hash = (Get-FileHash -Algorithm SHA256 $exe).Hash.ToLower()
+            $size = (Get-Item $exe).Length
+            [System.IO.File]::WriteAllText("$exe.sha256", "$hash  $exe`n", [System.Text.UTF8Encoding]::new($false))
+            Write-Host "$exe ($size bytes) SHA-256: $hash"
+          }
+
+      - name: Upload unsigned build artifacts
+        id: upload-unsigned
+        uses: actions/upload-artifact@v4
+        with:
+          name: iBOGY-unsigned-build
+          if-no-files-found: error
+          path: |
+            iBogy.exe
+            iBogy.exe.sha256
+            iBogyKeyFix.exe
+            iBogyKeyFix.exe.sha256
+            iBogy_App/iBogy_Emergency_Repair.bat
