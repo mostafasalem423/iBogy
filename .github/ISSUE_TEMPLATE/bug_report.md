@@ -6,7 +6,7 @@ labels: bug
 ---
 
 ### 1. Environment / بيئة التشغيل
-- **iBOGY Version:** (e.g. `2.1-Beta`)
+- **iBOGY Version:** (e.g. `4.0.1`)
 - **Windows Edition & Build:** (e.g. `Windows 11 Pro 24H2`, `Windows 10 LTSC 2021`, or custom/lite build)
 - **Device Type:** Desktop / Laptop
 
