@@ -6,7 +6,7 @@
   <img src="iBogy_App/assets/logo_dark_hd.png" alt="iBOGY Logo" width="280" />
 </picture>
 
-# iBOGY Optimizer & Mobile Tech Toolkit (`3.0.7-Beta`)
+# iBOGY Optimizer & Mobile Tech Toolkit (`4.0`)
 
 **Portable Windows 10 / 11 Optimizer, Safe Windows Debloater, Virus Rescue & DLL Repair Utility, and Mobile Software Drivers Toolkit — by `Mostafa Salem (BOGY)`**
 
@@ -23,17 +23,17 @@
 
 ## Overview
 
-**iBOGY (`iBogy.exe`)** is a lightweight (~1,204 KB), standalone, portable C# WinForms desktop utility for **Windows 10** (including **LTSC / IoT Enterprise LTSC** and lite/modded builds) and **Windows 11**. It runs directly with zero installation and relies only on the `.NET Framework 4.x` already built into Windows.
+**iBOGY (`iBogy.exe`)** is a lightweight (~1,213 KB), standalone, portable C# WinForms desktop utility for **Windows 10** (including **LTSC / IoT Enterprise LTSC** and lite/modded builds) and **Windows 11**. It runs directly with zero installation and relies only on the `.NET Framework 4.x` already built into Windows.
 
 Designed for both everyday Windows post-install setup and mobile phone servicing workstations, iBOGY combines system optimization, an interactive safe debloater with Deep Clean, Windows policy/virus recovery, hybrid offline/online app and runtime setup, and a dedicated technician-gated live mobile USB driver health checker inside a clean **3-tab**, bilingual (**English LTR / Arabic RTL**), dual-theme (**Light / Dark**) interface.
 
 > **Emergency / Safe Mode Fallback (`iBogy_Emergency_Repair.bat`):** If you encounter a severely damaged PC where Windows' built-in `.NET Framework 4.x` itself is broken or you are booting into **offline Safe Mode (no Wi-Fi)**, download [`iBogy_Emergency_Repair.bat`](https://github.com/mostafasalem423/iBogy/releases/latest/download/iBogy_Emergency_Repair.bat) (source in [`iBogy_App/iBogy_Emergency_Repair.bat`](iBogy_App/iBogy_Emergency_Repair.bat)) and run it first — it automatically detects Safe Mode and Online/Offline status, unlocks malware policies, repairs `.NET` & core Windows files locally (`SFC` / offline `DISM` + local `Installers\` fallback), and hands off to `iBogy.exe`.
 
-> **Licensing & Cost:** `iBOGY 3.0.7-Beta` is free and open-source under the **GNU General Public License v3.0 (`GPL-3.0`)** — `Copyright (C) 2026 Mostafa Salem (BOGY)`, with no ads or paid locks. Optional donation options are provided inside the app and website for anyone who wishes to support ongoing updates. All supported apps, runtimes, and drivers are installed from their official upstream sources or designated local/cloud installers.
+> **Licensing & Cost:** `iBOGY 4.0` is free and open-source under the **GNU General Public License v3.0 (`GPL-3.0`)** — `Copyright (C) 2026 Mostafa Salem (BOGY)`, with no ads or paid locks. Optional donation options are provided inside the app and website for anyone who wishes to support ongoing updates. All supported apps, runtimes, and drivers are installed from their official upstream sources or designated local/cloud installers.
 
 ---
 
-## Screenshots (`v3.0.7-Beta` — Clean 3-Tab Interface)
+## Screenshots (`v4.0` — Clean 3-Tab Interface)
 
 ### English UI (Dark Mode)
 | Windows Setup & Optimizer (Tab 1) | Manual Tools & Repair (Tab 2) | Mobile Software Technicians (Tab 3) |
@@ -55,7 +55,7 @@ Designed for both everyday Windows post-install setup and mobile phone servicing
   * Creates a Windows System Restore Point (`iBogy_Optimizer_by_BOGY`) before making system changes.
   * **Clean Security & Update Controls:** 3-way control for **Windows Update**, automatic **Enable & Repair Windows Defender / Firewall**, and direct shortcuts to official Windows Security UI (`windowsdefender://threatsettings` & `windowsdefender://network`) whenever you choose to pause protection manually (respects Windows Tamper Protection and uses zero Base64 / zero hidden scripts).
   * **Fix Stopped Windows Services (LTSC / Modded Builds):** Clears restrictive ISO policies (`DisableMSI`, `DisableCMD`, `DisableRegistryTools`, `DisableTaskMgr`, `RemoveWindowsStore`), inspects and repairs **37 core Windows services**, ensures Windows Test Mode is turned OFF (`bcdedit /set TESTSIGNING OFF`), and automatically bootstraps `winget` (`VCLibs` + `Microsoft.UI.Xaml` + `aka.ms/getwinget`) if missing.
-  * **Windows 11 & Desktop Tweaks:** Enables the classic full right-click menu and taskbar clock seconds on Windows 11, hides Start Menu recommendations/ads while keeping your custom **Start Menu layout**, **Default Apps / file associations**, **File Explorer Recent Files**, and **Widgets** intact, refreshes shell icons cleanly, and activates the **Ultimate Performance** power plan on **Desktop PCs only** (automatically skipped on laptops/battery devices).
+  * **Windows 11 & Desktop Tweaks:** Enables the classic full right-click menu (with automatic clean `explorer.exe` refresh so it applies immediately) and taskbar clock seconds on Windows 11, hides Start Menu recommendations/ads while keeping your custom **Start Menu layout**, **Default Apps / file associations**, **File Explorer Recent Files**, and **Widgets** intact, refreshes shell icons cleanly, and activates the **Ultimate Performance** power plan on **Desktop PCs only** (automatically skipped on laptops/battery devices).
   * **Egypt Region, Arabic (101) Keyboard & Cairo Clock:** Configures `(UTC+02:00) Cairo`, NTP sync (`time.windows.com`), `en-US` + `ar-EG (Arabic 101)` keyboards, Arabic strict spelling rules, optional `ar-EG` non-Unicode system locale, Welcome Screen / New User copy, and official Arabic/English Language Features on Demand via `DISM`.
 * **Safe Debloat (Strict Protection Allowlist):**
   * Uninstalls **OneDrive**, disables Windows Backup policies, and removes pre-installed bloatware/ad apps (`Bing*`, `Solitaire`, `Clipchamp`, `Copilot`, `Teams`, `McAfee`, `CandyCrush`, etc.).
@@ -63,13 +63,14 @@ Designed for both everyday Windows post-install setup and mobile phone servicing
 * **Network & Cache Maintenance:**
   * Cleans `%TEMP%`, `Windows\Temp`, and `SoftwareDistribution\Download` (preserving `Windows\Prefetch` so app launch speed stays unaffected) with freed-space reporting, followed by `ipconfig /flushdns` and `netsh winsock reset`.
   * Disables legacy IPv6 tunneling (`Teredo`, `6to4`, `ISATAP`), unbinds IPv6 on adapters, and sets `DisabledComponents = 0x20` (Microsoft KB929852 recommendation: **Prefer IPv4 over IPv6** while keeping WSL2 and Windows internals healthy).
-  * Tunes physical **Wi-Fi / LAN** adapters (selectable: Wi-Fi only, LAN only, or Both): TCP Auto-Tuning (`normal`), RSS (`enabled`), disables Nagle (`TcpAckFrequency`, `TCPNoDelay`, `TcpDelAckTicks`), disables adapter power-saving/EEE/Selective Suspend (language-independent registry values), sets Wi-Fi Roaming to `Lowest`, and configures Cloudflare DNS (`1.1.1.1` / `1.0.0.1`, automatically skipped on Active Directory domain-joined PCs).
+  * Tunes physical **Wi-Fi / LAN** adapters (selectable: Wi-Fi only, LAN only, or Both): TCP Auto-Tuning (`normal`), RSS (`enabled`), disables Nagle (`TcpAckFrequency`, `TCPNoDelay`, `TcpDelAckTicks`), disables adapter power-saving/EEE/Selective Suspend (language-independent registry values), sets Wi-Fi Roaming to `Lowest`, and configures **Google DNS (`8.8.8.8` / `8.8.4.4`)** (automatically skipped on Active Directory domain-joined PCs, and auto-heals legacy `1.1.1.1` entries during Refresh Internet).
 * **Hybrid Offline / Online Apps & Runtimes:**
   * **Offline-First Local Folder (`Installers\`):** When an `Installers\` folder exists beside `iBogy.exe`, iBOGY dynamically scans it, selects the newest version of each package, and skips already-installed versions, while seamlessly completing any remaining missing apps online on a per-app basis.
   * **Automatic Local `rarreg.key` Copy for WinRAR:** When installing or verifying **WinRAR** (locally or via `winget`), if the user has placed their own local `rarreg.key` file inside `Installers\` or beside `iBogy.exe`, iBOGY automatically copies it into the WinRAR installation directory (`Program Files\WinRAR` / `Program Files (x86)\WinRAR` or via `App Paths\WinRAR.exe`). No license key is ever bundled with `iBogy.exe` or downloaded online.
-  * **Official Online (`winget` + Vendor Sources + Cloud Backup Fallback):** Verifies and installs `.NET Framework 3.5` (on run — never blocking app startup), **Visual C++ 2005–2022 (`x86` & `x64`)**, **.NET Desktop Runtimes 5 / 6 / 7 / 8 / 9 / 10**, **DirectX End-User Runtime**, **Edge WebView2**, and official desktop apps (`Chrome`, `7-Zip`, `VLC`, `UltraViewer`, `WinRAR`, `PhysX`, `Access DB`, `MSXML`) without forcing unnecessary reinstalls on healthy machines. Automatically falls back to Cloud Drive backups and direct vendor links if `winget` is unavailable.
-  * **Optional Developer Tools Checkbox (OFF by default):** Separates larger developer SDKs (**Python Latest**, **Eclipse Adoptium Temurin Java JDK Latest**, **Node.js LTS**, **.NET SDK 10**, **Android Platform Tools**) so everyday home/office setups stay fast and light on bandwidth.
-* **Tab 2 — Dedicated Manual Tools & Repair Hub:** Spacious 3-column instant-action tab featuring **Smart Current Antivirus Detector** (auto-detects & opens Windows Defender or third-party AV with a built-in Defender + Safe Exclusions recommendation), **Interactive Remove Bloatware Selector (`DebloatSelectorDialog`)** with optional **Deep Clean** (removes provisioned packages & prevents reinstall), **Reset Windows Policies** (clears *"Some of these settings are managed by your organization"* back to stock defaults on personal PCs), **Restore Classic Start Menu A–Z List** (removes Win11 Category squares & ads), **Fix Services (Custom/LTSC)**, **5-Step Microsoft Store Install/Repair**, **Deep System File Repair (`DISM + SFC`)**, **Saved Exclusions Archive**, **Fix Clock Time**, **Refresh Internet**, **Refresh Taskbar**, **Device Manager**, **Open Logs Folder**, and **Windows Activation** status checker.
+  * **Official Online (`winget` + Vendor Sources + Cloud Backup Fallback):** Verifies and installs `.NET Framework 3.5` (on run — never blocking app startup), **Visual C++ 2005–2022 (`x86` & `x64`, with `VisualCppRedist_AIO` Cloud fallback)**, **.NET Desktop Runtimes 5–10 (`x64`) + 8/9/10 (`x86`)**, **Microsoft VSTO Runtime**, genuine **DirectX June 2010 Runtime** (official `dxwebsetup.exe` / offline redist), **Edge WebView2**, OS-aware **HEVC Video Extension** (`2.5.48` on Win11 26200+ / `2.4.43` on Win10 & older Win11), and official desktop apps (`Chrome`, `7-Zip`, `VLC`, `UltraViewer`, `WinRAR`, `IDM`, `PhysX` + Legacy, `Access DB`, `MSXML 4.0 & 6.0`, and `MySQL Connector/ODBC 5.1 + Latest`) without forcing unnecessary reinstalls on healthy machines. Automatically falls back to Cloud Drive backups and direct vendor links if `winget` is unavailable.
+  * **Optional Developer Tools Checkbox (OFF by default):** Separates larger developer SDKs (**Python Latest**, **Eclipse Adoptium Temurin Java JDK Latest**, **Node.js LTS**, **.NET SDK 10 & 11**, **Git**, **GitHub CLI**, **Android Platform Tools**) so everyday home/office setups stay fast and light on bandwidth.
+  * **Optional Smart Keyboard Fixer (`iBogyKeyFix.exe`, ~78 KB):** Standalone `asInvoker` tray tool using official `RegisterHotKey` (`Ctrl + ~ / Ctrl + ذ`, zero keyboard hooks) to convert mistyped selected text between Arabic (101) and English (US) and switch typing language automatically.
+* **Tab 2 — Dedicated Manual Tools & Repair Hub:** Spacious 3-column instant-action tab featuring **Smart Current Antivirus Detector** (auto-detects & opens Windows Defender or third-party AV with a built-in Defender + Safe Exclusions recommendation), **Interactive Remove Bloatware Selector (`DebloatSelectorDialog`)** with optional **Deep Clean** (removes provisioned packages & prevents reinstall), **Reset Windows Policies** (clears *"Some of these settings are managed by your organization"* back to stock defaults on personal PCs), **Restore Classic Start Menu A–Z List** (removes Win11 Category squares & ads), **Fix Services (Custom/LTSC)**, **5-Step Microsoft Store Install/Repair**, **Deep System File Repair (`DISM + SFC`)**, **Saved Exclusions Archive**, **Smart Keyboard Fixer (`Ctrl + ~`)**, **BOGY Private Pack** (PBKDF2 password-gated encrypted archive download), **Fix Clock Time**, **Refresh Internet**, **Refresh Taskbar**, **Device Manager**, **Open Logs Folder**, and **Windows Activation** status checker.
 
 ---
 
@@ -90,7 +91,7 @@ Dedicated workspace built for mobile phone software repair technicians:
 * **Live Driver Signature Enforcement Check & F7 Startup Workflow:**
   * Live status banner inspects kernel `DISABLE_INTEGRITY_CHECKS`, `bcdedit` (`nointegritychecks`, `loadoptions`, `testsigning`), `UEFI Secure Boot`, and `Memory Integrity (HVCI)`, warning clearly if Windows Test Mode is currently active.
   * **`Disable Driver Signature & Auto-Reopen`:** Applies the clean 3-command driver signing sequence (`bcdedit /set nointegritychecks ON` + `bcdedit /set loadoptions DISABLE_INTEGRITY_CHECKS` + `bcdedit /set TESTSIGNING OFF`, allowing unsigned mobile drivers without the Test Mode watermark), registers a self-deleting one-time logon task (`--resume-mobile-drivers`), verifies WinRE (`reagentc`), and reboots straight into Windows Recovery / Advanced Startup (`shutdown /r /o`) with step-by-step `F7` (`Press 7`) instructions.
-  * Includes **`Fix MTP`** (one-click repair for broken Portable Device / MTP file transfer without disturbing flashing ports), **`Signed` vs `Unsigned` drivers sections** with checkboxes, **`Select All` / `Signed Only` / `Unsigned Only`**, and silent **`Force Install Selected`**, plus **`Reboot to Blue Startup Menu Only`**, **`Restore Default Driver Protection`**, **`Fix Stuck Phone Port`**, and **`Device Manager`**.
+  * Includes **deep `Fix MTP`** (cleans WPD/USB class filters, clears removable-storage blocks, removes conflicting non-MTP override bindings & stuck nodes without touching flashing ports, and re-registers stock `wpdmtp.inf` + `wpdcomp.inf`), **`Signed` vs `Unsigned` drivers sections** with checkboxes, **`Select All` / `Signed Only` / `Unsigned Only`**, and silent **`Force Install Selected`**, plus **`Reboot to Blue Startup Menu Only`**, **`Restore Default Driver Protection`**, **`Fix Stuck Phone Port`**, and **`Device Manager`**.
 * **Safe Antivirus Exclusions & Windows Firewall Controls (Keep Antivirus ON):**
   * **`Auto-Allow Installed Phone Programs`:** Scans fixed drives and common folders for installed mobile servicing tools and excludes only their specific folders so Windows Antivirus stays active protecting the rest of the PC.
   * **`Add Safe Program Folder...`:** Allows excluding a single trusted program folder while blocking unsafe broad paths (whole drives like `C:\`/`D:\`, `Windows`, `Program Files`, `Desktop`, `Downloads`, `Temp`, `Startup`).
@@ -122,7 +123,7 @@ Designed to recover virus-damaged systems without reinstalling Windows when feas
 ## Official Tools & Upstream References Used
 iBOGY relies on standard, official Windows utilities and upstream vendor repositories:
 * **Microsoft Built-in Windows Utilities:** `DISM.exe`, `SFC.exe`, `pnputil.exe`, `bcdedit.exe`, `powercfg.exe`, `netsh.exe`, `ipconfig.exe`, `tzutil.exe`, `w32tm.exe`, `sc.exe`, `schtasks.exe`, `msiexec.exe`, `wsreset.exe`, `reagentc.exe`, `shutdown.exe`, `MpCmdRun.exe`, PowerShell modules (`International`, `Defender`, `NetAdapter`, `NetTCPIP`, `NetSecurity`, `Appx`, `ComputerRestore`), WMI/CIM, and `.NET Framework 4.x`.
-* **Official Upstream Sources:** Microsoft `winget` (`aka.ms/getwinget`, `Microsoft.VCLibs`, `Microsoft.UI.Xaml`, `download.microsoft.com`), Google Android Repository (`dl.google.com`), Apple iTunes Official 64-bit Installer (`apple.com/itunes/download/win64`), GitHub Releases (`mcuee/libusb-win32`), Eclipse Adoptium, Python.org, OpenJS, and Cloudflare DNS (`1.1.1.1` / `1.0.0.1`).
+* **Official Upstream Sources:** Microsoft `winget` (`aka.ms/getwinget`, `Microsoft.VCLibs`, `Microsoft.UI.Xaml`, `download.microsoft.com`, `aka.ms/vs/17/release/vstor_redist.exe`), Google Android Repository (`dl.google.com`), Apple iTunes Official 64-bit Installer (`apple.com/itunes/download/win64`), GitHub Releases (`mcuee/libusb-win32`, `cli/cli`, `git-for-windows/git`), Eclipse Adoptium, Python.org, OpenJS, Tonec IDM, Oracle MySQL, and **Google DNS (`8.8.8.8` / `8.8.4.4`)**.
 
 ---
 
@@ -145,13 +146,13 @@ cd iBogy_App
 Build_iBogy.bat
 ```
 
-The standalone binary is built directly to `..\iBogy.exe`.
+The standalone binaries (`iBogy.exe` and `iBogyKeyFix.exe`) are built directly to `..\iBogy.exe` and `..\iBogyKeyFix.exe`.
 
 ---
 
 ## نبذة سريعة بالعربية (تظبيط الويندوز، حذف الزوائد، إنقاذ من فيروس وتعريفات صيانة الموبايل)
 
-**`iBOGY` (`3.0.7-Beta`)** هي أداة محمولة مجانية (~1,204 كيلوبايت، بدون تثبيت) بواجهة جديدة من **3 تبويبات** لتجهيز وتحسين **ويندوز 10 وويندوز 11**، مع نافذة تفاعلية لاختيار وحذف البرامج الزائدة مع **تنظيف عميق (`Deep Clean`)**، وزر **إزالة قيود «يديره المؤسسة» (`Reset Windows Policies`)**، و**إرجاع قائمة ابدأ القديمة (قائمة حروف A-Z بلا مربعات وإعلانات)**، و**مكسر الصوت القديم**، وضبط **مصر وتوقيت القاهرة وإصلاح العربي للبرامج القديمة** مع بقاء الويندوز وتطبيقات المتجر بالإنجليزية، وكاشف ذكي لبرنامج الحماية الحالي، ووضع **الإنقاذ من الفيروسات (`Virus Rescue`)** + سكريبت الطوارئ `iBogy_Emergency_Repair.bat`، وتبويب ثالث مستقل محمي برسالة تأكيد **لفنيي صيانة الموبايل وتعريفات السوفت وير (`Mobile Software Drivers`)** مع **فحص دقيق لكل إصدار (14 موقّع + 10 غير موقّع)** وزر **تابلت المدرسة (`School Tablet`)**.
+**`iBOGY` (`4.0`)** هي أداة محمولة مجانية (~1,213 كيلوبايت، بدون تثبيت) بواجهة منظمة من **3 تبويبات** لتجهيز وتحسين **ويندوز 10 وويندوز 11**، مع تفعيل فوري لقائمة كليك يمين الكلاسيكية (ريستارت نظيف لـ `Explorer`)، وتحويل DNS إلى **Google DNS (`8.8.8.8` / `8.8.4.4`)**، وتثبيت **كل البرامج الأساسية أونلاين** (`Chrome`، `WinRAR`، `7-Zip`، `VLC`، `IDM`، `UltraViewer`، `MSXML 4 & 6`، `MySQL Connector/ODBC 5.1 + Latest`، `DirectX` الأصلي، `.NET 5–10 x64/x86`، `VSTO`، `Visual C++`، وكوديك `HEVC` الذكي) مع اكتشاف تلقائي لمجلد الفلاشة `Installers\`، وأدوات المطورين (`.NET SDK 10/11`، `Git`، `GitHub CLI`، `Python`، `Java`، `Node.js`، `ADB`)، وأداة مصحح الكيبورد الذكي **`iBogyKeyFix.exe` (`Ctrl + ذ`)**، وخزنة **`BOGY Private Pack`** المحمية بكلمة مرور قبل وبعد التحميل، وإصلاح جذري لزر **`Fix MTP`**، وحذف الزوائد التفاعلي (`Deep Clean`)، ووضع الإنقاذ من الفيروسات، وفحص دقيق لتعريفات صيانة الموبايل (`14 Signed + 10 Unsigned`) وزر **تابلت المدرسة (`School Tablet`)**.
 
 * **التحميل الجاهز:** حمّل آخر إصدار من ملف `iBogy.exe` مباشرة من قسم **Releases** في هذه الصفحة وتأكد من بصمة `SHA-256`.
 * **الإبلاغ عن الأخطاء:** في حالة وجود مشكلة تقنية، افتح تقريراً جديداً في قسم **Issues** مع إرفاق السطور المتعلقة بالمشكلة من ملف التقرير داخل مجلد `Logs\`.
@@ -161,4 +162,4 @@ The standalone binary is built directly to `..\iBogy.exe`.
 ## License & Developer
 
 * `Copyright (C) 2026 Mostafa Salem (BOGY)` — Released under the [GNU General Public License v3.0 (`GPL-3.0`)](LICENSE). Any modified or redistributed version must also remain free and open-source under GPL-3.0.
-* **Developer:** `by BOGY` (`iBOGY — For Mobile Services`).
+* **Developer:** `by BOGY` (`iBOGY — Windows Optimizer & Mobile Tech Toolkit`).

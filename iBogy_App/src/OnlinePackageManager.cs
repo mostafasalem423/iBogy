@@ -52,6 +52,7 @@ namespace iBogy
         private static List<KeyValuePair<string, string>> _appCache = null;
         private static string[] _dotnetSdkCache = null;
         private static string[] _dotnetRtCache = null;
+        private static string[] _dotnetRtX86Cache = null;
         private static Dictionary<string, List<DriveFolderEntry>> _driveFolderCache = new Dictionary<string, List<DriveFolderEntry>>(StringComparer.OrdinalIgnoreCase);
 
         public static void ClearCaches()
@@ -59,6 +60,7 @@ namespace iBogy
             _appCache = null;
             _dotnetSdkCache = null;
             _dotnetRtCache = null;
+            _dotnetRtX86Cache = null;
         }
 
         public static string ExtractGoogleDriveFolderId(string url)
@@ -215,8 +217,19 @@ namespace iBogy
 
         private static string[] GetDotnetLines(string sw)
         {
-            string exe = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), @"dotnet\dotnet.exe");
-            if (!File.Exists(exe)) return new string[0];
+            return GetDotnetLinesAt(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), @"dotnet\dotnet.exe"), sw);
+        }
+
+        private static string[] GetDotnetLinesX86(string sw)
+        {
+            string p86 = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86);
+            if (string.IsNullOrEmpty(p86)) return new string[0];
+            return GetDotnetLinesAt(Path.Combine(p86, @"dotnet\dotnet.exe"), sw);
+        }
+
+        private static string[] GetDotnetLinesAt(string exe, string sw)
+        {
+            if (string.IsNullOrEmpty(exe) || !File.Exists(exe)) return new string[0];
             try
             {
                 ProcessStartInfo psi = new ProcessStartInfo(exe, sw);
@@ -271,6 +284,69 @@ namespace iBogy
                 }
             }
             return false;
+        }
+
+        public static bool TestDotnetRuntimeX86(string runtimeName, string verStr)
+        {
+            Version want = NativeHelpers.ParseVersionSafe(verStr);
+            if (want == null) return false;
+            if (!Environment.Is64BitOperatingSystem) return TestDotnetRuntime(runtimeName, verStr);
+            if (_dotnetRtX86Cache == null) _dotnetRtX86Cache = GetDotnetLinesX86("--list-runtimes");
+            foreach (string line in _dotnetRtX86Cache)
+            {
+                if (line.StartsWith(runtimeName + " ", StringComparison.OrdinalIgnoreCase))
+                {
+                    Version v = NativeHelpers.ParseVersionSafe(line);
+                    if (v != null && v.Major == want.Major && v.Minor == want.Minor && v >= want) return true;
+                }
+            }
+            return TestInstalledName(@"^Microsoft Windows Desktop Runtime - " + want.Major + @"\..*\(x86\)", verStr);
+        }
+
+        public static bool TestIdmInstalled()
+        {
+            if (TestInstalledName(@"^Internet Download Manager", "")) return true;
+            string p86 = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86);
+            if (!string.IsNullOrEmpty(p86) && File.Exists(Path.Combine(p86, @"Internet Download Manager\IDMan.exe"))) return true;
+            return File.Exists(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), @"Internet Download Manager\IDMan.exe"));
+        }
+
+        public static bool TestVstoInstalled()
+        {
+            return TestInstalledName(@"Visual Studio 2010 Tools for Office Runtime", "")
+                || NativeHelpers.RegKeyExists(@"HKLM:\SOFTWARE\Microsoft\VSTO Runtime Setup\v4R")
+                || NativeHelpers.RegKeyExists(@"HKLM:\SOFTWARE\WOW6432Node\Microsoft\VSTO Runtime Setup\v4R");
+        }
+
+        public static bool TestMsxml6Installed()
+        {
+            return TestInstalledName(@"^MSXML 6\.0", "");
+        }
+
+        public static bool TestMySqlOdbc51Installed()
+        {
+            return TestInstalledName(@"^MySQL Connector/ODBC 5\.1", "")
+                || NativeHelpers.RegKeyExists(@"HKLM:\SOFTWARE\WOW6432Node\ODBC\ODBCINST.INI\MySQL ODBC 5.1 Driver")
+                || NativeHelpers.RegKeyExists(@"HKLM:\SOFTWARE\ODBC\ODBCINST.INI\MySQL ODBC 5.1 Driver");
+        }
+
+        public static bool TestMySqlOdbcModernInstalled()
+        {
+            return TestInstalledName(@"^MySQL Connector/ODBC (8|9|\d{2})\.", "");
+        }
+
+        public static bool TestGitInstalled()
+        {
+            if (TestInstalledName(@"^Git\b", "")) return true;
+            return File.Exists(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), @"Git\cmd\git.exe"))
+                || File.Exists(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), @"Programs\Git\cmd\git.exe"));
+        }
+
+        public static bool TestGitHubCliInstalled()
+        {
+            if (TestInstalledName(@"^GitHub CLI\b", "")) return true;
+            return File.Exists(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), @"GitHub CLI\gh.exe"))
+                || File.Exists(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), @"Microsoft\WinGet\Links\gh.exe"));
         }
 
         public static bool TestDirectXInstalled()
@@ -822,26 +898,37 @@ namespace iBogy
                 plan.Add(new LocalInstallItem { Name = ("VLC media player " + vvStr).Trim(), File = f.Name, Type = "Exe", Args = "/S", Detect = () => TestInstalledName("^VLC media player", vvStr) });
             }
 
-            // 12. .NET Desktop Runtimes
-            SortedDictionary<Version, List<FileInfo>> rtGroups = new SortedDictionary<Version, List<FileInfo>>();
+            // 12. .NET Desktop Runtimes (x64 & x86)
+            SortedDictionary<string, List<FileInfo>> rtGroups = new SortedDictionary<string, List<FileInfo>>(StringComparer.OrdinalIgnoreCase);
             foreach (FileInfo fi in allFiles)
             {
-                Match m = Regex.Match(fi.Name, @"^windowsdesktop-runtime-(\d+\.\d+)\..*\.exe$", RegexOptions.IgnoreCase);
+                Match m = Regex.Match(fi.Name, @"^windowsdesktop-runtime-(\d+\.\d+)\..*?(win-x86|win-x64|x86|x64)?.*\.exe$", RegexOptions.IgnoreCase);
                 if (m.Success)
                 {
                     used.Add(fi.Name);
-                    Version key = new Version(m.Groups[1].Value + ".0");
+                    bool is86 = fi.Name.IndexOf("x86", StringComparison.OrdinalIgnoreCase) >= 0;
+                    string key = m.Groups[1].Value + (is86 ? "-x86" : "-x64");
                     if (!rtGroups.ContainsKey(key)) rtGroups[key] = new List<FileInfo>();
                     rtGroups[key].Add(fi);
                 }
             }
-            foreach (KeyValuePair<Version, List<FileInfo>> g in rtGroups)
+            foreach (KeyValuePair<string, List<FileInfo>> g in rtGroups)
             {
                 g.Value.Sort((a, b) => NativeHelpers.GetFileBestVersion(b, true).CompareTo(NativeHelpers.GetFileBestVersion(a, true)));
                 FileInfo best = g.Value[0];
                 Version v = NativeHelpers.GetFileBestVersion(best, true);
                 string vStr = string.Format("{0}.{1}.{2}", v.Major, v.Minor, v.Build);
-                plan.Add(new LocalInstallItem { Name = ".NET Desktop Runtime " + vStr, File = best.Name, Type = "Exe", Args = dn, Detect = () => TestDotnetRuntime("Microsoft.WindowsDesktop.App", vStr) });
+                bool is86 = g.Key.EndsWith("-x86", StringComparison.OrdinalIgnoreCase);
+                plan.Add(new LocalInstallItem
+                {
+                    Name = ".NET Desktop Runtime " + vStr + (is86 ? " (x86)" : ""),
+                    File = best.Name,
+                    Type = "Exe",
+                    Args = dn,
+                    Detect = is86
+                        ? (Func<bool>)(() => TestDotnetRuntimeX86("Microsoft.WindowsDesktop.App", vStr))
+                        : (Func<bool>)(() => TestDotnetRuntime("Microsoft.WindowsDesktop.App", vStr))
+                });
             }
 
             // 13. WinRAR (+ rarreg.key)
@@ -863,7 +950,14 @@ namespace iBogy
                 plan.Add(new LocalInstallItem { Name = ("7-Zip " + zvStr).Trim(), File = f.Name, Type = "Exe", Args = "/S", Detect = () => TestInstalledName("^7-Zip", zvDet) });
             }
 
-            // 15. Telegram
+            // 15. Internet Download Manager (IDM)
+            f = selectLatest(@"^idman.*\.exe$", true);
+            if (f != null)
+            {
+                plan.Add(new LocalInstallItem { Name = "Internet Download Manager (IDM)", File = f.Name, Type = "Exe", Args = "/skipdlgs", Detect = TestIdmInstalled });
+            }
+
+            // 16. Telegram
             f = selectLatest(@"^tsetup.*\.exe$", true);
             if (f != null)
             {
@@ -872,7 +966,55 @@ namespace iBogy
                 plan.Add(new LocalInstallItem { Name = ("Telegram Desktop " + tvStr).Trim(), File = f.Name, Type = "Exe", Args = "/VERYSILENT /NORESTART", Detect = () => TestInstalledName("^Telegram Desktop", tvStr) });
             }
 
-            // 16. Remaining VC_redist, extra MSI & Appx
+            // 17. VisualCppRedist AIO (covers VC++ 2005-2022 x86/x64 + VSTO Runtime offline on USB flash drive)
+            f = selectLatest(@"^VisualCppRedist_AIO.*\.exe$", false);
+            if (f != null)
+            {
+                plan.Add(new LocalInstallItem
+                {
+                    Name = "Visual C++ All-in-One & VSTO Runtimes",
+                    File = f.Name,
+                    Type = "Exe",
+                    Args = "/ai /gm2",
+                    Detect = () => TestVstoInstalled() && TestInstalledName(@"Visual C\+\+ 2015-\d{4}.*(?:x64|64-bit)", "") && TestInstalledName(@"Visual C\+\+ 2005", "")
+                });
+            }
+
+            // 18. Optional Developer Tools on USB flash drive (Git, GitHub CLI, Python, Node, Java)
+            foreach (FileInfo fi in allFiles)
+            {
+                if (Regex.IsMatch(fi.Name, @"^(Git-.*\.exe|gh_.*\.msi|python-3\..*\.exe|node-v.*\.(msi|exe)|(OpenJDK|jdk).*\.(msi|exe))$", RegexOptions.IgnoreCase))
+                {
+                    if (!includeDevTools) used.Add(fi.Name);
+                }
+            }
+            if (includeDevTools)
+            {
+                f = selectLatest(@"^Git-.*\.exe$", true);
+                if (f != null) plan.Add(new LocalInstallItem { Name = "Git", File = f.Name, Type = "Exe", Args = "/VERYSILENT /NORESTART /NOCANCEL /SP-", Detect = TestGitInstalled });
+
+                f = selectLatest(@"^gh_.*\.msi$", true);
+                if (f != null) plan.Add(new LocalInstallItem { Name = "GitHub CLI", File = f.Name, Type = "Msi", Args = "/qn /norestart", Detect = TestGitHubCliInstalled });
+
+                f = selectLatest(@"^python-3\..*\.exe$", true);
+                if (f != null) plan.Add(new LocalInstallItem { Name = "Python 3 (" + f.Name + ")", File = f.Name, Type = "Exe", Args = "/quiet InstallAllUsers=1 PrependPath=1", Detect = () => TestInstalledName(@"^Python 3\.", "") });
+
+                f = selectLatest(@"^node-v.*\.(msi|exe)$", true);
+                if (f != null)
+                {
+                    bool isMsi = f.Extension.Equals(".msi", StringComparison.OrdinalIgnoreCase);
+                    plan.Add(new LocalInstallItem { Name = "Node.js (" + f.Name + ")", File = f.Name, Type = isMsi ? "Msi" : "Exe", Args = "/qn /norestart", Detect = () => TestInstalledName(@"^Node\.js", "") });
+                }
+
+                f = selectLatest(@"^(OpenJDK|jdk).*\.(msi|exe)$", true);
+                if (f != null)
+                {
+                    bool isMsi = f.Extension.Equals(".msi", StringComparison.OrdinalIgnoreCase);
+                    plan.Add(new LocalInstallItem { Name = "Java JDK (" + f.Name + ")", File = f.Name, Type = isMsi ? "Msi" : "Exe", Args = "/qn /norestart", Detect = () => TestInstalledName(@"(Temurin|OpenJDK|Java.*Development Kit)", "") });
+                }
+            }
+
+            // 19. Remaining VC_redist, extra MSI & Appx (explicitly ignoring .zip / .7z archives like Bogy_Private.7z)
             foreach (FileInfo fi in allFiles)
             {
                 if (used.Contains(fi.Name)) continue;

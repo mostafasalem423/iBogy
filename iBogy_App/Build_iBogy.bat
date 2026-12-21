@@ -51,6 +51,7 @@ echo ========================================================
     "%~dp0src\WallpaperDialog.cs" ^
     "%~dp0src\ExclusionsDialog.cs" ^
     "%~dp0src\ActivationDialog.cs" ^
+    "%~dp0src\PrivateVaultDialog.cs" ^
     "%~dp0src\SafeRestartDialog.cs" ^
     "%~dp0src\UpdateDialog.cs" ^
     "%~dp0src\MobileDriversHealthDialog.cs" ^
@@ -65,4 +66,26 @@ if %errorlevel% neq 0 (
 
 echo.
 for %%I in ("%OUT%") do echo [OK] Built: %%~fI (%%~zI bytes)
+
+set "KFOUT=%~dp0..\iBogyKeyFix.exe"
+echo.
+echo ========================================================
+echo   Compiling standalone iBogyKeyFix.exe (Ctrl+~ Tray)
+echo ========================================================
+"%CSC%" /nologo /utf8output /codepage:65001 /target:winexe /platform:anycpu /optimize+ ^
+    /out:"%KFOUT%" ^
+    /win32icon:"%~dp0assets\iBogy.ico" ^
+    /win32manifest:"%~dp0keyfix_src\keyfix.manifest" ^
+    /r:System.dll ^
+    /r:System.Core.dll ^
+    /r:System.Drawing.dll ^
+    /r:System.Windows.Forms.dll ^
+    "%~dp0keyfix_src\KeyFixProgram.cs"
+
+if %errorlevel% neq 0 (
+    echo.
+    echo [FAIL] iBogyKeyFix.exe build failed with error code %errorlevel%.
+    exit /b %errorlevel%
+)
+for %%I in ("%KFOUT%") do echo [OK] Built: %%~fI (%%~zI bytes)
 endlocal

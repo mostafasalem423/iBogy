@@ -100,7 +100,7 @@ namespace iBogy
         private RadioButton _rbWUOn, _rbWUOff;
         private RadioButton _rbWifi, _rbLan, _rbBoth;
 
-        private CheckBox _chkEgypt, _chkSysLocale, _chkArabicKb;
+        private CheckBox _chkEgypt, _chkSysLocale, _chkArabicKb, _chkKeyFix;
         private CheckBox _chkSvcFix, _chkRepair, _chkClean, _chkIPv6, _chkNet, _chkTweaks, _chkClassicStart, _chkOldVolMixer, _chkRenameC;
         private CheckBox _chkDebloat;
         private CheckBox _chkInstall, _chkOnline, _chkWinget, _chkDevTools, _chkBetaUpload;
@@ -1037,7 +1037,7 @@ namespace iBogy
             // Beta Privacy '!' icon placement (LEFT in Arabic, RIGHT in English)
             if (_btnBetaInfo != null && _btnBetaInfo.Parent != null)
             {
-                _btnBetaInfo.Location = ar ? new Point(8, 98) : new Point(_btnBetaInfo.Parent.Width - 28, 98);
+                _btnBetaInfo.Location = ar ? new Point(8, 116) : new Point(_btnBetaInfo.Parent.Width - 28, 116);
                 _tip.SetToolTip(_btnBetaInfo, GetBetaPrivacyText(ar));
             }
 
@@ -1066,7 +1066,7 @@ namespace iBogy
             // Footer
             _lblFooter.RightToLeft = RightToLeft.No;
             _lblFooter.TextAlign = ContentAlignment.MiddleLeft;
-            _lblFooter.Text = string.Format("iBOGY {0} ({1})  -  For Mobile Services & PC Setup   |   Log: {2}", AppConfig.Version, AppConfig.Brand, _logger.LogFile);
+            _lblFooter.Text = string.Format("iBOGY v{0} ({1})  -  Windows Optimizer & Mobile Tech Toolkit   |   Log: {2}", AppConfig.Version, AppConfig.Brand, _logger.LogFile);
         }
 
         private static string GetBetaPrivacyText(bool ar)
@@ -1483,28 +1483,31 @@ namespace iBogy
             _rbWUOn.CheckedChanged  += (s, e) => { if (_rbWUOn.Checked) _skipWinUpdateOnRun = false; };
             _rbWUOff.CheckedChanged += (s, e) => { if (_rbWUOff.Checked) _skipWinUpdateOnRun = false; };
 
-            Panel cardNet = NewBilingualCard(_pnlOpt, "Internet Connection Type", "نوع توصيل الإنترنت", 16, 84, 486, 98, "", "");
-            _rbWifi = NewBilingualRadio(cardNet, "Wi-Fi Only",         "واي فاي فقط",               26, false, "", "");
-            _rbLan  = NewBilingualRadio(cardNet, "Cable Only",         "كابل إنترنت فقط",           49, false, "", "");
-            _rbBoth = NewBilingualRadio(cardNet, "Both Wi-Fi & Cable", "واي فاي وكابل إنترنت معاً", 72, true,  "", "");
+            Panel cardNet = NewBilingualCard(_pnlOpt, "Internet Connection Type", "نوع توصيل الإنترنت", 16, 82, 486, 94, "", "");
+            _rbWifi = NewBilingualRadio(cardNet, "Wi-Fi Only",         "واي فاي فقط",               25, false, "", "");
+            _rbLan  = NewBilingualRadio(cardNet, "Cable Only",         "كابل إنترنت فقط",           47, false, "", "");
+            _rbBoth = NewBilingualRadio(cardNet, "Both Wi-Fi & Cable", "واي فاي وكابل إنترنت معاً", 69, true,  "", "");
 
-            Panel cardReg = NewBilingualCard(_pnlOpt, "Egypt, Arabic & Clock", "مصر واللغة العربية والساعة", 16, 190, 486, 154,
-                "Sets Cairo time (with seconds) and Egypt country while strictly keeping Windows & Store apps (like Snipping Tool) in English!\r\nFixes garbled Arabic letters in older files/programs, and optionally adds the Arabic (101) keyboard without deleting your existing languages.",
-                "يضبط توقيت القاهرة (مع إظهار الثواني) ودولة مصر مع إبقاء الويندوز والبرامج (مثل أداة القص) بالإنجليزية بدون قلبها للعربي!\r\nيصلح الحروف العربية الغريبة في البرامج القديمة، ويضيف كيبورد عربي 101 اختيارياً بدون حذف أي لغة عندك.");
-            _chkEgypt     = NewBilingualCheck(cardReg, "Egypt Country & Cairo Clock (Keeps Apps in English)", "ضبط دولة مصر وتوقيت القاهرة (مع بقاء البرامج بالإنجليزية)", 26, 0, true, "", "", false);
-            _chkSysLocale = NewBilingualCheck(cardReg, "Fix Garbled Arabic in Older Programs (Non-Unicode)",  "إصلاح الحروف العربية الغريبة في البرامج والملفات القديمة", 49, 0, true,
+            Panel cardReg = NewBilingualCard(_pnlOpt, "Egypt, Arabic & Clock", "مصر واللغة العربية والساعة", 16, 182, 486, 172,
+                "Sets Cairo time (with seconds) and Egypt country while strictly keeping Windows & Store apps (like Snipping Tool) in English!\r\nFixes garbled Arabic letters in older files/programs, optionally adds Arabic (101) keyboard, and offers the Smart Keyboard Fixer (Ctrl + ~).",
+                "يضبط توقيت القاهرة (مع إظهار الثواني) ودولة مصر مع إبقاء الويندوز والبرامج (مثل أداة القص) بالإنجليزية بدون قلبها للعربي!\r\nيصلح الحروف العربية الغريبة في البرامج القديمة، ويضيف كيبورد عربي 101 ومصحح الكيبورد الذكي (Ctrl + ذ) اختيارياً.");
+            _chkEgypt     = NewBilingualCheck(cardReg, "Egypt Country & Cairo Clock (Keeps Apps in English)", "ضبط دولة مصر وتوقيت القاهرة (مع بقاء البرامج بالإنجليزية)", 25, 0, true, "", "", false);
+            _chkSysLocale = NewBilingualCheck(cardReg, "Fix Garbled Arabic in Older Programs (Non-Unicode)",  "إصلاح الحروف العربية الغريبة في البرامج والملفات القديمة", 47, 0, true,
                 "Fixes unreadable symbols (?????) when opening older Arabic files, subtitles, or programs without changing Windows Display Language (takes effect after restart).",
                 "يحل مشكلة ظهور رموز وعلامات استفهام بدل الكلام العربي في البرامج والترجمة القديمة بدون تغيير لغة عرض الويندوز (يظهر مفعوله بعد إعادة التشغيل).", false);
-            _chkArabicKb  = NewBilingualCheck(cardReg, "Add Arabic (Egypt 101) Keyboard Only (Optional)",     "إضافة كيبورد عربي (مصر 101) فقط بدون تغيير اللغة (اختياري)", 72, 0, false,
+            _chkArabicKb  = NewBilingualCheck(cardReg, "Add Arabic (Egypt 101) Keyboard Only (Optional)",     "إضافة كيبورد عربي (مصر 101) فقط بدون تغيير اللغة (اختياري)", 69, 0, false,
                 "Optional: adds Arabic (101) keyboard cleanly without removing existing languages and without switching Windows/Store apps to Arabic.",
                 "اختياري: يضيف كيبورد الكتابة العربي فقط بدون حذف أي لغة حالية وبدون تحويل لغة البرامج للعربي.", false);
+            _chkKeyFix    = NewBilingualCheck(cardReg, "Smart Keyboard Fixer (Select Text + Ctrl + ~)",       "مصحح الكيبورد الذكي (تظليل النص + Ctrl + ذ)",            91, 0, false,
+                "Lightweight tray tool (~75 KB): select any text accidentally typed in the wrong keyboard language and press Ctrl + ~ (Ctrl + ذ) to convert it instantly between Arabic (101) and English!",
+                "أداة خفيفة جداً جنب الساعة: لو كتبت كلام وإنت ناسي تغير لغة الكيبورد، ظلّل النص واضغط Ctrl + ذ لتحويله فوراً بين العربي والإنجليزي!", false);
 
-            _chkBetaUpload = NewBilingualCheck(cardReg, "Send Anonymous Error Report (Beta)", "إرسال تقرير الأخطاء فقط لتطوير البرنامج", 98, 0, true, GetBetaPrivacyText(false), GetBetaPrivacyText(true), true);
+            _chkBetaUpload = NewBilingualCheck(cardReg, "Send Anonymous Error Report (Beta)", "إرسال تقرير الأخطاء فقط لتطوير البرنامج", 116, 0, true, GetBetaPrivacyText(false), GetBetaPrivacyText(true), true);
             _btnBetaInfo = new Button
             {
                 Text = "!",
                 UseMnemonic = false,
-                Location = new Point(458, 98),
+                Location = new Point(458, 116),
                 Size = new Size(19, 19),
                 FlatStyle = FlatStyle.Flat,
                 BackColor = cOrange,
@@ -1518,18 +1521,18 @@ namespace iBogy
             cardReg.Controls.Add(_btnBetaInfo);
 
             NewBilingualMutedLabel(cardReg,
-                _profile.IsWin11 ? "Win 11: Full Classic Right-Click Menu + Clock Seconds (Recent Files Kept)" : "Windows 10 detected — Classic Right-Click & Clock Seconds supported",
-                _profile.IsWin11 ? "ويندوز ١١: قائمة كليك يمين الكاملة والثواني مع بقاء الملفات الأخيرة" : "تم التعرف على نسخة ويندوز ١٠ — إعدادات الساعة والأداء جاهزة",
-                10, 126, 466, 20, 7.6f);
+                _profile.IsWin11 ? "Win 11: Full Classic Right-Click Menu + Clock Seconds (Applied Live!)" : "Windows 10 detected — Classic Right-Click & Clock Seconds supported",
+                _profile.IsWin11 ? "ويندوز ١١: قائمة كليك يمين الكاملة والثواني تتفعل فوراً بدون ريستارت" : "تم التعرف على نسخة ويندوز ١٠ — إعدادات الساعة والأداء جاهزة",
+                10, 144, 466, 20, 7.6f);
 
-            Panel cardDebloat = NewBilingualCard(_pnlOpt, "Remove Extra Unused Apps", "حذف التطبيقات الزائدة", 16, 352, 486, 86,
+            Panel cardDebloat = NewBilingualCard(_pnlOpt, "Remove Extra Unused Apps", "حذف التطبيقات الزائدة", 16, 360, 486, 78,
                 "Makes your PC lighter by removing unused pre-installed bloatware and OneDrive cleanly (with zero forced Policies banners!).\r\nDoes NOT touch Paint, Calculator, Photos, Snipping Tool, Sound Recorder, or Phone Link!\r\nWant to pick exact apps manually? Use Tab 2 -> Remove Bloatware (Choose Apps).",
                 "يخفّف الويندوز بحذف التطبيقات الزائدة و OneDrive بنظافة (بدون إضافة سياسات تسبب رسالة يديره المؤسسة!).\r\nولا يلمس نهائياً: الرسام، الآلة الحاسبة، الصور، أداة القص، مسجل الصوت، أو ربط الهاتف!\r\nولو عايز تختار بنفسك إيه اللي يتمسح، افتح التاب التاني ← حذف البرامج الزائدة (اختيار يدوي).");
-            _chkDebloat = NewBilingualCheck(cardDebloat, "Remove Unused Pre-installed Windows Apps (Safe Auto)", "حذف التطبيقات الزائدة من الويندوز (تلقائي آمن)", 28, 0, true, "", "", false);
+            _chkDebloat = NewBilingualCheck(cardDebloat, "Remove Unused Pre-installed Windows Apps (Safe Auto)", "حذف التطبيقات الزائدة من الويندوز (تلقائي آمن)", 26, 0, true, "", "", false);
             NewBilingualMutedLabel(cardDebloat,
                 "Keeps Paint, Snipping Tool, Sound Recorder, Calculator & Photos safe  |  Manual picker in Tab 2",
                 "يحافظ تماماً على الرسام وأداة القص ومسجل الصوت والحاسبة والصور  |  الاختيار اليدوي في التاب التاني",
-                10, 56, 466, 20, 7.5f);
+                10, 52, 466, 20, 7.5f);
 
             // === RIGHT COLUMN (x = 518, w = 486, h = 438) ===
             Panel cardTasks = NewBilingualCard(_pnlOpt, "Speed Up, Clean & Repair PC", "تنظيف وتسريع وإصلاح الجهاز", 518, 0, 486, 256,
@@ -1564,16 +1567,16 @@ namespace iBogy
                 "اختياري: يغيّر اسم القرص الرئيسي داخل جهاز الكمبيوتر (غير مفعّل افتراضياً).", false);
 
             Panel cardInst = NewBilingualCard(_pnlOpt, "Essential Programs & Support Files", "البرامج الأساسية وملفات التشغيل", 518, 264, 486, 174,
-                "Installs everyday programs (Google Chrome, WinRAR, 7-Zip, VLC Player, UltraViewer) PLUS all official Microsoft support files (Visual C++ 2005-2022, .NET 5-10, DirectX, WebView2) so programs and games open smoothly.",
-                "يثبّت البرامج الأساسية اليومية بالإضافة إلى جميع حزم مايكروسوفت الرسمية (Visual C++ و .NET و DirectX) حتى تفتح كل البرامج والألعاب بدون رسائل نقص ملفات.");
+                "Installs everyday programs (Google Chrome, WinRAR, 7-Zip, VLC Player, IDM, UltraViewer, MySQL ODBC) PLUS all official Microsoft support files (Visual C++ 2005-2022, .NET 5-10 x64/x86, DirectX, VSTO, MSXML 4 & 6, WebView2) online or automatically from a local USB 'Installers' folder.",
+                "يثبّت البرامج الأساسية (Chrome و WinRAR و 7-Zip و VLC و IDM و UltraViewer و MySQL) مع جميع حزم مايكروسوفت الرسمية (Visual C++ و .NET و DirectX و MSXML) أونلاين أو تلقائياً من فولدر Installers لو موجود على فلاشة جنب البرنامج.");
             _chkInstall  = NewBilingualCheck(cardInst, "Install Essential Apps & Program Support Files", "تثبيت البرامج الأساسية وملفات تشغيل البرامج",      28, 0,  true, "", "", false);
             _chkWinget   = NewBilingualCheck(cardInst, "Download Official Versions from Makers",         "التحميل المباشر من المواقع الرسمية للشركات",       54, 16, true, "", "", false);
             _chkOnline   = NewBilingualCheck(cardInst, "Install Phone Video Playback Support",           "تثبيت داعم تشغيل فيديوهات الموبايل الحديثة",       80, 16, true,
                 "Allows Windows to play high-quality videos recorded on iPhones and modern Android phones.",
                 "يجعل الويندوز يشغّل الفيديوهات عالية الجودة المصوّرة بالموبايلات الحديثة والآيفون بدون مشاكل.", false);
-            _chkDevTools = NewBilingualCheck(cardInst, "Developer Tools (Python, Java, Node, .NET SDK)", "أدوات المبرمجين (بايثون، جافا، نود، حزم التطوير)", 106, 16, false,
-                "Optional (~500 MB download): installs programming tools (Python, Java JDK, Node.js LTS & .NET SDK). Leave unchecked for regular home or office PCs!",
-                "اختياري (حوالي ٥٠٠ ميجابايت تحميل): يثبّت أدوات البرمجة والتطوير فقط. اتركه غير مفعّل لأجهزة البيت أو المكتب العادية!", false);
+            _chkDevTools = NewBilingualCheck(cardInst, "Developer Tools (.NET SDK 10/11, Git, Python, Java, Node)", "أدوات المبرمجين (Git، بايثون، جافا، نود، .NET 10/11)", 106, 16, false,
+                "Optional (~700 MB download): installs programming tools (.NET SDK 10 & 11, Git, GitHub CLI, Python, Java JDK, Node.js LTS & ADB). Leave unchecked for regular home or office PCs!",
+                "اختياري: يثبّت أدوات البرمجة والتطوير (.NET SDK 10 و 11 و Git و GitHub CLI وبايثون وجافا ونود و ADB). اتركه غير مفعّل لأجهزة البيت أو المكتب العادية!", false);
             _lblDetected = NewLabel(cardInst, "", 12, 138, new Font("Segoe UI", 7.8f), cOrange, false, 462, 22);
             _chkInstall.CheckedChanged += (s, e) =>
             {
@@ -1721,26 +1724,32 @@ namespace iBogy
                 "جميع أدوات الإصلاح تحافظ بالكامل على ملفاتك الشخصية وصورك وبرامجك الافتراضية (مثل WinRAR).",
                 14, 294, 308, 54, 7.8f);
 
-            // === COLUMN 3 (x = 688, y = 52, w = 316, h = 424): Apps, Exclusions, License & Wallpaper ===
-            Panel cardApps = NewBilingualCard(_pnlTabManual, "Apps, Exclusions & Wallpaper", "البرامج والاستثناءات والخلفية", 688, 52, 316, 424, "", "");
+            // === COLUMN 3 (x = 688, y = 52, w = 316, h = 424): Apps, Exclusions, Tools & Wallpaper ===
+            Panel cardApps = NewBilingualCard(_pnlTabManual, "Apps, Tools & Wallpaper", "البرامج والأدوات والخلفية", 688, 52, 316, 424, "", "");
 
-            Button btnManDebloat = NewBilingualButton(cardApps, "Remove Bloatware (Choose Apps)...", "حذف البرامج الزائدة (اختيار يدوي)...", 14, 34, 288, 42, cRed, 8.6f, false,
+            Button btnManDebloat = NewBilingualButton(cardApps, "Remove Bloatware (Choose Apps)...", "حذف البرامج الزائدة (اختيار يدوي)...", 14, 32, 288, 38, cRed, 8.5f, false,
                 "Opens an interactive list of installed Windows apps so you choose exactly what to remove and what to keep — with an optional Deep Clean mode to permanently prevent Windows from reinstalling removed apps!",
                 "يفتح قائمة بجميع تطبيقات الويندوز المثبّتة لتختار بنفسك ما تحذفه وما تتركه، مع خيار «تنظيف عميق (Deep Clean)» لمسح حزمة النظام ومنع الويندوز من إرجاعها نهائياً!");
-            Button btnManExcl = NewBilingualButton(cardApps, "Saved Exclusions Archive", "أرشيف الاستثناءات المحفوظة", 14, 90, 288, 38, cOrangeDeep, 8.5f, false,
+            Button btnManExcl = NewBilingualButton(cardApps, "Saved Exclusions Archive", "أرشيف الاستثناءات المحفوظة", 14, 78, 288, 36, cOrangeDeep, 8.4f, false,
                 "View folders allowed in Windows Defender, or restore your trusted games and programs in 1 click after running a Virus Scan.",
                 "عرض المجلدات المسموح لها في الحماية، أو استرجاع برامجك وألعابك الموثوقة بضغطة واحدة بعد انتهاء فحص الفيروسات.");
-            Button btnOpenAct = NewBilingualButton(cardApps, "Windows Activation Status", "تفعيل الويندوز الأصلي", 14, 142, 288, 38, Color.FromArgb(30, 158, 82), 8.5f, false,
+            Button btnOpenAct = NewBilingualButton(cardApps, "Windows Activation Status", "تفعيل الويندوز الأصلي", 14, 122, 288, 36, Color.FromArgb(30, 158, 82), 8.4f, false,
                 "Check if your Windows copy is activated, or open official Windows Activation settings.",
                 "معرفة هل نسخة الويندوز مفعّلة أم لا، وفتح إعدادات التفعيل الرسمية للويندوز.");
-            Button btnWallpaper = NewBilingualButton(cardApps, "Set iBOGY HD Wallpaper...", "تعيين خلفية iBOGY للشاشة...", 14, 194, 288, 40, cOrange, 8.6f, false,
+            Button btnWallpaper = NewBilingualButton(cardApps, "Set iBOGY HD Wallpaper...", "تعيين خلفية iBOGY للشاشة...", 14, 166, 288, 36, cOrange, 8.5f, false,
                 "Preview and set the official ultra-crisp iBOGY wallpaper auto-fitted to your exact screen resolution (HD, Full HD, 16:10, 2K, Ultrawide, or 4K), or save all 7 resolutions as PNGs.",
                 "معاينة وتعيين خلفية iBOGY الرسمية عالية الجودة مضبوطة تلقائياً على دقة شاشتك (HD / Full HD / 16:10 / 2K / Ultrawide / 4K)، أو حفظ حزمة الـ 7 مقاسات على جهازك.");
+            Button btnKeyFix = NewBilingualButton(cardApps, "Smart Keyboard Fixer (Ctrl + ~)", "مصحح الكيبورد الذكي (Ctrl + ذ)", 14, 210, 288, 36, cTeal, 8.4f, false,
+                "Installs & activates iBOGY KeyFix in your System Tray: select any text typed in the wrong keyboard language and press Ctrl + ~ (Ctrl + ذ) to convert it instantly between Arabic (101) and English!",
+                "يفعّل أداة مصحح الكيبورد الذكي جنب الساعة: ظلّل أي كلام كتبته بلغتين معكوسين واضغط Ctrl + ذ لتحويله فوراً بين العربي (101) والإنجليزي!");
+            Button btnPrivatePack = NewBilingualButton(cardApps, "BOGY Private Pack (Password)...", "حزمة بوجي الخاصة (باسورد)...", 14, 254, 288, 36, cPurple, 8.4f, false,
+                "Protected personal pack for BOGY: asks for your password BEFORE downloading, and keeps the downloaded archive password-protected on disk.",
+                "حزمة أدوات خاصة محمية بكلمة مرور: يطلب الباسورد أولاً قبل بدء التنزيل، ويظل الملف محمياً بالباسورد على الجهاز حتى بعد التنزيل.");
 
             NewBilingualMutedLabel(cardApps,
-                "Need Mobile Phone USB Drivers, F7 Driver Signature, or USB Disconnect Fix?\r\nOpen Tab 3 -> Mobile Software Technicians.",
-                "تحتاج تعريفات صيانة الموبايل أو تعطيل توقيع التعريفات أو حل فصل الكابل؟\r\nافتح التبويب الثالث ← فنيين صيانة الموبايل.",
-                14, 250, 288, 72, 7.9f);
+                "Need Mobile Phone USB Drivers, F7 Driver Signature, or Fix MTP?\r\nOpen Tab 3 -> Mobile Software Technicians.",
+                "تحتاج تعريفات صيانة الموبايل أو Fix MTP أو تعطيل توقيع التعريفات؟\r\nافتح التبويب الثالث ← فنيين صيانة الموبايل.",
+                14, 304, 288, 68, 7.8f);
 
             // ---- Wire Tab 2 Manual Actions ----
             btnOpenCurrentAv.Click += (s, e) => OpenCurrentAntivirusInteractive();
@@ -1821,6 +1830,28 @@ namespace iBogy
                 UpdateLiveBadge();
             };
             btnWallpaper.Click += (s, e) => OpenWallpaperDialog(false);
+            btnKeyFix.Click += async (s, e) =>
+            {
+                if (_running) return;
+                bool ok = false;
+                await RunManualAsync("Smart Keyboard Fixer (Ctrl + ~)", async () =>
+                {
+                    ok = await SystemTasks.InstallOrLaunchKeyFixAsync(_config, _appDir, true, false, _logger);
+                });
+                if (ok)
+                {
+                    ShowMsg(
+                        "iBOGY Smart Keyboard Fixer (v4.0) is now active in your System Tray!\r\n\r\n- Select any mistyped Arabic/English text and press Ctrl + ~ (next to 1) to convert it instantly.\r\n- Right-click the tray icon next to the clock anytime to pause or toggle Windows auto-start.",
+                        "تم تفعيل مصحح الكيبورد الذكي (iBOGY KeyFix v4.0) جنب الساعة بنجاح!\r\n\r\n• ظلّل أي نص كتبته بلغة معكوسة واضغط Ctrl + ذ (جنب رقم 1) لتحويله فوراً بين العربي والإنجليزي.\r\n• اضغط كليك يمين على أيقونة البرنامج جنب الساعة في أي وقت للتحكم في التشغيل مع الويندوز.",
+                        "iBOGY KeyFix Active", "مصحح الكيبورد الذكي جاهز", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                }
+            };
+            btnPrivatePack.Click += (s, e) =>
+            {
+                if (_running) return;
+                using (PrivateVaultDialog pdlg = new PrivateVaultDialog(_config, _appDir, _logger, Icon, _darkMode, _arabicMode))
+                    pdlg.ShowDialog(this);
+            };
             btnOpenAct.Click += (s, e) =>
             {
                 using (ActivationDialog adlg = new ActivationDialog(_config, _profile.IsActivated, Icon, _darkMode, _arabicMode))
@@ -2623,6 +2654,7 @@ namespace iBogy
             opt.EgyptSetup = _chkEgypt.Checked;
             opt.SetNonUnicode = _chkSysLocale.Checked;
             opt.AddArabicKeyboard = _chkArabicKb.Checked;
+            opt.InstallKeyFix = (_chkKeyFix != null && _chkKeyFix.Checked);
             opt.RepairServices = _chkSvcFix.Checked;
             opt.SystemTweaks = _chkTweaks.Checked;
             opt.ClassicStartLayout = _chkClassicStart.Checked;
@@ -2700,6 +2732,7 @@ namespace iBogy
                 sEn.AppendLine("Egypt & Clock     : " + (opt.EgyptSetup ? "Yes (Apps stay English)" : "No"));
                 sEn.AppendLine("Legacy Arabic Fix : " + (opt.SetNonUnicode ? "Yes (Non-Unicode ar-EG)" : "No"));
                 sEn.AppendLine("Arabic Keyboard   : " + (opt.AddArabicKeyboard ? "Yes (Arabic 101)" : "No"));
+                sEn.AppendLine("Keyboard Fixer    : " + (opt.InstallKeyFix ? "Yes (Ctrl + ~ Tray)" : "No"));
                 sEn.AppendLine("Start Menu List   : " + (opt.ClassicStartLayout ? "Yes (A-Z List, No Ads)" : "No"));
                 sEn.AppendLine("Old Volume Mixer  : " + (opt.ClassicVolumeMixer ? "Yes (Win7/10 Style)" : "No"));
                 sEn.AppendLine("Remove Debloat    : " + (opt.Debloat ? "Yes" : "No"));
@@ -2722,6 +2755,7 @@ namespace iBogy
                 sAr.AppendLine("مصر وتوقيت القاهرة: " + (opt.EgyptSetup ? "نعم (مع بقاء البرامج إنجليزي)" : "لا"));
                 sAr.AppendLine("إصلاح العربي للبرامج القديمة: " + (opt.SetNonUnicode ? "نعم" : "لا"));
                 sAr.AppendLine("إضافة كيبورد عربي 101: " + (opt.AddArabicKeyboard ? "نعم" : "لا"));
+                sAr.AppendLine("مصحح الكيبورد الذكي: " + (opt.InstallKeyFix ? "نعم (Ctrl + ذ)" : "لا"));
                 sAr.AppendLine("قائمة ابدأ القديمة (حروف A-Z): " + (opt.ClassicStartLayout ? "نعم" : "لا"));
                 sAr.AppendLine("مكسر الصوت القديم: " + (opt.ClassicVolumeMixer ? "نعم" : "لا"));
                 sAr.AppendLine("حذف البرامج الزائدة: " + (opt.Debloat ? "نعم" : "لا"));
@@ -2767,6 +2801,7 @@ namespace iBogy
                 Tuple.Create<string, double, bool, Func<Task>>("Repairing stopped Windows services, policies & Store", 8, opt.RepairServices, () => Task.Run(() => SystemTasks.RepairBrokenServicesAsync(opt.InstallDir, _config.InstallersDriveFolderUrl, _profile, _logger, true))),
                 Tuple.Create<string, double, bool, Func<Task>>("Windows 11 right-click menu & clock seconds", 3, _profile.IsWin11 && (opt.SystemTweaks || opt.EgyptSetup), () => SystemTasks.ApplyWin11MandatoryTweaksAsync(_profile, _logger)),
                 Tuple.Create<string, double, bool, Func<Task>>("Egypt Region, Cairo Clock & Legacy Arabic Support", 8, needRegionOrArabic, () => Task.Run(() => SystemTasks.ApplyEgyptRegionLanguageClockAsync(opt.EgyptSetup, opt.SetNonUnicode, opt.AddArabicKeyboard, _logger))),
+                Tuple.Create<string, double, bool, Func<Task>>("Activating Smart Keyboard Fixer (Ctrl + ~)", 2, opt.InstallKeyFix, () => Task.Run(() => SystemTasks.InstallOrLaunchKeyFixAsync(_config, _appDir, true, true, _logger))),
                 Tuple.Create<string, double, bool, Func<Task>>("Hiding Start Menu ads & boosting desktop speed", 3, opt.SystemTweaks, () => Task.Run(() => SystemTasks.ApplyDesktopPowerAndStartTweaksAsync(_profile, _logger))),
                 Tuple.Create<string, double, bool, Func<Task>>("Restoring Classic Start Menu A-Z List", 3, opt.ClassicStartLayout, () => Task.Run(() => SystemTasks.ApplyClassicStartMenuListAsync(_logger))),
                 Tuple.Create<string, double, bool, Func<Task>>("Restoring Classic Volume Mixer (Win7/10 Style)", 2, opt.ClassicVolumeMixer, () => Task.Run(() => SystemTasks.ApplyClassicVolumeMixerAsync(_profile, _logger))),

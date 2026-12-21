@@ -650,8 +650,32 @@ namespace iBogy
                 DisableStartMenuRecommendations(sp, logger);
                 NativeHelpers.BroadcastSettingChange();
                 NativeHelpers.NotifyShellAssociationRefresh();
+                RestartExplorerClean(logger);
                 logger.SetSubProgress(1.0);
             });
+        }
+
+        public static void RestartExplorerClean(AppLogger logger)
+        {
+            try
+            {
+                foreach (Process p in Process.GetProcessesByName("explorer"))
+                {
+                    using (p) { try { p.Kill(); p.WaitForExit(2000); } catch { } }
+                }
+                System.Threading.Thread.Sleep(900);
+                if (Process.GetProcessesByName("explorer").Length == 0)
+                {
+                    string expExe = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "explorer.exe");
+                    using (Process ep = Process.Start(new ProcessStartInfo(expExe) { UseShellExecute = true })) { }
+                }
+                if (logger != null)
+                    logger.Ok("Windows Explorer refreshed live (Classic Right-Click Menu & Taskbar tweaks active immediately).");
+            }
+            catch (Exception ex)
+            {
+                if (logger != null) logger.Warn("Explorer live refresh note: " + ex.Message);
+            }
         }
 
         public static async Task ApplyDesktopPowerAndStartTweaksAsync(SystemProfile sp, AppLogger logger)
@@ -1511,6 +1535,35 @@ foreach ($p in @($allPkgs | Sort-Object Name)) {
 
         public static async Task FlushDnsAndWinsockAsync(AppLogger logger)
         {
+            // Auto-heal any non-domain physical adapter still pointing to Cloudflare 1.1.1.1/1.0.0.1 -> switch to Google DNS 8.8.8.8/8.8.4.4
+            string psHealDns = @"
+try {
+    $cs = Get-CimInstance Win32_ComputerSystem -ErrorAction SilentlyContinue
+    if (-not ($cs -and $cs.PartOfDomain)) {
+        foreach ($ad in @(Get-NetAdapter -Physical -ErrorAction SilentlyContinue)) {
+            $cur = @((Get-DnsClientServerAddress -InterfaceIndex $ad.InterfaceIndex -AddressFamily IPv4 -ErrorAction SilentlyContinue).ServerAddresses)
+            if ($cur -contains '1.1.1.1' -or $cur -contains '1.0.0.1') {
+                Set-DnsClientServerAddress -InterfaceIndex $ad.InterfaceIndex -ServerAddresses @('8.8.8.8','8.8.4.4') -ErrorAction Stop
+                Write-Output ('FIXED_DNS:' + $ad.Name)
+            }
+        }
+    }
+} catch {}
+";
+            try
+            {
+                ProcResult hd = await NativeHelpers.RunPowerShellAsync(psHealDns, 25, null, null);
+                foreach (string line in (hd.StdOut ?? "").Split(new char[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries))
+                {
+                    if (line.StartsWith("FIXED_DNS:"))
+                    {
+                        logger.Ok("Switched DNS to Google (8.8.8.8 / 8.8.4.4) on '" + line.Substring(10) + "'.");
+                        logger.AddResult("Google DNS (8.8.8.8)", "OK", line.Substring(10));
+                    }
+                }
+            }
+            catch { }
+
             ProcResult r1 = await NativeHelpers.RunProcessAsync("ipconfig.exe", "/flushdns", 20, null, null, true);
             if (r1.ExitCode == 0) { logger.Ok("DNS cache flushed."); logger.AddResult("ipconfig /flushdns", "OK", ""); }
             else { logger.Warn("flushdns exit " + r1.ExitCode); logger.AddResult("ipconfig /flushdns", "WARN", "Exit " + r1.ExitCode); }
@@ -1603,7 +1656,7 @@ Write-Output ('BIND:' + $ok + ',' + $fail)
         }
 
         // =========================================================================
-        // 10. NETWORK TUNING (TCP / Nagle / Power / EEE / Roaming / DNS 1.1.1.1)
+        // 10. NETWORK TUNING (TCP / Nagle / Power / EEE / Roaming / Google DNS 8.8.8.8)
         // =========================================================================
         public static async Task RunNetworkTuningAsync(int connMode, string connText, AppLogger logger)
         {
@@ -1671,7 +1724,7 @@ foreach ($j in $jobs) {
     if ($isDomain) {
         Write-Output ('OK:DNS kept unchanged (Active Directory Domain PC) [' + $ad.Name + ']')
     } else {
-        try { Set-DnsClientServerAddress -InterfaceIndex $ad.InterfaceIndex -ServerAddresses @('1.1.1.1','1.0.0.1') -ErrorAction Stop; Write-Output ('OK:DNS 1.1.1.1/1.0.0.1 [' + $ad.Name + ']') } catch {}
+        try { Set-DnsClientServerAddress -InterfaceIndex $ad.InterfaceIndex -ServerAddresses @('8.8.8.8','8.8.4.4') -ErrorAction Stop; Write-Output ('OK:Google DNS 8.8.8.8/8.8.4.4 [' + $ad.Name + ']') } catch {}
     }
 }
 try { Clear-DnsClientCache -ErrorAction SilentlyContinue } catch {}
@@ -1683,7 +1736,7 @@ try { Clear-DnsClientCache -ErrorAction SilentlyContinue } catch {}
                 else if (line.StartsWith("ADAPTER:")) logger.Step("--- " + line.Substring(8) + " ---");
                 else if (line.StartsWith("OK:")) logger.Ok(line.Substring(3));
             }
-            logger.AddResult("Network tuning (" + connText + ")", "OK", "TCP + Nagle + Power/EEE + DNS 1.1.1.1");
+            logger.AddResult("Network tuning (" + connText + ")", "OK", "TCP + Nagle + Power/EEE + Google DNS 8.8.8.8");
             logger.SetSubProgress(1.0);
         }
 
@@ -1754,33 +1807,120 @@ try { Clear-DnsClientCache -ErrorAction SilentlyContinue } catch {}
             }
 
             ProcResult r = await NativeHelpers.RunProcessAsync(filePath, "/Q", 900, logger, "Installing " + name, false);
-            if (r.ExitCode == 0 || r.ExitCode == 3010 || OnlinePackageManager.TestDirectXInstalled())
+            if ((r.ExitCode == 0 || r.ExitCode == 3010) && OnlinePackageManager.TestDirectXInstalled())
             {
                 logger.Ok(name + " installed.");
-                logger.AddResult("Install " + name, "OK", "");
+                logger.AddResult("Install " + name, "OK", "dxwebsetup");
                 return;
             }
-
-            // Winget fallback
-            string wg = NativeHelpers.GetWingetPath();
-            if (!string.IsNullOrEmpty(wg) && await WaitInternetAsync(6))
+            if (OnlinePackageManager.TestDirectXInstalled())
             {
-                logger.Warn(name + ": dxwebsetup returned " + r.ExitCode + " - trying winget Microsoft.DirectX fallback...");
-                ProcResult wr = await NativeHelpers.RunProcessAsync(wg, "install --id Microsoft.DirectX --exact --source winget --silent --accept-package-agreements --accept-source-agreements", 600, logger, "winget DirectX", true);
-                if (wr.ExitCode == 0 || wr.ExitCode == 3010 || wr.ExitCode == 2316632161L || wr.ExitCode == 2316632107L || OnlinePackageManager.TestDirectXInstalled())
-                {
-                    logger.Ok(name + " installed via winget fallback.");
-                    logger.AddResult("Install " + name, "OK", "winget fallback");
-                    return;
-                }
+                logger.Ok(name + " verified present.");
+                logger.AddResult("Install " + name, "OK", "Verified DLLs");
+                return;
             }
             logger.Warn(name + ": exit code " + r.ExitCode + ".");
             logger.AddResult("Install " + name, "WARN", "Exit " + r.ExitCode);
         }
 
+        private static async Task<bool> InstallDirectXOfficialOnlineAsync(List<DriveFolderEntry> driveFiles, string localDir, bool forceRun, AppLogger logger)
+        {
+            if (!forceRun && OnlinePackageManager.TestDirectXInstalled())
+            {
+                if (logger != null)
+                {
+                    logger.Info("DirectX End-User Runtime (June 2010 DLLs): already installed - skipped.");
+                    logger.AddResult("Install DirectX End-User Runtime", "SKIP", "Already installed");
+                }
+                return true;
+            }
+
+            // 1) Local offline folder first if present on USB flash drive
+            if (!string.IsNullOrWhiteSpace(localDir) && Directory.Exists(localDir))
+            {
+                string[] localFiles = Directory.GetFiles(localDir, "*.exe");
+                Array.Sort(localFiles, StringComparer.OrdinalIgnoreCase);
+                foreach (string lf in localFiles)
+                {
+                    string fn = Path.GetFileName(lf);
+                    if (Regex.IsMatch(fn, @"^directx.*redist.*\.exe$", RegexOptions.IgnoreCase))
+                    {
+                        await InstallDirectXAsync("DirectX End-User Runtime", lf, logger);
+                        if (OnlinePackageManager.TestDirectXInstalled()) return true;
+                    }
+                }
+                foreach (string lf in localFiles)
+                {
+                    string fn = Path.GetFileName(lf);
+                    if (Regex.IsMatch(fn, @"^dxwebsetup.*\.exe$", RegexOptions.IgnoreCase))
+                    {
+                        await InstallDirectXAsync("DirectX End-User Runtime", lf, logger);
+                        if (OnlinePackageManager.TestDirectXInstalled()) return true;
+                    }
+                }
+            }
+
+            // 2) Official Microsoft DirectX June 2010 Web Installer (never winget's empty UWP Appx!)
+            if (await WaitInternetAsync(6))
+            {
+                string msUrl = "https://download.microsoft.com/download/1/7/1/1718CCC4-6315-4D8E-9543-8E28A4E18C4C/dxwebsetup.exe";
+                string tmpWeb = Path.Combine(Path.GetTempPath(), "iBogy_dxweb_" + Guid.NewGuid().ToString("N").Substring(0, 6) + ".exe");
+                try
+                {
+                    if (await OnlinePackageManager.DownloadFileAsync(msUrl, tmpWeb, "", logger, "DirectX End-User Runtime (Microsoft Official)"))
+                    {
+                        ProcResult wr = await NativeHelpers.RunProcessAsync(tmpWeb, "/Q", 900, logger, "Installing DirectX Runtime DLLs", false);
+                        if (OnlinePackageManager.TestDirectXInstalled())
+                        {
+                            if (logger != null)
+                            {
+                                logger.Ok("DirectX End-User Runtime (d3dx9_43 / xinput1_3) installed cleanly from Microsoft.");
+                                logger.AddResult("Install DirectX End-User Runtime", "OK", "Microsoft Official dxwebsetup");
+                            }
+                            return true;
+                        }
+                        if (logger != null) logger.Warn("Microsoft dxwebsetup finished (exit " + wr.ExitCode + ") without legacy DLLs — checking Cloud Drive backup...");
+                    }
+                }
+                catch (Exception ex) { if (logger != null) logger.Warn("DirectX official installer note: " + ex.Message); }
+                finally { try { File.Delete(tmpWeb); } catch { } }
+
+                // 3) Cloud Drive backup fallback (prefers full offline redist if uploaded, else dxwebsetup.exe)
+                if (driveFiles != null && driveFiles.Count > 0)
+                {
+                    DriveFolderEntry hit = OnlinePackageManager.FindBestDriveFile(driveFiles, @"^directx.*redist.*\.exe$");
+                    if (hit == null) hit = OnlinePackageManager.FindBestDriveFile(driveFiles, @"^dxwebsetup.*\.exe$");
+                    if (hit != null)
+                    {
+                        string tmpDir = Path.Combine(Path.GetTempPath(), "iBogy_dxfb_" + Guid.NewGuid().ToString("N").Substring(0, 6));
+                        Directory.CreateDirectory(tmpDir);
+                        try
+                        {
+                            string dl = Path.Combine(tmpDir, hit.FileName);
+                            if (await OnlinePackageManager.DownloadFileAsync(hit.DownloadUrl, dl, "", logger, "DirectX (Cloud Drive Backup)"))
+                            {
+                                await InstallDirectXAsync("DirectX End-User Runtime", dl, logger);
+                                if (OnlinePackageManager.TestDirectXInstalled()) return true;
+                            }
+                        }
+                        finally { try { Directory.Delete(tmpDir, true); } catch { } }
+                    }
+                }
+            }
+
+            if (logger != null)
+            {
+                logger.Warn("DirectX End-User Runtime could not be installed.");
+                logger.AddResult("Install DirectX End-User Runtime", "WARN", "Check internet");
+            }
+            return false;
+        }
+
         private static async Task InstallHevcAsync(string dir, AppLogger logger)
         {
+            int curOsBuild = Environment.OSVersion.Version.Build;
             string ps = @"
+$osBuild = " + curOsBuild + @"
 $files = @(Get-ChildItem -LiteralPath '" + dir.Replace("'", "''") + @"' -File -ErrorAction SilentlyContinue | Where-Object { $_.Name -match 'hevc' -and $_.Extension -match '^\.(appx|appxbundle|msix|msixbundle)$' })
 if ($files.Count -eq 0) { Write-Output 'NONE'; exit 0 }
 $cands = @()
@@ -1788,8 +1928,10 @@ foreach ($f in $files) {
     $m = [regex]::Match($f.Name, '(\d+)[._-](\d+)[._-](\d+)[._-](\d+)')
     $v = New-Object System.Version(0,0,0,0)
     if ($m.Success) { $v = New-Object System.Version([int]$m.Groups[1].Value,[int]$m.Groups[2].Value,[int]$m.Groups[3].Value,[int]$m.Groups[4].Value) }
+    if ($osBuild -lt 26200 -and $v -ge (New-Object System.Version(2,5,0,0))) { continue }
     $cands += [pscustomobject]@{ File=$f; Version=$v }
 }
+if ($cands.Count -eq 0) { Write-Output 'NONE'; exit 0 }
 $cands = @($cands | Sort-Object Version -Descending)
 $latest = $cands[0]
 foreach ($p in @(Get-AppxPackage -Name '*HEVCVideoExtension*' -ErrorAction SilentlyContinue)) {
@@ -1804,7 +1946,7 @@ Write-Output 'FAIL'
             string o = r.StdOut.Trim();
             if (o.Contains("SKIP:")) { logger.Info("HEVC Video Extension already installed - skipped."); logger.AddResult("Install HEVC Video Extension", "SKIP", "Already installed"); }
             else if (o.Contains("OK:")) { logger.Ok("HEVC Video Extension installed."); logger.AddResult("Install HEVC Video Extension", "OK", ""); }
-            else if (o.Contains("NONE")) { logger.AddResult("Install HEVC Video Extension", "SKIP", "No files"); }
+            else if (o.Contains("NONE")) { logger.AddResult("Install HEVC Video Extension", "SKIP", "No compatible bundle"); }
             else { logger.Warn("HEVC Video Extension failed."); logger.AddResult("Install HEVC Video Extension", "WARN", "Failed"); }
         }
 
@@ -1897,18 +2039,27 @@ Write-Output 'FAIL'
 
         private static async Task InstallCloudDriveHevcAsync(List<DriveFolderEntry> driveFiles, AppLogger logger)
         {
-            DriveFolderEntry hevc = OnlinePackageManager.FindBestDriveFile(driveFiles, @"hevc.*\.(appx|appxbundle|msix|msixbundle)$");
-            if (hevc == null) return;
-
-            Version remoteVer = NativeHelpers.ParseLooseVersion(hevc.FileName);
+            if (driveFiles == null || driveFiles.Count == 0) return;
             int curOsBuild = Environment.OSVersion.Version.Build;
-            // HEVC 2.5.48+ Store bundle carries TargetDeviceFamily MinVersion="10.0.26200.0" (Windows 11 25H2+)
-            if (remoteVer >= new Version(2, 5, 0) && curOsBuild < 26200)
+
+            // Pick best OS-compatible HEVC bundle from Drive (2.5.48+ for Win11 26200+, 2.4.x for Win10 & older Win11!)
+            List<DriveFolderEntry> compat = new List<DriveFolderEntry>();
+            foreach (DriveFolderEntry df in driveFiles)
             {
-                logger.Info(string.Format("HEVC Store bundle ({0}) targets Windows 11 Build 26200+ (this OS is Build {1}) - skipped (VLC plays HEVC videos natively).", hevc.FileName, curOsBuild));
-                logger.AddResult("Cloud HEVC Video Extension", "SKIP", "Requires Win11 26200+ (covered by VLC)");
+                if (!Regex.IsMatch(df.FileName, @"hevc.*\.(appx|appxbundle|msix|msixbundle)$", RegexOptions.IgnoreCase)) continue;
+                Version fv = NativeHelpers.ParseLooseVersion(df.FileName);
+                if (curOsBuild < 26200 && fv >= new Version(2, 5, 0)) continue;
+                compat.Add(df);
+            }
+            if (compat.Count == 0)
+            {
+                logger.Info("No OS-compatible HEVC Store bundle in Cloud Drive for Build " + curOsBuild + " (covered by VLC).");
+                logger.AddResult("Cloud HEVC Video Extension", "SKIP", "Covered by VLC");
                 return;
             }
+            compat.Sort((a, b) => NativeHelpers.ParseLooseVersion(b.FileName).CompareTo(NativeHelpers.ParseLooseVersion(a.FileName)));
+            DriveFolderEntry hevc = compat[0];
+            Version remoteVer = NativeHelpers.ParseLooseVersion(hevc.FileName);
             string psCheck = @"
 $p = Get-AppxPackage -Name '*HEVCVideoExtension*' -ErrorAction SilentlyContinue | Select-Object -First 1
 if ($p) { Write-Output ('CUR:' + $p.Version) } else { Write-Output 'NONE' }
@@ -1963,6 +2114,7 @@ if ($p) { Write-Output ('CUR:' + $p.Version) } else { Write-Output 'NONE' }
             if (Regex.IsMatch(all, @"VideoLAN\.VLC", RegexOptions.IgnoreCase)) { fileRegex = @"^vlc.*\.exe$"; silentArgs = "/S"; return true; }
             if (Regex.IsMatch(all, @"UltraViewer", RegexOptions.IgnoreCase)) { fileRegex = @"^UltraViewer.*\.exe$"; silentArgs = "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /SP-"; return true; }
             if (Regex.IsMatch(all, @"WinRAR", RegexOptions.IgnoreCase)) { fileRegex = @"^winrar.*\.exe$"; silentArgs = "/S"; isWinRar = true; return true; }
+            if (Regex.IsMatch(all, @"InternetDownloadManager|\bIDM\b", RegexOptions.IgnoreCase)) { fileRegex = @"^idman.*\.exe$"; silentArgs = "/skipdlgs"; return true; }
             if (Regex.IsMatch(all, @"EdgeWebView2", RegexOptions.IgnoreCase)) { fileRegex = @"^(MS_EdgeWebview2|MicrosoftEdgeWeb[Vv]iew2).*\.exe$"; silentArgs = "/silent /install"; return true; }
             if (Regex.IsMatch(all, @"Microsoft\.DirectX", RegexOptions.IgnoreCase)) { fileRegex = @"^(directx.*redist|dxwebsetup).*\.exe$"; instType = "DirectX"; silentArgs = "/Q"; return true; }
             if (Regex.IsMatch(all, @"DesktopRuntime\.5\b", RegexOptions.IgnoreCase)) { fileRegex = @"^windowsdesktop-runtime-5\..*\.exe$"; silentArgs = "/install /quiet /norestart"; return true; }
@@ -1973,15 +2125,20 @@ if ($p) { Write-Output ('CUR:' + $p.Version) } else { Write-Output 'NONE' }
             if (Regex.IsMatch(all, @"DesktopRuntime\.10\b", RegexOptions.IgnoreCase)) { fileRegex = @"^windowsdesktop-runtime-10\..*\.exe$"; silentArgs = "/install /quiet /norestart"; return true; }
             if (Regex.IsMatch(all, @"DotNet\.SDK\.10\b", RegexOptions.IgnoreCase)) { fileRegex = @"^dotnet-sdk-10\..*\.exe$"; silentArgs = "/install /quiet /norestart"; return true; }
             if (Regex.IsMatch(all, @"DotNet\.SDK\.11\b", RegexOptions.IgnoreCase)) { fileRegex = @"^dotnet-sdk-11\..*\.exe$"; silentArgs = "/install /quiet /norestart"; return true; }
+            if (Regex.IsMatch(all, @"Git\.Git\b", RegexOptions.IgnoreCase)) { fileRegex = @"^Git-.*\.exe$"; silentArgs = "/VERYSILENT /NORESTART /NOCANCEL /SP-"; return true; }
+            if (Regex.IsMatch(all, @"GitHub\.cli\b", RegexOptions.IgnoreCase)) { fileRegex = @"^gh_.*\.msi$"; instType = "Msi"; silentArgs = "/qn /norestart"; return true; }
             if (Regex.IsMatch(all, @"PhysXLegacy", RegexOptions.IgnoreCase)) { fileRegex = @"^PhysX.*Legacy.*\.msi$"; instType = "Msi"; silentArgs = "/qn /norestart"; return true; }
             if (Regex.IsMatch(all, @"Nvidia\.PhysX\b", RegexOptions.IgnoreCase)) { fileRegex = @"^PhysX(?!.*Legacy).*\.exe$"; silentArgs = "/s"; return true; }
             if (Regex.IsMatch(all, @"AccessDatabaseEngine", RegexOptions.IgnoreCase)) { fileRegex = @"^AccessDatabaseEngine.*\.exe$"; silentArgs = "/quiet"; return true; }
-            if (Regex.IsMatch(all, @"MSXML", RegexOptions.IgnoreCase)) { fileRegex = @"^msxml.*\.msi$"; instType = "Msi"; silentArgs = "/qn /norestart"; return true; }
+            if (Regex.IsMatch(all, @"MSXML\.6\b", RegexOptions.IgnoreCase)) { fileRegex = @"^msxml6.*\.msi$"; instType = "Msi"; silentArgs = "/qn /norestart"; return true; }
+            if (Regex.IsMatch(all, @"MSXML", RegexOptions.IgnoreCase)) { fileRegex = @"^msxml(?!6).*\.msi$"; instType = "Msi"; silentArgs = "/qn /norestart"; return true; }
+            if (Regex.IsMatch(all, @"MySQL\.ODBC\.51", RegexOptions.IgnoreCase)) { fileRegex = @"^MySql.*\.msi$"; instType = "Msi"; silentArgs = "/qn /norestart"; return true; }
+            if (Regex.IsMatch(all, @"MySQLConnectorODBC", RegexOptions.IgnoreCase)) { fileRegex = @"^mysql-connector-odbc.*\.(msi|exe)$"; instType = "Msi"; silentArgs = "/qn /norestart"; return true; }
+            if (Regex.IsMatch(all, @"VSTORuntime", RegexOptions.IgnoreCase)) { fileRegex = @"^VisualCppRedist_AIO.*\.exe$"; silentArgs = "/aiT /gm2"; return true; }
             if (Regex.IsMatch(all, @"Python\.Python", RegexOptions.IgnoreCase)) { fileRegex = @"^python-3\..*\.exe$"; silentArgs = "/quiet InstallAllUsers=1 PrependPath=1"; return true; }
             if (Regex.IsMatch(all, @"Temurin|Java", RegexOptions.IgnoreCase)) { fileRegex = @"^(OpenJDK|jdk|jre).*\.(msi|exe)$"; silentArgs = "/qn /norestart"; return true; }
             if (Regex.IsMatch(all, @"NodeJS", RegexOptions.IgnoreCase)) { fileRegex = @"^node-v.*\.(msi|exe)$"; silentArgs = "/qn /norestart"; return true; }
-            if (Regex.IsMatch(all, @"VCRedist\.2015\+.*x64", RegexOptions.IgnoreCase)) { fileRegex = @"^VC_redist\.x64\.exe$"; silentArgs = "/install /quiet /norestart"; return true; }
-            if (Regex.IsMatch(all, @"VCRedist\.2015\+.*x86", RegexOptions.IgnoreCase)) { fileRegex = @"^VC_redist\.x86\.exe$"; silentArgs = "/install /quiet /norestart"; return true; }
+            if (Regex.IsMatch(all, @"VCRedist\.", RegexOptions.IgnoreCase)) { fileRegex = @"^VisualCppRedist_AIO.*\.exe$"; silentArgs = "/ai /gm2"; return true; }
             return false;
         }
 
@@ -2324,25 +2481,152 @@ if ($p) { Write-Output ('CUR:' + $p.Version) } else { Write-Output 'NONE' }
             return Tuple.Create(false, r.ExitCode, "exit " + r.ExitCode);
         }
 
-        private static bool IsCommonRuntimeAlreadyInstalledFast(string wingetId)
+        private static async Task<bool> InstallVstoRuntimeDirectAsync(AppLogger logger)
+        {
+            if (!await WaitInternetAsync(5)) return false;
+            string url = "https://aka.ms/vs/17/release/vstor_redist.exe";
+            string tmpExe = Path.Combine(Path.GetTempPath(), "iBogy_vsto_" + Guid.NewGuid().ToString("N").Substring(0, 6) + ".exe");
+            try
+            {
+                if (await OnlinePackageManager.DownloadFileAsync(url, tmpExe, "", logger, "Microsoft VSTO Runtime (Official)"))
+                {
+                    ProcResult r = await NativeHelpers.RunProcessAsync(tmpExe, "/q /norestart", 600, logger, "Installing VSTO Runtime", false);
+                    OnlinePackageManager.ClearCaches();
+                    if (r.ExitCode == 0 || r.ExitCode == 3010 || OnlinePackageManager.TestVstoInstalled())
+                    {
+                        if (logger != null) logger.Ok("Microsoft VSTO Runtime installed cleanly.");
+                        return true;
+                    }
+                }
+            }
+            catch (Exception ex) { if (logger != null) logger.Warn("VSTO direct installer note: " + ex.Message); }
+            finally { try { File.Delete(tmpExe); } catch { } }
+            return false;
+        }
+
+        private static async Task<bool> InstallIdmDirectAsync(AppLogger logger)
+        {
+            if (!await WaitInternetAsync(5)) return false;
+            string url = "https://download.internetdownloadmanager.com/idman643build20.exe";
+            string tmpExe = Path.Combine(Path.GetTempPath(), "iBogy_idm_" + Guid.NewGuid().ToString("N").Substring(0, 6) + ".exe");
+            try
+            {
+                if (await OnlinePackageManager.DownloadFileAsync(url, tmpExe, "", logger, "Internet Download Manager (Official)"))
+                {
+                    ProcResult r = await NativeHelpers.RunProcessAsync(tmpExe, "/skipdlgs", 600, logger, "Installing IDM", false);
+                    OnlinePackageManager.ClearCaches();
+                    if (r.ExitCode == 0 || r.ExitCode == 3010 || OnlinePackageManager.TestIdmInstalled())
+                    {
+                        if (logger != null) logger.Ok("Internet Download Manager installed via official Tonec installer.");
+                        return true;
+                    }
+                }
+            }
+            catch (Exception ex) { if (logger != null) logger.Warn("IDM direct installer note: " + ex.Message); }
+            finally { try { File.Delete(tmpExe); } catch { } }
+            return false;
+        }
+
+        public static async Task<bool> InstallOrLaunchKeyFixAsync(AppConfig config, string appDir, bool enableStartup, bool silentTray, AppLogger logger)
+        {
+            try
+            {
+                string kfDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "iBogy", "KeyFix");
+                Directory.CreateDirectory(kfDir);
+                string targetExe = Path.Combine(kfDir, "iBogyKeyFix.exe");
+                string localBeside = Path.Combine(appDir ?? AppDomain.CurrentDomain.BaseDirectory, "iBogyKeyFix.exe");
+
+                if (File.Exists(localBeside) && new FileInfo(localBeside).Length > 10240)
+                {
+                    try { File.Copy(localBeside, targetExe, true); } catch { }
+                }
+
+                if (!File.Exists(targetExe) || new FileInfo(targetExe).Length <= 10240)
+                {
+                    if (!await WaitInternetAsync(6))
+                    {
+                        if (logger != null) logger.Warn("iBOGY KeyFix: offline and iBogyKeyFix.exe is not next to iBogy.exe.");
+                        return false;
+                    }
+                    string repo = (config != null && !string.IsNullOrWhiteSpace(config.GitHubRepoUrl))
+                        ? config.GitHubRepoUrl.Trim().TrimEnd('/')
+                        : "https://github.com/mostafasalem423/iBogy";
+                    string dlUrl = repo + "/releases/latest/download/iBogyKeyFix.exe";
+                    if (logger != null) logger.Info("Downloading official iBOGY KeyFix (Ctrl + ~ / ذ) from GitHub Releases...");
+                    if (!await OnlinePackageManager.DownloadFileAsync(dlUrl, targetExe, "", logger, "iBOGY KeyFix"))
+                    {
+                        if (logger != null) logger.Warn("Could not download iBogyKeyFix.exe from GitHub Releases.");
+                        return false;
+                    }
+                }
+
+                // Verify PE header ('MZ')
+                byte[] mz = new byte[2];
+                using (FileStream fs = File.OpenRead(targetExe))
+                {
+                    if (fs.Read(mz, 0, 2) < 2 || mz[0] != 0x4D || mz[1] != 0x5A)
+                    {
+                        if (logger != null) logger.Warn("iBogyKeyFix.exe failed PE validation.");
+                        return false;
+                    }
+                }
+
+                List<string> argList = new List<string>();
+                if (enableStartup) argList.Add("--autostart-on");
+                if (silentTray) argList.Add("--silent");
+                string launchArgs = string.Join(" ", argList.ToArray());
+
+                Process.Start(new ProcessStartInfo(targetExe, launchArgs) { UseShellExecute = false, WorkingDirectory = kfDir });
+                if (logger != null)
+                {
+                    logger.Ok("iBOGY Smart Keyboard Fixer (Ctrl + ~ / ذ) is active in System Tray" + (enableStartup ? " + auto-starts with Windows." : "."));
+                    logger.AddResult("Smart Keyboard Fixer (Ctrl+~)", "OK", enableStartup ? "Active + Auto-Start" : "Active in Tray");
+                }
+                return true;
+            }
+            catch (Exception ex)
+            {
+                if (logger != null) logger.Warn("iBOGY KeyFix launch warning: " + ex.Message);
+                return false;
+            }
+        }
+
+        private static bool IsCommonRuntimeAlreadyInstalledFast(string wingetId, string arch)
         {
             if (string.IsNullOrEmpty(wingetId)) return false;
+            bool isX86 = string.Equals(arch, "x86", StringComparison.OrdinalIgnoreCase);
             if (string.Equals(wingetId, "Microsoft.DotNet.DesktopRuntime.5", StringComparison.OrdinalIgnoreCase))
-                return OnlinePackageManager.TestDotnetRuntime("Microsoft.WindowsDesktop.App", "5.0.0");
+                return isX86 ? OnlinePackageManager.TestDotnetRuntimeX86("Microsoft.WindowsDesktop.App", "5.0.0") : OnlinePackageManager.TestDotnetRuntime("Microsoft.WindowsDesktop.App", "5.0.0");
             if (string.Equals(wingetId, "Microsoft.DotNet.DesktopRuntime.6", StringComparison.OrdinalIgnoreCase))
-                return OnlinePackageManager.TestDotnetRuntime("Microsoft.WindowsDesktop.App", "6.0.0");
+                return isX86 ? OnlinePackageManager.TestDotnetRuntimeX86("Microsoft.WindowsDesktop.App", "6.0.0") : OnlinePackageManager.TestDotnetRuntime("Microsoft.WindowsDesktop.App", "6.0.0");
             if (string.Equals(wingetId, "Microsoft.DotNet.DesktopRuntime.7", StringComparison.OrdinalIgnoreCase))
-                return OnlinePackageManager.TestDotnetRuntime("Microsoft.WindowsDesktop.App", "7.0.0");
+                return isX86 ? OnlinePackageManager.TestDotnetRuntimeX86("Microsoft.WindowsDesktop.App", "7.0.0") : OnlinePackageManager.TestDotnetRuntime("Microsoft.WindowsDesktop.App", "7.0.0");
             if (string.Equals(wingetId, "Microsoft.DotNet.DesktopRuntime.8", StringComparison.OrdinalIgnoreCase))
-                return OnlinePackageManager.TestDotnetRuntime("Microsoft.WindowsDesktop.App", "8.0.0");
+                return isX86 ? OnlinePackageManager.TestDotnetRuntimeX86("Microsoft.WindowsDesktop.App", "8.0.0") : OnlinePackageManager.TestDotnetRuntime("Microsoft.WindowsDesktop.App", "8.0.0");
             if (string.Equals(wingetId, "Microsoft.DotNet.DesktopRuntime.9", StringComparison.OrdinalIgnoreCase))
-                return OnlinePackageManager.TestDotnetRuntime("Microsoft.WindowsDesktop.App", "9.0.0");
+                return isX86 ? OnlinePackageManager.TestDotnetRuntimeX86("Microsoft.WindowsDesktop.App", "9.0.0") : OnlinePackageManager.TestDotnetRuntime("Microsoft.WindowsDesktop.App", "9.0.0");
             if (string.Equals(wingetId, "Microsoft.DotNet.DesktopRuntime.10", StringComparison.OrdinalIgnoreCase))
-                return OnlinePackageManager.TestDotnetRuntime("Microsoft.WindowsDesktop.App", "10.0.0");
+                return isX86 ? OnlinePackageManager.TestDotnetRuntimeX86("Microsoft.WindowsDesktop.App", "10.0.0") : OnlinePackageManager.TestDotnetRuntime("Microsoft.WindowsDesktop.App", "10.0.0");
             if (string.Equals(wingetId, "Microsoft.DotNet.SDK.10", StringComparison.OrdinalIgnoreCase))
                 return OnlinePackageManager.TestDotnetSdk("10.0.0");
+            if (string.Equals(wingetId, "Microsoft.DotNet.SDK.11", StringComparison.OrdinalIgnoreCase))
+                return OnlinePackageManager.TestDotnetSdk("11.0.0");
+            if (string.Equals(wingetId, "Git.Git", StringComparison.OrdinalIgnoreCase))
+                return OnlinePackageManager.TestGitInstalled();
+            if (string.Equals(wingetId, "GitHub.cli", StringComparison.OrdinalIgnoreCase))
+                return OnlinePackageManager.TestGitHubCliInstalled();
             if (string.Equals(wingetId, "Microsoft.DirectX", StringComparison.OrdinalIgnoreCase))
                 return OnlinePackageManager.TestDirectXInstalled();
+            if (string.Equals(wingetId, "Microsoft.VSTORuntime", StringComparison.OrdinalIgnoreCase))
+                return OnlinePackageManager.TestVstoInstalled();
+            if (string.Equals(wingetId, "Tonec.InternetDownloadManager", StringComparison.OrdinalIgnoreCase))
+                return OnlinePackageManager.TestIdmInstalled();
+            if (string.Equals(wingetId, "Microsoft.MSXML.6", StringComparison.OrdinalIgnoreCase))
+                return OnlinePackageManager.TestMsxml6Installed();
+            if (string.Equals(wingetId, "MySQL.ODBC.51", StringComparison.OrdinalIgnoreCase))
+                return OnlinePackageManager.TestMySqlOdbc51Installed();
+            if (string.Equals(wingetId, "Oracle.MySQLConnectorODBC", StringComparison.OrdinalIgnoreCase))
+                return OnlinePackageManager.TestMySqlOdbcModernInstalled();
             if (string.Equals(wingetId, "Microsoft.EdgeWebView2Runtime", StringComparison.OrdinalIgnoreCase))
                 return OnlinePackageManager.TestInstalledName(@"^Microsoft Edge WebView2 Runtime", "")
                     || NativeHelpers.RegKeyExists(@"HKLM:\SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}");
@@ -2444,10 +2728,19 @@ if ($p) { Write-Output ('CUR:' + $p.Version) } else { Write-Output 'NONE' }
             pkgs.Add(Tuple.Create(".NET Desktop Runtime 8", new List<string> { "Microsoft.DotNet.DesktopRuntime.8" }, "", false));
             pkgs.Add(Tuple.Create(".NET Desktop Runtime 9", new List<string> { "Microsoft.DotNet.DesktopRuntime.9" }, "", false));
             pkgs.Add(Tuple.Create(".NET Desktop Runtime 10", new List<string> { "Microsoft.DotNet.DesktopRuntime.10" }, "", false));
-            pkgs.Add(Tuple.Create("DirectX End-User Runtime", new List<string> { "Microsoft.DirectX" }, "", false));
+            if (sp.Is64BitOS)
+            {
+                pkgs.Add(Tuple.Create(".NET Desktop Runtime 8 (x86)", new List<string> { "Microsoft.DotNet.DesktopRuntime.8" }, "x86", false));
+                pkgs.Add(Tuple.Create(".NET Desktop Runtime 9 (x86)", new List<string> { "Microsoft.DotNet.DesktopRuntime.9" }, "x86", false));
+                pkgs.Add(Tuple.Create(".NET Desktop Runtime 10 (x86)", new List<string> { "Microsoft.DotNet.DesktopRuntime.10" }, "x86", false));
+            }
+            pkgs.Add(Tuple.Create("Microsoft VSTO Office Runtime", new List<string> { "Microsoft.VSTORuntime" }, "", false));
             pkgs.Add(Tuple.Create("Microsoft Edge WebView2", new List<string> { "Microsoft.EdgeWebView2Runtime" }, "", false));
 
-            // Optional Developer Tools (Python, Java JDK, Node.js LTS, .NET SDK 10, ADB) — ONLY installed when user checks Developer Tools!
+            // Install genuine DirectX June 2010 Runtime DLLs directly (never winget's empty UWP Appx!)
+            await InstallDirectXOfficialOnlineAsync(driveBackups, localDir, false, logger);
+
+            // Optional Developer Tools (.NET SDK 10 + 11, Git, GitHub CLI, Python, Java JDK, Node.js LTS, ADB) — ONLY installed when user checks Developer Tools!
             if (includeDevTools)
             {
                 List<string> pyIds = hasWinget
@@ -2457,6 +2750,9 @@ if ($p) { Write-Output ('CUR:' + $p.Version) } else { Write-Output 'NONE' }
                     ? await DiscoverLatestWingetIdsAsync(wg, "EclipseAdoptium.Temurin.", @"EclipseAdoptium\.Temurin\.\d+\.JDK", new string[] { "EclipseAdoptium.Temurin.27.JDK", "EclipseAdoptium.Temurin.25.JDK", "EclipseAdoptium.Temurin.21.JDK" })
                     : new List<string> { "EclipseAdoptium.Temurin.25.JDK" };
                 pkgs.Add(Tuple.Create(".NET SDK 10", new List<string> { "Microsoft.DotNet.SDK.10" }, "", false));
+                pkgs.Add(Tuple.Create(".NET SDK 11", new List<string> { "Microsoft.DotNet.SDK.11" }, "", false));
+                pkgs.Add(Tuple.Create("Git (Official)", new List<string> { "Git.Git" }, "", false));
+                pkgs.Add(Tuple.Create("GitHub CLI (gh)", new List<string> { "GitHub.cli" }, "", false));
                 pkgs.Add(Tuple.Create("Python Latest (" + osArch + ")", pyIds, osArch, false));
                 pkgs.Add(Tuple.Create("Java JDK Latest (" + osArch + ")", javaIds, osArch, false));
                 pkgs.Add(Tuple.Create("Node.js LTS", new List<string> { "OpenJS.NodeJS.LTS" }, "", false));
@@ -2464,30 +2760,37 @@ if ($p) { Write-Output ('CUR:' + $p.Version) } else { Write-Output 'NONE' }
             }
             else
             {
-                logger.Info("Developer Tools (Python, Java JDK, Node.js, .NET SDK) not selected - skipped.");
+                logger.Info("Developer Tools (.NET SDK 10/11, Git, Python, Java JDK, Node.js) not selected - skipped.");
             }
 
-            // Per-app hybrid mode: ALWAYS include essential desktop apps (already-installed or locally-installed apps are skipped instantly by IsCommonRuntimeAlreadyInstalledFast!)
-            // Fixes the bug where dropping just rarreg.key or 1 local file into Installers\ skipped all 9 desktop apps!
+            // Per-app hybrid mode: ALWAYS include essential desktop apps & database/XML drivers online + Cloud Drive fallback!
             pkgs.Add(Tuple.Create("Google Chrome", new List<string> { "Google.Chrome" }, "", false));
             pkgs.Add(Tuple.Create("7-Zip (GitHub Official)", new List<string> { "7zip.7zip" }, "", false));
             pkgs.Add(Tuple.Create("VLC media player", new List<string> { "VideoLAN.VLC" }, "", false));
             pkgs.Add(Tuple.Create("UltraViewer", new List<string> { "DucFabulous.UltraViewer" }, "", false));
             pkgs.Add(Tuple.Create("WinRAR (Official)", new List<string> { "RARLab.WinRAR" }, "", false));
+            pkgs.Add(Tuple.Create("Internet Download Manager (IDM)", new List<string> { "Tonec.InternetDownloadManager" }, "", false));
             pkgs.Add(Tuple.Create("NVIDIA PhysX", new List<string> { "Nvidia.PhysX" }, "", false));
             pkgs.Add(Tuple.Create("NVIDIA PhysX Legacy", new List<string> { "Nvidia.PhysXLegacy" }, "", false));
             pkgs.Add(Tuple.Create("Microsoft Access Database Engine", new List<string> { "Microsoft.AccessDatabaseEngine.2016" }, "", false));
             pkgs.Add(Tuple.Create("Microsoft MSXML 4.0", new List<string> { "Microsoft.MSXML.4" }, "", false));
+            pkgs.Add(Tuple.Create("Microsoft MSXML 6.0", new List<string> { "Microsoft.MSXML.6" }, "", false));
+            pkgs.Add(Tuple.Create("MySQL Connector/ODBC 5.1 (32-bit)", new List<string> { "MySQL.ODBC.51" }, "", false));
+            pkgs.Add(Tuple.Create("MySQL Connector/ODBC Latest", new List<string> { "Oracle.MySQLConnectorODBC" }, "", false));
 
             for (int i = 0; i < pkgs.Count; i++)
             {
                 logger.SetSubProgress((double)i / pkgs.Count);
                 Tuple<string, List<string>, string, bool> p = pkgs[i];
                 bool isWinRarPkg = (p.Item2.Count == 1 && string.Equals(p.Item2[0], "RARLab.WinRAR", StringComparison.OrdinalIgnoreCase));
+                bool isDriveOnlyLegacy = (p.Item2.Count == 1 && (
+                    string.Equals(p.Item2[0], "MySQL.ODBC.51", StringComparison.OrdinalIgnoreCase) ||
+                    string.Equals(p.Item2[0], "Microsoft.MSXML.6", StringComparison.OrdinalIgnoreCase) ||
+                    string.Equals(p.Item2[0], "Microsoft.VSTORuntime", StringComparison.OrdinalIgnoreCase)));
                 try
                 {
                     // Fast local skip in Normal Mode when already installed (saves minutes & cleanly handles hybrid Local+Online!)
-                    if (!p.Item4 && p.Item2.Count == 1 && IsCommonRuntimeAlreadyInstalledFast(p.Item2[0]))
+                    if (!p.Item4 && p.Item2.Count == 1 && IsCommonRuntimeAlreadyInstalledFast(p.Item2[0], p.Item3))
                     {
                         logger.Info("winget: " + p.Item1 + " -> already installed - skipped.");
                         logger.AddResult("Install " + p.Item1, "SKIP", "Already installed");
@@ -2501,7 +2804,7 @@ if ($p) { Write-Output ('CUR:' + $p.Version) } else { Write-Output 'NONE' }
 
                     logger.SetStatus("Installing / verifying " + p.Item1 + " ...");
                     bool ok = false; long lastCode = -1; string note = "";
-                    if (hasWinget)
+                    if (hasWinget && !isDriveOnlyLegacy)
                     {
                         foreach (string id in p.Item2)
                         {
@@ -2517,11 +2820,15 @@ if ($p) { Write-Output ('CUR:' + $p.Version) } else { Write-Output 'NONE' }
                     }
                     if (!ok)
                     {
-                        // Direct official fallbacks whenever winget is missing OR returns a transient download/hash error (e.g. Chrome 2316632081)
+                        // Direct official fallbacks whenever winget is missing, package is direct/Drive, or winget returns a transient hash error
                         if (p.Item2.Contains("Google.PlatformTools") && await InstallGooglePlatformToolsDirectAsync(logger))
                         { ok = true; note = "dl.google.com (C:\\platform-tools)"; }
                         else if (p.Item2.Contains("Google.Chrome") && await InstallGoogleChromeDirectAsync(logger))
                         { ok = true; note = "dl.google.com (Official MSI)"; }
+                        else if (p.Item2.Contains("Microsoft.VSTORuntime") && await InstallVstoRuntimeDirectAsync(logger))
+                        { ok = true; note = "aka.ms (Microsoft Official VSTO)"; }
+                        else if (p.Item2.Contains("Tonec.InternetDownloadManager") && await InstallIdmDirectAsync(logger))
+                        { ok = true; note = "internetdownloadmanager.com (Official)"; }
                         else if (p.Item2.Contains("Microsoft.VCRedist.2008.x86") && await InstallVisualCpp2008DirectAsync(false, logger))
                         { ok = true; note = "Microsoft Direct EXE"; }
                         else if (p.Item2.Contains("Microsoft.VCRedist.2008.x64") && await InstallVisualCpp2008DirectAsync(true, logger))
@@ -3329,28 +3636,84 @@ Write-Output ('USB_PWR_FIXED:' + $cnt)
         }
 
         // =========================================================================
-        // 14b-2. FIX MTP (WINDOWS PORTABLE DEVICE / PHONE FILE TRANSFER REPAIR)
+        // 14b-2. FIX MTP (WINDOWS PORTABLE DEVICE / PHONE FILE TRANSFER REPAIR — v4.0 DEEP REBIND)
         // =========================================================================
+        private static bool IsProtectedFlashingUsbId(string idText)
+        {
+            if (string.IsNullOrEmpty(idText)) return false;
+            return idText.IndexOf("VID_0E8D&PID_0003", StringComparison.OrdinalIgnoreCase) >= 0 // MTK BROM
+                || idText.IndexOf("VID_0E8D&PID_2000", StringComparison.OrdinalIgnoreCase) >= 0 // MTK Preloader
+                || idText.IndexOf("VID_0E8D&PID_2001", StringComparison.OrdinalIgnoreCase) >= 0 // MTK DA
+                || idText.IndexOf("VID_05C6&PID_9008", StringComparison.OrdinalIgnoreCase) >= 0 // Qualcomm EDL 9008
+                || idText.IndexOf("VID_05C6&PID_900E", StringComparison.OrdinalIgnoreCase) >= 0 // Qualcomm Diag/Emergency
+                || idText.IndexOf("VID_1782&PID_4D00", StringComparison.OrdinalIgnoreCase) >= 0 // SPD/Unisoc Download
+                || idText.IndexOf("VID_12D1&PID_3609", StringComparison.OrdinalIgnoreCase) >= 0 // Huawei USB COM 1.0
+                || idText.IndexOf("VID_2207&PID_350A", StringComparison.OrdinalIgnoreCase) >= 0 // Rockchip Maskrom
+                || idText.IndexOf("VID_05AC&PID_1227", StringComparison.OrdinalIgnoreCase) >= 0 // Apple DFU
+                || idText.IndexOf("VID_05AC&PID_1281", StringComparison.OrdinalIgnoreCase) >= 0;// Apple Recovery
+        }
+
+        private static bool MultiSzContainsMtpSignature(object raw)
+        {
+            string[] arr = raw as string[];
+            if (arr == null && raw is string) arr = new string[] { (string)raw };
+            if (arr == null) return false;
+            foreach (string s in arr)
+            {
+                if (string.IsNullOrEmpty(s)) continue;
+                if (s.IndexOf("MS_COMP_MTP", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                    s.IndexOf("Class_06&SubClass_01&Prot_01", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                    s.IndexOf("WPDBUSENUM", StringComparison.OrdinalIgnoreCase) >= 0)
+                    return true;
+            }
+            return false;
+        }
+
         public static async Task<int> RepairMtpConnectionAsync(AppLogger logger)
         {
             if (logger != null)
-                logger.SetStatus("Repairing MTP (Windows Portable Device) class filters, drivers & USB services ...");
+                logger.SetStatus("Repairing MTP (Windows Portable Device) drivers, USB composite bindings & services ...");
 
             int fixes = 0;
+            HashSet<string> rebindInstanceIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
-            // 1) Clean WPD/MTP Class filters (preserve official WpdUpFltr, strip interfering lower/upper filters)
+            // 1) Clean WPD & USB Bus Class filters + clear RemovableStorageDevices policies + scan Enum\USB for hijacked MTP nodes
             await Task.Run(() =>
             {
                 try
                 {
+                    bool hasWpdUpFltrSys = File.Exists(Path.Combine(Environment.SystemDirectory, @"drivers\WpdUpFltr.sys"));
                     const string wpdClassPath = @"SYSTEM\CurrentControlSet\Control\Class\{eec5ad98-8080-425f-922a-dabf3de3f69a}";
                     using (Microsoft.Win32.RegistryKey clsKey = Microsoft.Win32.Registry.LocalMachine.OpenSubKey(wpdClassPath, true))
                     {
                         if (clsKey != null)
                         {
-                            fixes += CleanMtpFilterMultiString(clsKey, "UpperFilters", "WpdUpFltr", logger, "WPD Class");
+                            fixes += CleanMtpFilterMultiString(clsKey, "UpperFilters", hasWpdUpFltrSys ? "WpdUpFltr" : null, logger, "WPD Class");
                             fixes += CleanMtpFilterMultiString(clsKey, "LowerFilters", null, logger, "WPD Class");
                         }
+                    }
+
+                    // Also strip interfering bus-wide filter hooks on USB Controller / USB Device / Android USB classes
+                    string[] usbClassGuids = new string[]
+                    {
+                        @"{36fc9e60-c465-11cf-8056-444553540000}",
+                        @"{88bae032-5a81-49f0-bc3d-a4ff138216d6}",
+                        @"{3f966bd9-fa04-4ec5-991c-d326973b5128}"
+                    };
+                    foreach (string cg in usbClassGuids)
+                    {
+                        try
+                        {
+                            using (Microsoft.Win32.RegistryKey uk = Microsoft.Win32.Registry.LocalMachine.OpenSubKey(@"SYSTEM\CurrentControlSet\Control\Class\" + cg, true))
+                            {
+                                if (uk != null)
+                                {
+                                    fixes += CleanMtpFilterMultiString(uk, "UpperFilters", null, logger, "USB Class " + cg);
+                                    fixes += CleanMtpFilterMultiString(uk, "LowerFilters", null, logger, "USB Class " + cg);
+                                }
+                            }
+                        }
+                        catch { }
                     }
                 }
                 catch (Exception ex)
@@ -3358,7 +3721,39 @@ Write-Output ('USB_PWR_FIXED:' + $cnt)
                     if (logger != null) logger.Warn("MTP Class registry check note: " + ex.Message);
                 }
 
-                // 2) Surgical per-device MTP USB filter cleanup (NEVER touches MTK Preloader/BROM VID_0E8D&PID_0003 / PID_2000!)
+                // Clear Group Policy / debloater blocks on Portable Devices & driver auto-binding
+                try
+                {
+                    NativeHelpers.SetRegDword(@"HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\DriverSearching", "SearchOrderConfig", 1);
+                    string remPol = @"HKLM:\SOFTWARE\Policies\Microsoft\Windows\RemovableStorageDevices";
+                    if (NativeHelpers.GetRegValue(remPol, "Deny_All") != null)
+                    {
+                        NativeHelpers.RemoveRegValue(remPol, "Deny_All");
+                        fixes++;
+                    }
+                    string[] wpdPolGuids = new string[]
+                    {
+                        "{6AC27878-A6FA-4155-BA85-F98F491D4F33}",
+                        "{F33FDC04-D1AC-4E8E-9A30-19BBD4B108AE}"
+                    };
+                    foreach (string pg in wpdPolGuids)
+                    {
+                        string pk = remPol + @"\" + pg;
+                        foreach (string vn in new string[] { "Deny_Read", "Deny_Write", "Deny_Execute" })
+                        {
+                            if (NativeHelpers.GetRegValue(pk, vn) != null)
+                            {
+                                NativeHelpers.RemoveRegValue(pk, vn);
+                                fixes++;
+                            }
+                        }
+                    }
+                }
+                catch { }
+
+                // 2) Deep Enum\USB scan: detect true MTP interfaces via CompatibleIDs/HardwareID (MS_COMP_MTP / Class_06&SubClass_01&Prot_01)
+                //    even when hijacked by WinUSB / UsbDk / third-party drivers, plus check their USB Composite parent!
+                HashSet<string> mtpRootVidPids = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
                 try
                 {
                     const string usbRootPath = @"SYSTEM\CurrentControlSet\Enum\USB";
@@ -3366,11 +3761,10 @@ Write-Output ('USB_PWR_FIXED:' + $cnt)
                     {
                         if (usbRoot != null)
                         {
-                            foreach (string vidName in usbRoot.GetSubKeyNames())
+                            string[] vidNames = usbRoot.GetSubKeyNames();
+                            foreach (string vidName in vidNames)
                             {
-                                if (vidName.IndexOf("VID_0E8D&PID_0003", StringComparison.OrdinalIgnoreCase) >= 0 ||
-                                    vidName.IndexOf("VID_0E8D&PID_2000", StringComparison.OrdinalIgnoreCase) >= 0)
-                                    continue;
+                                if (IsProtectedFlashingUsbId(vidName)) continue;
 
                                 try
                                 {
@@ -3388,17 +3782,68 @@ Write-Output ('USB_PWR_FIXED:' + $cnt)
                                                     string service = Convert.ToString(instKey.GetValue("Service", "") ?? "");
                                                     string desc = Convert.ToString(instKey.GetValue("DeviceDesc", "") ?? "");
                                                     string friendly = Convert.ToString(instKey.GetValue("FriendlyName", "") ?? "");
+                                                    bool hasMtpCompat = MultiSzContainsMtpSignature(instKey.GetValue("CompatibleIDs", null))
+                                                                     || MultiSzContainsMtpSignature(instKey.GetValue("HardwareID", null));
 
-                                                    bool isMtpDev =
+                                                    bool isMtpDev = hasMtpCompat ||
                                                         string.Equals(classGuid, "{eec5ad98-8080-425f-922a-dabf3de3f69a}", StringComparison.OrdinalIgnoreCase) ||
                                                         string.Equals(service, "WUDFRd", StringComparison.OrdinalIgnoreCase) ||
+                                                        string.Equals(service, "WUDFWpdMtp", StringComparison.OrdinalIgnoreCase) ||
                                                         desc.IndexOf("MTP", StringComparison.OrdinalIgnoreCase) >= 0 ||
                                                         friendly.IndexOf("MTP", StringComparison.OrdinalIgnoreCase) >= 0;
 
                                                     if (!isMtpDev) continue;
 
+                                                    // Track composite parent VID&PID (e.g. VID_04E8&PID_6860&MI_00 -> VID_04E8&PID_6860)
+                                                    int miIdx = vidName.IndexOf("&MI_", StringComparison.OrdinalIgnoreCase);
+                                                    if (miIdx > 0)
+                                                        mtpRootVidPids.Add(vidName.Substring(0, miIdx));
+
                                                     fixes += CleanMtpFilterMultiString(instKey, "UpperFilters", null, logger, vidName + "\\" + instName);
                                                     fixes += CleanMtpFilterMultiString(instKey, "LowerFilters", null, logger, vidName + "\\" + instName);
+
+                                                    // If an MTP node is hijacked by a non-MTP driver service (e.g. WinUSB / filter / custom flashing service) or has empty service -> force PnP rebind!
+                                                    bool healthyWpdService =
+                                                        string.Equals(service, "WUDFRd", StringComparison.OrdinalIgnoreCase) ||
+                                                        string.Equals(service, "WUDFWpdMtp", StringComparison.OrdinalIgnoreCase) ||
+                                                        (!hasMtpCompat && string.Equals(service, "usbccgp", StringComparison.OrdinalIgnoreCase));
+
+                                                    if (!healthyWpdService || !string.Equals(classGuid, "{eec5ad98-8080-425f-922a-dabf3de3f69a}", StringComparison.OrdinalIgnoreCase))
+                                                    {
+                                                        rebindInstanceIds.Add(@"USB\" + vidName + @"\" + instName);
+                                                    }
+                                                }
+                                            }
+                                            catch { }
+                                        }
+                                    }
+                                }
+                                catch { }
+                            }
+
+                            // Second pass: clean filters & check Service=="usbccgp" on Composite Parents of detected MTP MI_xx interfaces
+                            foreach (string parentVidPid in mtpRootVidPids)
+                            {
+                                if (IsProtectedFlashingUsbId(parentVidPid)) continue;
+                                try
+                                {
+                                    using (Microsoft.Win32.RegistryKey pVidKey = usbRoot.OpenSubKey(parentVidPid, false))
+                                    {
+                                        if (pVidKey == null) continue;
+                                        foreach (string pInst in pVidKey.GetSubKeyNames())
+                                        {
+                                            try
+                                            {
+                                                using (Microsoft.Win32.RegistryKey pKey = pVidKey.OpenSubKey(pInst, true))
+                                                {
+                                                    if (pKey == null) continue;
+                                                    fixes += CleanMtpFilterMultiString(pKey, "UpperFilters", null, logger, parentVidPid + "\\" + pInst);
+                                                    fixes += CleanMtpFilterMultiString(pKey, "LowerFilters", null, logger, parentVidPid + "\\" + pInst);
+                                                    string pSvc = Convert.ToString(pKey.GetValue("Service", "") ?? "");
+                                                    if (!string.Equals(pSvc, "usbccgp", StringComparison.OrdinalIgnoreCase))
+                                                    {
+                                                        rebindInstanceIds.Add(@"USB\" + parentVidPid + @"\" + pInst);
+                                                    }
                                                 }
                                             }
                                             catch { }
@@ -3415,10 +3860,28 @@ Write-Output ('USB_PWR_FIXED:' + $cnt)
                     if (logger != null) logger.Warn("MTP per-device registry scan note: " + ex.Message);
                 }
             });
-            if (logger != null) logger.SetSubProgress(0.35);
+            if (logger != null) logger.SetSubProgress(0.30);
 
-            // 3) Ensure core Windows MTP / WPD / PnP services are enabled & running
-            string[] mtpSvcs = new string[] { "WudfSvc", "WpdBusEnum", "ShellHWDetection", "DsmSvc", "PlugPlay", "DeviceInstall" };
+            // 3) Ensure kernel & user-mode MTP / UMDF / Composite USB drivers & services are NOT disabled
+            string[] kernelDrvSvcs = new string[] { "WUDFRd", "WudfPf", "WpdUpFltr", "usbccgp", "WinUSB" };
+            foreach (string kd in kernelDrvSvcs)
+            {
+                try
+                {
+                    string kp = @"HKLM:\SYSTEM\CurrentControlSet\Services\" + kd;
+                    if (!NativeHelpers.RegKeyExists(kp)) continue;
+                    object stObj = NativeHelpers.GetRegValue(kp, "Start");
+                    if (stObj != null && Convert.ToInt32(stObj) == 4)
+                    {
+                        NativeHelpers.SetRegDword(kp, "Start", 3);
+                        fixes++;
+                        if (logger != null) logger.Ok("  Re-enabled kernel MTP/USB driver service: " + kd);
+                    }
+                }
+                catch { }
+            }
+
+            string[] mtpSvcs = new string[] { "WudfSvc", "WpdBusEnum", "ShellHWDetection", "DsmSvc", "PlugPlay", "DeviceInstall", "DeviceAssociationService" };
             foreach (string svcName in mtpSvcs)
             {
                 try
@@ -3448,62 +3911,107 @@ Write-Output ('USB_PWR_FIXED:' + $cnt)
                 }
                 catch { }
             }
-            if (logger != null) logger.SetSubProgress(0.60);
+            if (logger != null) logger.SetSubProgress(0.50);
 
-            // 4) Re-register official stock Windows wpdmtp.inf and rescan PnP devices
+            // 4) Re-register official stock Windows WPD/MTP & USB Composite INFs first so DriverStore ranks them cleanly
             string pnp = Path.Combine(Environment.SystemDirectory, "pnputil.exe");
-            string wpdInf = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), @"INF\wpdmtp.inf");
-            if (File.Exists(wpdInf))
+            string winInfDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "INF");
+            foreach (string infName in new string[] { "wpdmtp.inf", "wpdcomp.inf", "wpdfs.inf", "usb.inf" })
             {
-                ProcResult infRes = await NativeHelpers.RunProcessAsync(pnp, string.Format("/add-driver \"{0}\" /install", wpdInf), 60, null, null, true);
-                if (infRes.ExitCode == 0 || infRes.ExitCode == 259 || infRes.ExitCode == 3010)
+                string infPath = Path.Combine(winInfDir, infName);
+                if (File.Exists(infPath))
                 {
-                    fixes++;
-                    if (logger != null) logger.Ok("  Re-registered stock Windows MTP driver (wpdmtp.inf).");
+                    ProcResult infRes = await NativeHelpers.RunProcessAsync(pnp, string.Format("/add-driver \"{0}\" /install", infPath), 45, null, null, true);
+                    if ((infRes.ExitCode == 0 || infRes.ExitCode == 259 || infRes.ExitCode == 3010) && infName == "wpdmtp.inf")
+                    {
+                        fixes++;
+                        if (logger != null) logger.Ok("  Re-registered stock Windows MTP driver (wpdmtp.inf & wpdcomp.inf).");
+                    }
                 }
             }
-            await NativeHelpers.RunProcessAsync(pnp, "/scan-devices", 30, null, null, true);
-            if (logger != null) logger.SetSubProgress(0.80);
+            if (logger != null) logger.SetSubProgress(0.70);
 
-            // 5) Refresh any connected WPD / MTP devices showing warning or error status
-            string psRefreshMtp = @"
-$bounced = 0
+            // 5) Purge hijacked / broken MTP USB device bindings (and any custom autogenerated Zadig/WinUSB INF bound to MS_COMP_MTP) so PnP re-enumerates fresh on wpdmtp.inf!
+            string psDeepRebind = @"
+$removedNodes = 0
+$removedInfs = 0
 try {
-    $devs = Get-PnpDevice -ErrorAction SilentlyContinue | Where-Object {
-        ($_.Class -eq 'WPD' -or $_.FriendlyName -match '\bMTP\b') -and ($_.Status -ne 'OK' -or $_.Problem -ne 'CM_PROB_NONE')
-    }
-    foreach ($d in $devs) {
-        try {
-            Disable-PnpDevice -InstanceId $d.InstanceId -Confirm:$false -ErrorAction SilentlyContinue
-            Start-Sleep -Milliseconds 300
-            Enable-PnpDevice -InstanceId $d.InstanceId -Confirm:$false -ErrorAction SilentlyContinue
-            $bounced++
-        } catch {}
+    $pnpDevs = @(Get-PnpDevice -ErrorAction SilentlyContinue | Where-Object {
+        $_.InstanceId -like 'USB\*' -and $_.InstanceId -notmatch 'VID_0E8D&PID_(0003|2000|2001)|VID_05C6&PID_(9008|900E)|VID_1782&PID_4D00|VID_12D1&PID_3609|VID_05AC&PID_(1227|1281)'
+    })
+    foreach ($d in $pnpDevs) {
+        $compat = @((Get-PnpDeviceProperty -InstanceId $d.InstanceId -KeyName 'DEVPKEY_Device_CompatibleIds' -ErrorAction SilentlyContinue).Data) -join ' '
+        $hwid   = @((Get-PnpDeviceProperty -InstanceId $d.InstanceId -KeyName 'DEVPKEY_Device_HardwareIds' -ErrorAction SilentlyContinue).Data) -join ' '
+        $isMtp  = ($d.Class -eq 'WPD') -or ($d.FriendlyName -match '\bMTP\b') -or ($compat -match 'MS_COMP_MTP|Class_06&SubClass_01&Prot_01') -or ($hwid -match 'MS_COMP_MTP')
+        if (-not $isMtp) { continue }
+
+        $infProp = [string]((Get-PnpDeviceProperty -InstanceId $d.InstanceId -KeyName 'DEVPKEY_Device_DriverInfPath' -ErrorAction SilentlyContinue).Data)
+        $provProp = [string]((Get-PnpDeviceProperty -InstanceId $d.InstanceId -KeyName 'DEVPKEY_Device_DriverProvider' -ErrorAction SilentlyContinue).Data)
+        $hasError = ($d.Status -ne 'OK') -and ($d.Present -eq $true)
+        $hijackedInf = ($infProp -like 'oem*.inf') -and ($provProp -notmatch 'Microsoft|Apple')
+
+        if ($hijackedInf -and ($provProp -match 'libwdi|Zadig|UsbDk' -or $d.Class -ne 'WPD')) {
+            try {
+                & pnputil.exe /delete-driver $infProp /uninstall /force 2>&1 | Out-Null
+                $removedInfs++
+            } catch {}
+        }
+
+        if ($hasError -or $hijackedInf -or $d.Class -ne 'WPD') {
+            try {
+                & pnputil.exe /remove-device $d.InstanceId 2>&1 | Out-Null
+                $removedNodes++
+            } catch {}
+        }
     }
 } catch {}
-Write-Output ('MTP_BOUNCED:' + $bounced)
+Write-Output ('MTP_REBOUND:' + $removedNodes + ':' + $removedInfs)
 ";
+            foreach (string instId in rebindInstanceIds)
+            {
+                try
+                {
+                    ProcResult rm = await NativeHelpers.RunProcessAsync(pnp, string.Format("/remove-device \"{0}\"", instId), 20, null, null, true);
+                    if (rm.ExitCode == 0) fixes++;
+                }
+                catch { }
+            }
+
             try
             {
-                ProcResult psr = await NativeHelpers.RunPowerShellAsync(psRefreshMtp, 45, null, null);
+                ProcResult psr = await NativeHelpers.RunPowerShellAsync(psDeepRebind, 60, null, null);
                 foreach (string line in (psr.StdOut ?? "").Split(new char[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries))
                 {
-                    if (line.StartsWith("MTP_BOUNCED:", StringComparison.Ordinal))
+                    if (line.StartsWith("MTP_REBOUND:", StringComparison.Ordinal))
                     {
-                        int n;
-                        if (int.TryParse(line.Substring(12), out n) && n > 0)
+                        string[] parts = line.Split(':');
+                        int nNodes = 0, nInfs = 0;
+                        if (parts.Length >= 2) int.TryParse(parts[1], out nNodes);
+                        if (parts.Length >= 3) int.TryParse(parts[2], out nInfs);
+                        if (nInfs > 0)
                         {
-                            fixes += n;
-                            if (logger != null) logger.Ok("  Refreshed " + n + " connected MTP device(s) live.");
+                            fixes += nInfs;
+                            if (logger != null) logger.Ok("  Unbound " + nInfs + " conflicting non-MTP override driver(s) from phone file-transfer port.");
+                        }
+                        if (nNodes > 0)
+                        {
+                            fixes += nNodes;
+                            if (logger != null) logger.Ok("  Reset " + nNodes + " stuck MTP USB device node(s) for clean re-detection.");
                         }
                     }
                 }
             }
             catch { }
 
+            // 6) Final live Plug-and-Play hardware scan + re-install wpdmtp.inf onto newly enumerated phone nodes
+            await NativeHelpers.RunProcessAsync(pnp, "/scan-devices", 30, null, null, true);
+            string wpdMtpFinal = Path.Combine(winInfDir, "wpdmtp.inf");
+            if (File.Exists(wpdMtpFinal))
+                await NativeHelpers.RunProcessAsync(pnp, string.Format("/add-driver \"{0}\" /install", wpdMtpFinal), 45, null, null, true);
+
             if (logger != null)
             {
-                logger.Ok(string.Format("Fix MTP complete ({0} repair(s) applied). Standard phone file transfer is ready.", fixes));
+                logger.Ok(string.Format("Fix MTP complete ({0} repair(s) applied). Unplug & replug the phone cable (select File Transfer / MTP on phone screen if prompted).", fixes));
                 logger.AddResult("Fix MTP", "OK", fixes + " fix(es) applied");
                 logger.SetSubProgress(1.0);
             }
@@ -3534,7 +4042,8 @@ Write-Output ('MTP_BOUNCED:' + $bounced)
                     {
                         string trimmed = (s ?? "").Trim();
                         if (string.IsNullOrEmpty(trimmed)) { changed = true; continue; }
-                        if (trimmed.StartsWith("libusb", StringComparison.OrdinalIgnoreCase))
+                        if (trimmed.StartsWith("libusb", StringComparison.OrdinalIgnoreCase) ||
+                            trimmed.StartsWith("UsbDk", StringComparison.OrdinalIgnoreCase))
                         {
                             changed = true;
                             continue;
@@ -6825,41 +7334,8 @@ try {{
             if (string.IsNullOrEmpty(wg))
                 wg = await BootstrapWingetIfMissingAsync(localDir, sp, logger);
 
-            // 2) Repair DirectX runtime DLLs first (prefer local offline redist, else dxwebsetup, else winget Microsoft.DirectX --force)
-            bool dxDone = false;
-            if (!string.IsNullOrWhiteSpace(localDir) && Directory.Exists(localDir))
-            {
-                foreach (string f in Directory.GetFiles(localDir))
-                {
-                    string fn = Path.GetFileName(f);
-                    if (Regex.IsMatch(fn, @"^directx.*redist.*\.exe$", RegexOptions.IgnoreCase))
-                    {
-                        string tmp = Path.Combine(Path.GetTempPath(), "iBogy_dxfix_" + Guid.NewGuid().ToString("N").Substring(0, 8));
-                        Directory.CreateDirectory(tmp);
-                        try
-                        {
-                            await NativeHelpers.RunProcessAsync(f, string.Format("/Q /T:\"{0}\"", tmp), 300, logger, "Extracting DirectX Redist", false);
-                            string dxSetup = Path.Combine(tmp, "DXSETUP.exe");
-                            if (File.Exists(dxSetup))
-                            {
-                                ProcResult dr = await NativeHelpers.RunProcessAsync(dxSetup, "/silent", 900, logger, "Repairing DirectX DLLs", false);
-                                if (dr.ExitCode == 0 || dr.ExitCode == 3010) { dxDone = true; logger.Ok("DirectX runtime DLLs repaired (offline redist)."); logger.AddResult("Repair DirectX DLLs", "OK", "Offline redist"); }
-                            }
-                        }
-                        finally { try { Directory.Delete(tmp, true); } catch { } }
-                        break;
-                    }
-                }
-            }
-            if (!dxDone && !string.IsNullOrEmpty(wg) && await WaitInternetAsync(8))
-            {
-                ProcResult wr = await NativeHelpers.RunProcessAsync(wg, "install --id Microsoft.DirectX --exact --source winget --silent --force --accept-package-agreements --accept-source-agreements", 600, logger, "Repairing DirectX (winget)", true);
-                if (wr.ExitCode == 0 || wr.ExitCode == 3010 || wr.ExitCode == 2316632161L || wr.ExitCode == 2316632107L)
-                {
-                    logger.Ok("DirectX End-User Runtime verified/repaired via winget.");
-                    logger.AddResult("Repair DirectX DLLs", "OK", "Microsoft.DirectX");
-                }
-            }
+            // 2) Repair DirectX runtime DLLs first via genuine Microsoft dxwebsetup / offline redist (never winget's empty UWP Appx!)
+            await InstallDirectXOfficialOnlineAsync(null, localDir, true, logger);
             logger.SetSubProgress(0.12);
 
             if (string.IsNullOrEmpty(wg) || !await WaitInternetAsync(10))
