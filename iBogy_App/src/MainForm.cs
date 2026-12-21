@@ -1755,16 +1755,7 @@ namespace iBogy
             btnOpenCurrentAv.Click += (s, e) => OpenCurrentAntivirusInteractive();
             btnManSync.Click  += async (s, e) => await RunManualAsync("Fix System Clock Time", () => SystemTasks.SyncTimeNowAsync(_logger));
             btnManDns.Click   += async (s, e) => await RunManualAsync("Refresh Internet Connection", () => SystemTasks.FlushDnsAndWinsockAsync(_logger));
-            btnManExp.Click   += async (s, e) => await RunManualAsync("Refresh Desktop & Taskbar", () => Task.Run(() =>
-            {
-                foreach (Process p in Process.GetProcessesByName("explorer")) { using (p) { try { p.Kill(); } catch { } } }
-                System.Threading.Thread.Sleep(1000);
-                if (Process.GetProcessesByName("explorer").Length == 0)
-                {
-                    using (Process ep = Process.Start("explorer.exe")) { }
-                }
-                _logger.Ok("Windows Explorer restarted successfully.");
-            }));
+            btnManExp.Click   += async (s, e) => await RunManualAsync("Refresh Desktop & Taskbar", () => Task.Run(() => RefreshDesktopShellOnce()));
             btnOpenWU.Click   += (s, e) => { try { Process.Start(new ProcessStartInfo("ms-settings:windowsupdate") { UseShellExecute = true }); } catch { } };
             btnOpenDev.Click  += (s, e) => { try { Process.Start(new ProcessStartInfo("devmgmt.msc") { UseShellExecute = true }); } catch { } };
             btnOpenLogs.Click += (s, e) => { try { Process.Start("explorer.exe", "/select,\"" + _logger.LogFile + "\""); } catch { } };
@@ -2642,6 +2633,17 @@ namespace iBogy
             finally { UpdateLiveBadge(); SetUiBusy(false); }
         }
 
+        private void RefreshDesktopShellOnce()
+        {
+            foreach (Process p in Process.GetProcessesByName("explorer")) { using (p) { try { p.Kill(); } catch { } } }
+            System.Threading.Thread.Sleep(1000);
+            if (Process.GetProcessesByName("explorer").Length == 0)
+            {
+                using (Process ep = Process.Start("explorer.exe")) { }
+            }
+            _logger.Ok("Windows Explorer restarted successfully.");
+        }
+
         private async Task RunSelectedTasksAsync()
         {
             if (_running) return;
@@ -2845,6 +2847,11 @@ namespace iBogy
                     catch (Exception ex) { _logger.Error("Error in '" + t.Item1 + "': " + ex.Message); _logger.AddResult(t.Item1, "FAIL", ex.Message); }
                     doneWeight += t.Item2;
                     _logger.SetProgress((int)Math.Round((doneWeight / totalWeight) * 100.0));
+                }
+
+                if (!abortedByHeavyVirus && _profile.IsWin11 && (opt.SystemTweaks || opt.EgyptSetup))
+                {
+                    await Task.Run(() => RefreshDesktopShellOnce());
                 }
 
                 _logger.Step("================ SUMMARY ================");

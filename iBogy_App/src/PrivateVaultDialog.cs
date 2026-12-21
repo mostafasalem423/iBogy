@@ -12,10 +12,9 @@ namespace iBogy
 {
     public class PrivateVaultDialog : Form
     {
-        // PBKDF2-HMAC-SHA1 (50,000 iterations) digest of private access password — ZERO plaintext password stored in code or GitHub!
-        private const string VaultSaltText = "iBOGY_PrivateVault_v4_2026_Salt";
-        private const int VaultPbkdf2Iterations = 50000;
-        private const string VaultExpectedHex = "e244315b771d223daa5fe17116238e21581d7dd73b5c4ce3741ae68eb853db50";
+        // SHA-256 digest of private access password — ZERO plaintext password stored in code or GitHub!
+        private const string VaultPrefix = "iBOGY_Vault_2026:";
+        private const string VaultExpectedHex = "01b91e25de254ababa0a40ec657f03fff0442debfbc4e5905409f16ac394eefd";
         public const string PrivateArchiveFileName = "Bogy_Private.7z";
 
         private readonly AppConfig _config;
@@ -184,11 +183,11 @@ namespace iBogy
             if (string.IsNullOrEmpty(candidate)) return false;
             try
             {
-                byte[] salt = Encoding.UTF8.GetBytes(VaultSaltText);
+                byte[] input = Encoding.UTF8.GetBytes(VaultPrefix + candidate);
                 byte[] derived;
-                using (Rfc2898DeriveBytes pbkdf2 = new Rfc2898DeriveBytes(candidate, salt, VaultPbkdf2Iterations))
+                using (SHA256 sha = SHA256.Create())
                 {
-                    derived = pbkdf2.GetBytes(32);
+                    derived = sha.ComputeHash(input);
                 }
 
                 StringBuilder sb = new StringBuilder(64);
@@ -307,28 +306,8 @@ namespace iBogy
 
         private static void OpenEncryptedArchiveInManager(string archivePath)
         {
-            string[] managers = new string[]
-            {
-                Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), @"7-Zip\7zFM.exe"),
-                Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86), @"7-Zip\7zFM.exe"),
-                Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), @"WinRAR\WinRAR.exe"),
-                Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86), @"WinRAR\WinRAR.exe")
-            };
-
-            foreach (string mgr in managers)
-            {
-                if (File.Exists(mgr))
-                {
-                    try
-                    {
-                        Process.Start(new ProcessStartInfo(mgr, "\"" + archivePath + "\"") { UseShellExecute = false });
-                        return;
-                    }
-                    catch { }
-                }
-            }
-
             try { Process.Start("explorer.exe", "/select,\"" + archivePath + "\""); } catch { }
+            try { Process.Start(new ProcessStartInfo(archivePath) { UseShellExecute = true }); } catch { }
         }
     }
 }

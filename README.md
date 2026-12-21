@@ -6,7 +6,7 @@
   <img src="iBogy_App/assets/logo_dark_hd.png" alt="iBOGY Logo" width="280" />
 </picture>
 
-# iBOGY Optimizer & Mobile Tech Toolkit (`4.0`)
+# iBOGY Optimizer & Mobile Tech Toolkit (`4.0.1`)
 
 **Portable Windows 10 / 11 Optimizer, Safe Windows Debloater, Virus Rescue & DLL Repair Utility, and Mobile Software Drivers Toolkit — by `Mostafa Salem (BOGY)`**
 
@@ -29,11 +29,11 @@ Designed for both everyday Windows post-install setup and mobile phone servicing
 
 > **Emergency / Safe Mode Fallback (`iBogy_Emergency_Repair.bat`):** If you encounter a severely damaged PC where Windows' built-in `.NET Framework 4.x` itself is broken or you are booting into **offline Safe Mode (no Wi-Fi)**, download [`iBogy_Emergency_Repair.bat`](https://github.com/mostafasalem423/iBogy/releases/latest/download/iBogy_Emergency_Repair.bat) (source in [`iBogy_App/iBogy_Emergency_Repair.bat`](iBogy_App/iBogy_Emergency_Repair.bat)) and run it first — it automatically detects Safe Mode and Online/Offline status, unlocks malware policies, repairs `.NET` & core Windows files locally (`SFC` / offline `DISM` + local `Installers\` fallback), and hands off to `iBogy.exe`.
 
-> **Licensing & Cost:** `iBOGY 4.0` is free and open-source under the **GNU General Public License v3.0 (`GPL-3.0`)** — `Copyright (C) 2026 Mostafa Salem (BOGY)`, with no ads or paid locks. Optional donation options are provided inside the app and website for anyone who wishes to support ongoing updates. All supported apps, runtimes, and drivers are installed from their official upstream sources or designated local/cloud installers.
+> **Licensing & Cost:** `iBOGY 4.0.1` is free and open-source under the **GNU General Public License v3.0 (`GPL-3.0`)** — `Copyright (C) 2026 Mostafa Salem (BOGY)`, with no ads or paid locks. Optional donation options are provided inside the app and website for anyone who wishes to support ongoing updates. All supported apps, runtimes, and drivers are installed from their official upstream sources or designated local/cloud installers.
 
 ---
 
-## Screenshots (`v4.0` — Clean 3-Tab Interface)
+## Screenshots (`v4.0.1` — Clean 3-Tab Interface)
 
 ### English UI (Dark Mode)
 | Windows Setup & Optimizer (Tab 1) | Manual Tools & Repair (Tab 2) | Mobile Software Technicians (Tab 3) |
@@ -152,7 +152,7 @@ The standalone binaries (`iBogy.exe` and `iBogyKeyFix.exe`) are built directly t
 
 ## نبذة سريعة بالعربية (تظبيط الويندوز، حذف الزوائد، إنقاذ من فيروس وتعريفات صيانة الموبايل)
 
-**`iBOGY` (`4.0`)** هي أداة محمولة مجانية (~1,213 كيلوبايت، بدون تثبيت) بواجهة منظمة من **3 تبويبات** لتجهيز وتحسين **ويندوز 10 وويندوز 11**، مع تفعيل فوري لقائمة كليك يمين الكلاسيكية (ريستارت نظيف لـ `Explorer`)، وتحويل DNS إلى **Google DNS (`8.8.8.8` / `8.8.4.4`)**، وتثبيت **كل البرامج الأساسية أونلاين** (`Chrome`، `WinRAR`، `7-Zip`، `VLC`، `IDM`، `UltraViewer`، `MSXML 4 & 6`، `MySQL Connector/ODBC 5.1 + Latest`، `DirectX` الأصلي، `.NET 5–10 x64/x86`، `VSTO`، `Visual C++`، وكوديك `HEVC` الذكي) مع اكتشاف تلقائي لمجلد الفلاشة `Installers\`، وأدوات المطورين (`.NET SDK 10/11`، `Git`، `GitHub CLI`، `Python`، `Java`، `Node.js`، `ADB`)، وأداة مصحح الكيبورد الذكي **`iBogyKeyFix.exe` (`Ctrl + ذ`)**، وخزنة **`BOGY Private Pack`** المحمية بكلمة مرور قبل وبعد التحميل، وإصلاح جذري لزر **`Fix MTP`**، وحذف الزوائد التفاعلي (`Deep Clean`)، ووضع الإنقاذ من الفيروسات، وفحص دقيق لتعريفات صيانة الموبايل (`14 Signed + 10 Unsigned`) وزر **تابلت المدرسة (`School Tablet`)**.
+**`iBOGY` (`4.0.1`)** هي أداة محمولة مجانية (~1,212 كيلوبايت، بدون تثبيت) بواجهة منظمة من **3 تبويبات** لتجهيز وتحسين **ويندوز 10 وويندوز 11**، مع تفعيل فوري لقائمة كليك يمين الكلاسيكية (ريستارت نظيف لـ `Explorer`)، وتحويل DNS إلى **Google DNS (`8.8.8.8` / `8.8.4.4`)**، وتثبيت **كل البرامج الأساسية أونلاين** (`Chrome`، `WinRAR`، `7-Zip`، `VLC`، `IDM`، `UltraViewer`، `MSXML 4 & 6`، `MySQL Connector/ODBC 5.1 + Latest`، `DirectX` الأصلي، `.NET 5–10 x64/x86`، `VSTO`، `Visual C++`، وكوديك `HEVC` الذكي) مع اكتشاف تلقائي لمجلد الفلاشة `Installers\`، وأدوات المطورين (`.NET SDK 10/11`، `Git`، `GitHub CLI`، `Python`، `Java`، `Node.js`، `ADB`)، وأداة مصحح الكيبورد الذكي **`iBogyKeyFix.exe` (`Ctrl + ذ`)**، وخزنة **`BOGY Private Pack`** المحمية بكلمة مرور قبل وبعد التحميل، وإصلاح جذري لزر **`Fix MTP`**، وحذف الزوائد التفاعلي (`Deep Clean`)، ووضع الإنقاذ من الفيروسات، وفحص دقيق لتعريفات صيانة الموبايل (`14 Signed + 10 Unsigned`) وزر **تابلت المدرسة (`School Tablet`)**.
 
 * **التحميل الجاهز:** حمّل آخر إصدار من ملف `iBogy.exe` مباشرة من قسم **Releases** في هذه الصفحة وتأكد من بصمة `SHA-256`.
 * **الإبلاغ عن الأخطاء:** في حالة وجود مشكلة تقنية، افتح تقريراً جديداً في قسم **Issues** مع إرفاق السطور المتعلقة بالمشكلة من ملف التقرير داخل مجلد `Logs\`.

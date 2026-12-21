@@ -650,32 +650,9 @@ namespace iBogy
                 DisableStartMenuRecommendations(sp, logger);
                 NativeHelpers.BroadcastSettingChange();
                 NativeHelpers.NotifyShellAssociationRefresh();
-                RestartExplorerClean(logger);
+                logger.Info("Win11 shell tweaks queued (Explorer refreshes once after setup completes).");
                 logger.SetSubProgress(1.0);
             });
-        }
-
-        public static void RestartExplorerClean(AppLogger logger)
-        {
-            try
-            {
-                foreach (Process p in Process.GetProcessesByName("explorer"))
-                {
-                    using (p) { try { p.Kill(); p.WaitForExit(2000); } catch { } }
-                }
-                System.Threading.Thread.Sleep(900);
-                if (Process.GetProcessesByName("explorer").Length == 0)
-                {
-                    string expExe = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "explorer.exe");
-                    using (Process ep = Process.Start(new ProcessStartInfo(expExe) { UseShellExecute = true })) { }
-                }
-                if (logger != null)
-                    logger.Ok("Windows Explorer refreshed live (Classic Right-Click Menu & Taskbar tweaks active immediately).");
-            }
-            catch (Exception ex)
-            {
-                if (logger != null) logger.Warn("Explorer live refresh note: " + ex.Message);
-            }
         }
 
         public static async Task ApplyDesktopPowerAndStartTweaksAsync(SystemProfile sp, AppLogger logger)
@@ -2531,52 +2508,46 @@ if ($p) { Write-Output ('CUR:' + $p.Version) } else { Write-Output 'NONE' }
         {
             try
             {
-                string kfDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "iBogy", "KeyFix");
-                Directory.CreateDirectory(kfDir);
-                string targetExe = Path.Combine(kfDir, "iBogyKeyFix.exe");
-                string localBeside = Path.Combine(appDir ?? AppDomain.CurrentDomain.BaseDirectory, "iBogyKeyFix.exe");
-
-                if (File.Exists(localBeside) && new FileInfo(localBeside).Length > 10240)
-                {
-                    try { File.Copy(localBeside, targetExe, true); } catch { }
-                }
+                string baseDir = !string.IsNullOrEmpty(appDir) ? appDir : AppDomain.CurrentDomain.BaseDirectory;
+                string targetExe = Path.Combine(baseDir, "iBogyKeyFix.exe");
 
                 if (!File.Exists(targetExe) || new FileInfo(targetExe).Length <= 10240)
                 {
-                    if (!await WaitInternetAsync(6))
+                    string downloadsExe = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Downloads", "iBogyKeyFix.exe");
+                    if (File.Exists(downloadsExe) && new FileInfo(downloadsExe).Length > 10240)
                     {
-                        if (logger != null) logger.Warn("iBOGY KeyFix: offline and iBogyKeyFix.exe is not next to iBogy.exe.");
-                        return false;
+                        targetExe = downloadsExe;
                     }
-                    string repo = (config != null && !string.IsNullOrWhiteSpace(config.GitHubRepoUrl))
-                        ? config.GitHubRepoUrl.Trim().TrimEnd('/')
-                        : "https://github.com/mostafasalem423/iBogy";
-                    string dlUrl = repo + "/releases/latest/download/iBogyKeyFix.exe";
-                    if (logger != null) logger.Info("Downloading official iBOGY KeyFix (Ctrl + ~ / ذ) from GitHub Releases...");
-                    if (!await OnlinePackageManager.DownloadFileAsync(dlUrl, targetExe, "", logger, "iBOGY KeyFix"))
+                    else
                     {
-                        if (logger != null) logger.Warn("Could not download iBogyKeyFix.exe from GitHub Releases.");
-                        return false;
+                        if (!await WaitInternetAsync(6))
+                        {
+                            if (logger != null) logger.Warn("iBOGY KeyFix: offline and iBogyKeyFix.exe is not next to iBogy.exe.");
+                            return false;
+                        }
+                        string repo = (config != null && !string.IsNullOrWhiteSpace(config.GitHubRepoUrl))
+                            ? config.GitHubRepoUrl.Trim().TrimEnd('/')
+                            : "https://github.com/mostafasalem423/iBogy";
+                        string dlUrl = repo + "/releases/latest/download/iBogyKeyFix.exe";
+                        if (logger != null) logger.Info("Downloading official iBOGY KeyFix (Ctrl + ~ / ذ) from GitHub Releases...");
+
+                        bool downloaded = await OnlinePackageManager.DownloadFileAsync(dlUrl, targetExe, "", logger, "iBOGY KeyFix");
+                        if (!downloaded || !File.Exists(targetExe) || new FileInfo(targetExe).Length <= 10240)
+                        {
+                            try { Directory.CreateDirectory(Path.GetDirectoryName(downloadsExe)); } catch { }
+                            targetExe = downloadsExe;
+                            downloaded = await OnlinePackageManager.DownloadFileAsync(dlUrl, targetExe, "", logger, "iBOGY KeyFix");
+                        }
+                        if (!downloaded || !File.Exists(targetExe) || new FileInfo(targetExe).Length <= 10240)
+                        {
+                            if (logger != null) logger.Warn("Could not download iBogyKeyFix.exe from GitHub Releases.");
+                            return false;
+                        }
                     }
                 }
 
-                // Verify PE header ('MZ')
-                byte[] mz = new byte[2];
-                using (FileStream fs = File.OpenRead(targetExe))
-                {
-                    if (fs.Read(mz, 0, 2) < 2 || mz[0] != 0x4D || mz[1] != 0x5A)
-                    {
-                        if (logger != null) logger.Warn("iBogyKeyFix.exe failed PE validation.");
-                        return false;
-                    }
-                }
-
-                List<string> argList = new List<string>();
-                if (enableStartup) argList.Add("--autostart-on");
-                if (silentTray) argList.Add("--silent");
-                string launchArgs = string.Join(" ", argList.ToArray());
-
-                Process.Start(new ProcessStartInfo(targetExe, launchArgs) { UseShellExecute = false, WorkingDirectory = kfDir });
+                string launchArgs = enableStartup ? "--autostart-on" : "";
+                Process.Start(new ProcessStartInfo(targetExe, launchArgs) { UseShellExecute = true });
                 if (logger != null)
                 {
                     logger.Ok("iBOGY Smart Keyboard Fixer (Ctrl + ~ / ذ) is active in System Tray" + (enableStartup ? " + auto-starts with Windows." : "."));
@@ -3931,10 +3902,8 @@ Write-Output ('USB_PWR_FIXED:' + $cnt)
             }
             if (logger != null) logger.SetSubProgress(0.70);
 
-            // 5) Purge hijacked / broken MTP USB device bindings (and any custom autogenerated Zadig/WinUSB INF bound to MS_COMP_MTP) so PnP re-enumerates fresh on wpdmtp.inf!
+            // 5) Query broken / hijacked MTP USB device bindings (read-only PowerShell), then reset them cleanly via pnputil from C#
             string psDeepRebind = @"
-$removedNodes = 0
-$removedInfs = 0
 try {
     $pnpDevs = @(Get-PnpDevice -ErrorAction SilentlyContinue | Where-Object {
         $_.InstanceId -like 'USB\*' -and $_.InstanceId -notmatch 'VID_0E8D&PID_(0003|2000|2001)|VID_05C6&PID_(9008|900E)|VID_1782&PID_4D00|VID_12D1&PID_3609|VID_05AC&PID_(1227|1281)'
@@ -3950,58 +3919,38 @@ try {
         $hasError = ($d.Status -ne 'OK') -and ($d.Present -eq $true)
         $hijackedInf = ($infProp -like 'oem*.inf') -and ($provProp -notmatch 'Microsoft|Apple')
 
-        if ($hijackedInf -and ($provProp -match 'libwdi|Zadig|UsbDk' -or $d.Class -ne 'WPD')) {
-            try {
-                & pnputil.exe /delete-driver $infProp /uninstall /force 2>&1 | Out-Null
-                $removedInfs++
-            } catch {}
-        }
-
         if ($hasError -or $hijackedInf -or $d.Class -ne 'WPD') {
-            try {
-                & pnputil.exe /remove-device $d.InstanceId 2>&1 | Out-Null
-                $removedNodes++
-            } catch {}
+            Write-Output ('MTP_RESET:' + $d.InstanceId)
         }
     }
 } catch {}
-Write-Output ('MTP_REBOUND:' + $removedNodes + ':' + $removedInfs)
 ";
-            foreach (string instId in rebindInstanceIds)
-            {
-                try
-                {
-                    ProcResult rm = await NativeHelpers.RunProcessAsync(pnp, string.Format("/remove-device \"{0}\"", instId), 20, null, null, true);
-                    if (rm.ExitCode == 0) fixes++;
-                }
-                catch { }
-            }
-
             try
             {
                 ProcResult psr = await NativeHelpers.RunPowerShellAsync(psDeepRebind, 60, null, null);
                 foreach (string line in (psr.StdOut ?? "").Split(new char[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries))
                 {
-                    if (line.StartsWith("MTP_REBOUND:", StringComparison.Ordinal))
+                    if (line.StartsWith("MTP_RESET:", StringComparison.Ordinal))
                     {
-                        string[] parts = line.Split(':');
-                        int nNodes = 0, nInfs = 0;
-                        if (parts.Length >= 2) int.TryParse(parts[1], out nNodes);
-                        if (parts.Length >= 3) int.TryParse(parts[2], out nInfs);
-                        if (nInfs > 0)
-                        {
-                            fixes += nInfs;
-                            if (logger != null) logger.Ok("  Unbound " + nInfs + " conflicting non-MTP override driver(s) from phone file-transfer port.");
-                        }
-                        if (nNodes > 0)
-                        {
-                            fixes += nNodes;
-                            if (logger != null) logger.Ok("  Reset " + nNodes + " stuck MTP USB device node(s) for clean re-detection.");
-                        }
+                        string id = line.Substring("MTP_RESET:".Length).Trim();
+                        if (!string.IsNullOrEmpty(id)) rebindInstanceIds.Add(id);
                     }
                 }
             }
             catch { }
+
+            int nNodes = 0;
+            foreach (string instId in rebindInstanceIds)
+            {
+                try
+                {
+                    ProcResult rm = await NativeHelpers.RunProcessAsync(pnp, string.Format("/remove-device \"{0}\"", instId), 20, null, null, true);
+                    if (rm.ExitCode == 0) { fixes++; nNodes++; }
+                }
+                catch { }
+            }
+            if (nNodes > 0 && logger != null)
+                logger.Ok("  Reset " + nNodes + " stuck MTP USB device node(s) for clean re-detection.");
 
             // 6) Final live Plug-and-Play hardware scan + re-install wpdmtp.inf onto newly enumerated phone nodes
             await NativeHelpers.RunProcessAsync(pnp, "/scan-devices", 30, null, null, true);
