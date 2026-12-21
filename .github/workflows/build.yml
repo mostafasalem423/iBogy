@@ -25,12 +25,8 @@ jobs:
         run: iBogy_App\Build_iBogy.bat
 
       - name: Run iBogyKeyFix self-test
-        shell: pwsh
-        run: |
-          & .\iBogyKeyFix.exe --self-test
-          if ($LASTEXITCODE -ne 0) {
-            throw "iBogyKeyFix self-test failed with exit code $LASTEXITCODE"
-          }
+        shell: cmd
+        run: iBogyKeyFix.exe --self-test
 
       - name: Generate SHA-256 checksums
         shell: pwsh
