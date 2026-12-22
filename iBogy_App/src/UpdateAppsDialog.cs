@@ -39,6 +39,7 @@ namespace iBogy
         private readonly Button _btnClose;
 
         private bool _busy = false;
+        private bool _loadingItems = false;
         private readonly List<AppUpgradeItem> _items = new List<AppUpgradeItem>();
 
         public UpdateAppsDialog(string appDir, AppLogger logger, Icon icon, bool darkMode, bool arabicMode)
@@ -105,6 +106,10 @@ namespace iBogy
             _lv.Columns.Add(_ar ? "الحالي" : "Current", 90);
             _lv.Columns.Add(_ar ? "الجديد" : "Available", 90);
             _lv.Columns.Add(_ar ? "الحالة" : "Note", 80);
+            _lv.ItemCheck += (s, e) =>
+            {
+                if (_busy && !_loadingItems) e.NewValue = e.CurrentValue;
+            };
             Controls.Add(_lv);
 
             _btnAll = MakeBtn(_ar ? "تحديد الكل" : "Select All", 16, 392, 108, Color.FromArgb(62, 68, 82));
@@ -112,17 +117,18 @@ namespace iBogy
             _btnNone = MakeBtn(_ar ? "إلغاء الكل" : "Unselect All", 246, 392, 110, Color.FromArgb(62, 68, 82));
             _btnRefresh = MakeBtn(_ar ? "إعادة الفحص" : "Refresh", 362, 392, 110, Color.FromArgb(0, 120, 212));
 
-            _btnAll.Click += (s, e) => { foreach (ListViewItem it in _lv.Items) it.Checked = true; };
+            _btnAll.Click += (s, e) => { if (_busy) return; foreach (ListViewItem it in _lv.Items) it.Checked = true; };
             _btnSafe.Click += (s, e) =>
             {
+                if (_busy) return;
                 foreach (ListViewItem it in _lv.Items)
                 {
                     AppUpgradeItem u = it.Tag as AppUpgradeItem;
                     it.Checked = (u != null && !u.Sensitive);
                 }
             };
-            _btnNone.Click += (s, e) => { foreach (ListViewItem it in _lv.Items) it.Checked = false; };
-            _btnRefresh.Click += async (s, e) => await LoadUpgradesAsync();
+            _btnNone.Click += (s, e) => { if (_busy) return; foreach (ListViewItem it in _lv.Items) it.Checked = false; };
+            _btnRefresh.Click += async (s, e) => { if (_busy) return; await LoadUpgradesAsync(); };
 
             _bar = new ProgressBar { Location = new Point(16, 434), Size = new Size(728, 10), Minimum = 0, Maximum = 100 };
             Controls.Add(_bar);
@@ -147,6 +153,7 @@ namespace iBogy
             _btnClose.Click += (s, e) => { if (!_busy) Close(); };
 
             Shown += async (s, e) => await LoadUpgradesAsync();
+            FormClosing += (s, e) => { if (_busy && e.CloseReason == CloseReason.UserClosing) e.Cancel = true; };
         }
 
         private Button MakeBtn(string text, int x, int y, int w, Color bg)
@@ -154,6 +161,7 @@ namespace iBogy
             Button b = new Button
             {
                 Text = text,
+                UseMnemonic = false,
                 Location = new Point(x, y),
                 Size = new Size(w, 34),
                 FlatStyle = FlatStyle.Flat,
@@ -163,6 +171,19 @@ namespace iBogy
                 Cursor = Cursors.Hand
             };
             b.FlatAppearance.BorderSize = 0;
+            b.EnabledChanged += (s, e) => b.Invalidate();
+            b.Paint += (s, e) =>
+            {
+                if (b.Enabled) return;
+                Color fill = _dark ? Color.FromArgb(40, 44, 54) : Color.FromArgb(220, 224, 232);
+                Color bdr = _dark ? Color.FromArgb(62, 68, 82) : Color.FromArgb(192, 198, 210);
+                Color txt = _dark ? Color.FromArgb(154, 162, 178) : Color.FromArgb(112, 120, 134);
+                using (SolidBrush br = new SolidBrush(fill)) e.Graphics.FillRectangle(br, b.ClientRectangle);
+                using (Pen pen = new Pen(bdr, 1)) e.Graphics.DrawRectangle(pen, 0, 0, b.Width - 1, b.Height - 1);
+                TextFormatFlags fl = TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix;
+                if (_ar) fl |= TextFormatFlags.RightToLeft;
+                TextRenderer.DrawText(e.Graphics, b.Text, b.Font, b.ClientRectangle, txt, fl);
+            };
             Controls.Add(b);
             return b;
         }
@@ -176,7 +197,6 @@ namespace iBogy
             _btnSafe.Enabled = !busy;
             _btnNone.Enabled = !busy;
             _btnClose.Enabled = !busy;
-            _lv.Enabled = !busy;
         }
 
         private async Task LoadUpgradesAsync()
@@ -203,21 +223,29 @@ namespace iBogy
                 List<AppUpgradeItem> parsed = ParseWingetUpgradeTable(r.StdOut ?? "");
                 _items.AddRange(parsed);
 
+                _loadingItems = true;
                 _lv.BeginUpdate();
-                foreach (AppUpgradeItem u in _items)
+                try
                 {
-                    ListViewItem li = new ListViewItem(u.Name);
-                    li.SubItems.Add(u.Id);
-                    li.SubItems.Add(u.CurrentVer);
-                    li.SubItems.Add(u.AvailableVer);
-                    li.SubItems.Add(u.Sensitive ? (_ar ? "مراجعة/تفعيل" : "Review/Act.") : (_ar ? "آمن" : "Safe"));
-                    li.Tag = u;
-                    li.Checked = !u.Sensitive;
-                    if (u.Sensitive)
-                        li.ForeColor = _dark ? Color.FromArgb(255, 190, 110) : Color.FromArgb(165, 80, 0);
-                    _lv.Items.Add(li);
+                    foreach (AppUpgradeItem u in _items)
+                    {
+                        ListViewItem li = new ListViewItem(u.Name);
+                        li.SubItems.Add(u.Id);
+                        li.SubItems.Add(u.CurrentVer);
+                        li.SubItems.Add(u.AvailableVer);
+                        li.SubItems.Add(u.Sensitive ? (_ar ? "مراجعة/تفعيل" : "Review/Act.") : (_ar ? "آمن" : "Safe"));
+                        li.Tag = u;
+                        li.Checked = !u.Sensitive;
+                        if (u.Sensitive)
+                            li.ForeColor = _dark ? Color.FromArgb(255, 190, 110) : Color.FromArgb(165, 80, 0);
+                        _lv.Items.Add(li);
+                    }
                 }
-                _lv.EndUpdate();
+                finally
+                {
+                    _loadingItems = false;
+                    _lv.EndUpdate();
+                }
 
                 _bar.Style = ProgressBarStyle.Continuous;
                 _bar.Value = 0;
@@ -290,13 +318,13 @@ namespace iBogy
         private async Task RunSelectedUpdatesAsync()
         {
             if (_busy) return;
-            List<AppUpgradeItem> selected = new List<AppUpgradeItem>();
+            List<ListViewItem> selectedRows = new List<ListViewItem>();
             foreach (ListViewItem li in _lv.Items)
             {
                 if (li.Checked && li.Tag is AppUpgradeItem)
-                    selected.Add((AppUpgradeItem)li.Tag);
+                    selectedRows.Add(li);
             }
-            if (selected.Count == 0)
+            if (selectedRows.Count == 0)
             {
                 MessageBox.Show(this,
                     _ar ? "اختر برنامجاً واحداً على الأقل للتحديث." : "Select at least one app to update.",
@@ -314,12 +342,16 @@ namespace iBogy
 
             try
             {
-                for (int i = 0; i < selected.Count; i++)
+                for (int i = 0; i < selectedRows.Count; i++)
                 {
-                    AppUpgradeItem u = selected[i];
+                    ListViewItem row = selectedRows[i];
+                    AppUpgradeItem u = (AppUpgradeItem)row.Tag;
+                    row.SubItems[4].Text = _ar ? "جاري التحديث..." : "Updating...";
+                    row.ForeColor = Color.FromArgb(255, 170, 70);
+                    row.EnsureVisible();
                     _lblStatus.Text = _ar
-                        ? ("[" + (i + 1) + "/" + selected.Count + "] جاري تحديث " + u.Name + " ...")
-                        : ("[" + (i + 1) + "/" + selected.Count + "] Updating " + u.Name + " ...");
+                        ? ("[" + (i + 1) + "/" + selectedRows.Count + "] جاري تحديث " + u.Name + " ...")
+                        : ("[" + (i + 1) + "/" + selectedRows.Count + "] Updating " + u.Name + " ...");
                     if (_logger != null) _logger.Info("Selective update: " + u.Name + " (" + u.Id + ")");
 
                     string args = string.Format("upgrade --id \"{0}\" -e --silent --accept-package-agreements --accept-source-agreements --disable-interactivity", u.Id);
@@ -328,6 +360,8 @@ namespace iBogy
                     if (r.ExitCode == 0)
                     {
                         ok++;
+                        row.SubItems[4].Text = _ar ? "تم التحديث ✓" : "Updated ✓";
+                        row.ForeColor = _dark ? Color.FromArgb(95, 226, 150) : Color.FromArgb(20, 135, 75);
                         if (_logger != null) _logger.Ok("Updated: " + u.Name + " -> " + u.AvailableVer);
                         if (u.Id.IndexOf("WinRAR", StringComparison.OrdinalIgnoreCase) >= 0)
                         {
@@ -338,9 +372,11 @@ namespace iBogy
                     else
                     {
                         fail++;
+                        row.SubItems[4].Text = _ar ? "تخطي / يدوي" : "Skipped";
+                        row.ForeColor = _dark ? Color.FromArgb(255, 185, 100) : Color.FromArgb(175, 85, 0);
                         if (_logger != null) _logger.Warn("Update skipped/failed for " + u.Name + " (exit " + r.ExitCode + ")");
                     }
-                    _bar.Value = (int)Math.Round(((i + 1) * 100.0) / selected.Count);
+                    _bar.Value = (int)Math.Round(((i + 1) * 100.0) / selectedRows.Count);
                 }
 
                 _lblStatus.Text = _ar

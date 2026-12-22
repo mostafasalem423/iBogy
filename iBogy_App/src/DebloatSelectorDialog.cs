@@ -19,6 +19,8 @@ namespace iBogy
         private List<SystemTasks.InstalledBloatItem> _allItems = new List<SystemTasks.InstalledBloatItem>();
         private readonly HashSet<string> _checkedKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         private bool _suppressItemCheck = false;
+        private bool _busy = false;
+        private bool _loadingItems = false;
 
         private TextBox _txtSearch;
         private ListView _lv;
@@ -69,6 +71,7 @@ namespace iBogy
             Button b = new Button
             {
                 Text = text,
+                UseMnemonic = false,
                 Location = new Point(x, y),
                 Size = new Size(w, h),
                 BackColor = bg,
@@ -78,6 +81,19 @@ namespace iBogy
                 Cursor = Cursors.Hand
             };
             b.FlatAppearance.BorderSize = 0;
+            b.EnabledChanged += (s, e) => b.Invalidate();
+            b.Paint += (s, e) =>
+            {
+                if (b.Enabled) return;
+                Color fill = _dark ? Color.FromArgb(40, 44, 54) : Color.FromArgb(220, 224, 232);
+                Color bdr = _dark ? Color.FromArgb(62, 68, 82) : Color.FromArgb(192, 198, 210);
+                Color txt = _dark ? Color.FromArgb(154, 162, 178) : Color.FromArgb(112, 120, 134);
+                using (SolidBrush br = new SolidBrush(fill)) e.Graphics.FillRectangle(br, b.ClientRectangle);
+                using (Pen pen = new Pen(bdr, 1)) e.Graphics.DrawRectangle(pen, 0, 0, b.Width - 1, b.Height - 1);
+                TextFormatFlags fl = TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix;
+                if (_ar) fl |= TextFormatFlags.RightToLeft;
+                TextRenderer.DrawText(e.Graphics, b.Text, b.Font, b.ClientRectangle, txt, fl);
+            };
             parent.Controls.Add(b);
             return b;
         }
@@ -162,7 +178,7 @@ namespace iBogy
                 View = View.Details,
                 CheckBoxes = true,
                 FullRowSelect = true,
-                GridLines = true,
+                GridLines = !_dark,
                 BackColor = _cCard,
                 ForeColor = _cText,
                 BorderStyle = BorderStyle.FixedSingle,
@@ -171,6 +187,10 @@ namespace iBogy
             _lv.Columns.Add(T("Application Name", "اسم البرنامج"), 255);
             _lv.Columns.Add(T("Status / Category", "التصنيف"), 185);
             _lv.Columns.Add(T("Package ID", "معرّف الحزمة"), 260);
+            _lv.ItemCheck += (s, e) =>
+            {
+                if (_busy && !_loadingItems) e.NewValue = e.CurrentValue;
+            };
             _lv.ItemChecked += (s, e) =>
             {
                 if (_suppressItemCheck) return;
@@ -234,7 +254,10 @@ namespace iBogy
 
         private async Task LoadAppsAsync()
         {
-            _lv.Enabled = false;
+            _busy = true;
+            _txtSearch.ReadOnly = true;
+            _txtSearch.BackColor = _cCard;
+            _txtSearch.ForeColor = _cText;
             _btnSelectRec.Enabled = false;
             _btnClearAll.Enabled = false;
             try
@@ -255,7 +278,8 @@ namespace iBogy
             }
             finally
             {
-                _lv.Enabled = true;
+                _busy = false;
+                _txtSearch.ReadOnly = false;
                 _btnSelectRec.Enabled = true;
                 _btnClearAll.Enabled = true;
             }
@@ -265,6 +289,7 @@ namespace iBogy
         {
             string q = (_txtSearch.Text ?? "").Trim();
             _suppressItemCheck = true;
+            _loadingItems = true;
             _lv.BeginUpdate();
             try
             {
@@ -299,6 +324,7 @@ namespace iBogy
             }
             finally
             {
+                _loadingItems = false;
                 _lv.EndUpdate();
                 _suppressItemCheck = false;
             }

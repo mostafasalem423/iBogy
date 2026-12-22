@@ -22,6 +22,8 @@ namespace iBogy
         private readonly AppLogger _logger;
         private readonly bool _dark;
         private readonly bool _ar;
+        private readonly Color _cCard;
+        private readonly Color _cText;
 
         private readonly TextBox _txtPass;
         private readonly Button _btnShow;
@@ -51,6 +53,8 @@ namespace iBogy
             Color cBg = _dark ? Color.FromArgb(20, 22, 28) : Color.FromArgb(247, 248, 251);
             Color cCard = _dark ? Color.FromArgb(28, 31, 39) : Color.White;
             Color cText = _dark ? Color.FromArgb(240, 242, 247) : Color.FromArgb(25, 28, 34);
+            _cCard = cCard;
+            _cText = cText;
             Color cMuted = _dark ? Color.FromArgb(170, 176, 190) : Color.FromArgb(95, 102, 116);
             Color cOrange = Color.FromArgb(255, 102, 0);
 
@@ -111,6 +115,7 @@ namespace iBogy
                 Cursor = Cursors.Hand
             };
             _btnShow.FlatAppearance.BorderSize = 0;
+            AttachReadableDisabledPaint(_btnShow);
             _btnShow.Click += (s, e) =>
             {
                 _showChars = !_showChars;
@@ -154,6 +159,7 @@ namespace iBogy
                 Cursor = Cursors.Hand
             };
             _btnUnlock.FlatAppearance.BorderSize = 0;
+            AttachReadableDisabledPaint(_btnUnlock);
             _btnUnlock.Click += async (s, e) => await VerifyAndDownloadAsync();
             Controls.Add(_btnUnlock);
 
@@ -170,12 +176,31 @@ namespace iBogy
                 Cursor = Cursors.Hand
             };
             _btnCancel.FlatAppearance.BorderSize = 0;
+            AttachReadableDisabledPaint(_btnCancel);
             _btnCancel.Click += (s, e) => { if (!_busy) Close(); };
             Controls.Add(_btnCancel);
 
             AcceptButton = _btnUnlock;
             CancelButton = _btnCancel;
             Shown += (s, e) => _txtPass.Focus();
+        }
+
+        private void AttachReadableDisabledPaint(Button b)
+        {
+            b.UseMnemonic = false;
+            b.EnabledChanged += (s, e) => b.Invalidate();
+            b.Paint += (s, e) =>
+            {
+                if (b.Enabled) return;
+                Color fill = _dark ? Color.FromArgb(40, 44, 54) : Color.FromArgb(220, 224, 232);
+                Color bdr = _dark ? Color.FromArgb(62, 68, 82) : Color.FromArgb(192, 198, 210);
+                Color txt = _dark ? Color.FromArgb(154, 162, 178) : Color.FromArgb(112, 120, 134);
+                using (SolidBrush br = new SolidBrush(fill)) e.Graphics.FillRectangle(br, b.ClientRectangle);
+                using (Pen pen = new Pen(bdr, 1)) e.Graphics.DrawRectangle(pen, 0, 0, b.Width - 1, b.Height - 1);
+                TextFormatFlags fl = TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix;
+                if (_ar) fl |= TextFormatFlags.RightToLeft;
+                TextRenderer.DrawText(e.Graphics, b.Text, b.Font, b.ClientRectangle, txt, fl);
+            };
         }
 
         public static bool VerifyPasswordHash(string candidate)
@@ -222,7 +247,10 @@ namespace iBogy
             _busy = true;
             _btnUnlock.Enabled = false;
             _btnCancel.Enabled = false;
-            _txtPass.Enabled = false;
+            _btnShow.Enabled = false;
+            _txtPass.ReadOnly = true;
+            _txtPass.BackColor = _cCard;
+            _txtPass.ForeColor = _cText;
             _bar.Style = ProgressBarStyle.Marquee;
             _lblStatus.ForeColor = Color.FromArgb(255, 102, 0);
 
@@ -299,7 +327,8 @@ namespace iBogy
                 {
                     _btnUnlock.Enabled = true;
                     _btnCancel.Enabled = true;
-                    _txtPass.Enabled = true;
+                    _btnShow.Enabled = true;
+                    _txtPass.ReadOnly = false;
                 }
             }
         }

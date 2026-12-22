@@ -308,12 +308,31 @@ namespace iBogy
                 };
                 dlg.Controls.Add(lblFb);
 
-                Button btnPreview = new Button { Text = ar ? "معاينة التقرير" : "Preview Report", Location = new Point(20, 276), Size = new Size(140, 38), FlatStyle = FlatStyle.Flat, BackColor = Color.FromArgb(62, 70, 88), ForeColor = Color.White, Cursor = Cursors.Hand };
-                Button btnSend = new Button { Text = ar ? "إرسال التقرير" : "Send Report", Location = new Point(172, 276), Size = new Size(184, 38), FlatStyle = FlatStyle.Flat, BackColor = cOrange, ForeColor = Color.White, Font = new Font("Segoe UI Semibold", 9.2f, FontStyle.Bold), Cursor = Cursors.Hand };
-                Button btnCancel = new Button { Text = ar ? "إلغاء" : "Cancel", Location = new Point(368, 276), Size = new Size(102, 38), FlatStyle = FlatStyle.Flat, BackColor = Color.FromArgb(90, 96, 110), ForeColor = Color.White, Cursor = Cursors.Hand };
+                Button btnPreview = new Button { Text = ar ? "معاينة التقرير" : "Preview Report", UseMnemonic = false, Location = new Point(20, 276), Size = new Size(140, 38), FlatStyle = FlatStyle.Flat, BackColor = Color.FromArgb(62, 70, 88), ForeColor = Color.White, Cursor = Cursors.Hand };
+                Button btnSend = new Button { Text = ar ? "إرسال التقرير" : "Send Report", UseMnemonic = false, Location = new Point(172, 276), Size = new Size(184, 38), FlatStyle = FlatStyle.Flat, BackColor = cOrange, ForeColor = Color.White, Font = new Font("Segoe UI Semibold", 9.2f, FontStyle.Bold), Cursor = Cursors.Hand };
+                Button btnCancel = new Button { Text = ar ? "إلغاء" : "Cancel", UseMnemonic = false, Location = new Point(368, 276), Size = new Size(102, 38), FlatStyle = FlatStyle.Flat, BackColor = Color.FromArgb(90, 96, 110), ForeColor = Color.White, Cursor = Cursors.Hand };
                 btnPreview.FlatAppearance.BorderSize = 0;
                 btnSend.FlatAppearance.BorderSize = 0;
                 btnCancel.FlatAppearance.BorderSize = 0;
+                Action<Button> wireDisabled = (btn) =>
+                {
+                    btn.EnabledChanged += (s2, e2) => btn.Invalidate();
+                    btn.Paint += (s2, e2) =>
+                    {
+                        if (btn.Enabled) return;
+                        Color fill = dark ? Color.FromArgb(40, 44, 54) : Color.FromArgb(220, 224, 232);
+                        Color bdr = dark ? Color.FromArgb(62, 68, 82) : Color.FromArgb(192, 198, 210);
+                        Color txt = dark ? Color.FromArgb(154, 162, 178) : Color.FromArgb(112, 120, 134);
+                        using (SolidBrush br = new SolidBrush(fill)) e2.Graphics.FillRectangle(br, btn.ClientRectangle);
+                        using (Pen pen = new Pen(bdr, 1)) e2.Graphics.DrawRectangle(pen, 0, 0, btn.Width - 1, btn.Height - 1);
+                        TextFormatFlags fl = TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix;
+                        if (ar) fl |= TextFormatFlags.RightToLeft;
+                        TextRenderer.DrawText(e2.Graphics, btn.Text, btn.Font, btn.ClientRectangle, txt, fl);
+                    };
+                };
+                wireDisabled(btnPreview);
+                wireDisabled(btnSend);
+                wireDisabled(btnCancel);
 
                 btnPreview.Click += (s, e) =>
                 {

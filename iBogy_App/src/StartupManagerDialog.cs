@@ -126,6 +126,7 @@ namespace iBogy
             Button b = new Button
             {
                 Text = text,
+                UseMnemonic = false,
                 Location = new Point(x, y),
                 Size = new Size(w, 36),
                 FlatStyle = FlatStyle.Flat,
@@ -135,6 +136,19 @@ namespace iBogy
                 Cursor = Cursors.Hand
             };
             b.FlatAppearance.BorderSize = 0;
+            b.EnabledChanged += (s, e) => b.Invalidate();
+            b.Paint += (s, e) =>
+            {
+                if (b.Enabled) return;
+                Color fill = _dark ? Color.FromArgb(40, 44, 54) : Color.FromArgb(220, 224, 232);
+                Color bdr = _dark ? Color.FromArgb(62, 68, 82) : Color.FromArgb(192, 198, 210);
+                Color txt = _dark ? Color.FromArgb(154, 162, 178) : Color.FromArgb(112, 120, 134);
+                using (SolidBrush br = new SolidBrush(fill)) e.Graphics.FillRectangle(br, b.ClientRectangle);
+                using (Pen pen = new Pen(bdr, 1)) e.Graphics.DrawRectangle(pen, 0, 0, b.Width - 1, b.Height - 1);
+                TextFormatFlags fl = TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix;
+                if (_ar) fl |= TextFormatFlags.RightToLeft;
+                TextRenderer.DrawText(e.Graphics, b.Text, b.Font, b.ClientRectangle, txt, fl);
+            };
             Controls.Add(b);
             return b;
         }
