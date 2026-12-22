@@ -1498,11 +1498,11 @@ namespace iBogy
             _chkArabicKb  = NewBilingualCheck(cardReg, "Add Arabic (Egypt 101) Keyboard Only (Optional)",     "إضافة كيبورد عربي (مصر 101) فقط بدون تغيير اللغة (اختياري)", 69, 0, false,
                 "Optional: adds Arabic (101) keyboard cleanly without removing existing languages and without switching Windows/Store apps to Arabic.",
                 "اختياري: يضيف كيبورد الكتابة العربي فقط بدون حذف أي لغة حالية وبدون تحويل لغة البرامج للعربي.", false);
-            _chkKeyFix    = NewBilingualCheck(cardReg, "KeyFix + Net Speed Monitor (Recommended, ~0% CPU)", "مصحح الكيبورد + عداد سرعة النت (موصى به، ~0% معالج)", 91, 0, true,
-                "Recommended: installs iBogyKeyFix (~0% idle CPU / ~23 MB RAM) with Windows Startup. Includes Ctrl + ~ Arabic/English converter AND transparent taskbar Internet speed monitor (Speed Only, Left/Right option for Win11)!",
-                "موصى به: يفعّل iBogyKeyFix تلقائياً مع الويندوز بصمت بدون سحب موارد (~0% معالج وقت الخمول). يجمع مصحح الكيبورد (Ctrl + ذ) وعداد سرعة الإنترنت الشفاف في شريط المهام!", false);
+            _chkKeyFix    = NewBilingualCheck(cardReg, "iBOGY Assist (Keyboard + Net Speed, Recommended)", "أداة iBOGY Assist (الكيبورد + سرعة النت، موصى به)", 91, 0, true,
+                "Recommended: starts iBOGY Assist quietly with Windows. Converts mistyped Arabic/English text (Ctrl + ~) and shows your live Internet speed on the taskbar.",
+                "موصى به: يشغّل أداة iBOGY Assist تلقائياً مع الويندوز بهدوء. تصحيح الكلام المعكوس (Ctrl + ذ) وإظهار سرعة الإنترنت في شريط المهام.", false);
 
-            _chkBetaUpload = NewBilingualCheck(cardReg, "Send Anonymous Error Report (Beta)", "إرسال تقرير الأخطاء فقط لتطوير البرنامج", 116, 0, true, GetBetaPrivacyText(false), GetBetaPrivacyText(true), true);
+            _chkBetaUpload = NewBilingualCheck(cardReg, "Help improve iBOGY (send anonymous error log)", "المساعدة في تحسين iBOGY (إرسال تقرير أخطاء مجهول)", 116, 0, true, GetBetaPrivacyText(false), GetBetaPrivacyText(true), true);
             _btnBetaInfo = new Button
             {
                 Text = "!",
@@ -1649,14 +1649,10 @@ namespace iBogy
             };
             _btnVirusRescue.Click += async (s, e) => await RunVirusRescueWorkflowAsync();
             _btnOpenLogTop.Click += (s, e) => { try { Process.Start("notepad.exe", "\"" + _logger.LogFile + "\""); } catch { } };
-            _btnUploadTop.Click += async (s, e) =>
+            _btnUploadTop.Click += (s, e) =>
             {
                 if (_running) return;
-                if (ShowMsg(
-                    "Send an anonymous error report (no personal files, photos, or names are ever sent) to help improve iBOGY?",
-                    "هل ترغب في إرسال تقرير بالأخطاء فقط (بدون أي ملفات شخصية أو صور أو أسماء) للمساعدة في تطوير البرنامج؟",
-                    "Send Error Report", "إرسال تقرير الأخطاء", MessageBoxButtons.YesNo, MessageBoxIcon.Question) == DialogResult.Yes)
-                    await RunManualAsync("Send Anonymous Error Report", () => LogUploadService.UploadBetaLogAsync(_config, _profile, _logger));
+                LogUploadService.ShowConsentedReportDialog(this, _config, _profile, _logger, Icon, _darkMode, _arabicMode, "USER_REPORT");
             };
 
             _btnStart.Click += async (s, e) => await RunSelectedTasksAsync();
@@ -1722,8 +1718,8 @@ namespace iBogy
                 "Checks installed winget apps and lets you choose exactly which ones to update — with a crack/activation warning so IDM, Spotify, WinRAR, or patched apps stay untouched unless you check them!",
                 "يفحص التحديثات المتاحة للبرامج المثبتة ويخليك تختار بنفسك ما تريد تحديثه فقط، مع تحذير واضح لحماية البرامج المفعّلة بكراك أو باتش!");
             Button btnManStartup = NewBilingualButton(cardRep, "Startup Apps Manager...", "إدارة برامج بداية التشغيل...", 14, 330, 308, 38, Color.FromArgb(72, 82, 108), 8.5f, false,
-                "Full transparent control over ALL Windows startup apps (including iBogyKeyFix itself) using Windows' safe, reversible StartupApproved toggle.",
-                "تحكم كامل في كل برامج بداية التشغيل (بما فيها iBogyKeyFix نفسه) بطريقة آمنة وقابلة للإرجاع في أي وقت.");
+                "Full transparent control over ALL Windows startup apps (including iBOGY Assist itself) using Windows' safe, reversible StartupApproved toggle.",
+                "تحكم كامل في كل برامج بداية التشغيل (بما فيها iBOGY Assist نفسه) بطريقة آمنة وقابلة للإرجاع في أي وقت.");
 
             NewBilingualMutedLabel(cardRep,
                 "All repair actions preserve your personal files, photos, browsers, and Default Apps (like WinRAR).",
@@ -1756,9 +1752,9 @@ namespace iBogy
             Button btnWallpaper = NewBilingualButton(cardApps, "Set iBOGY HD Wallpaper...", "تعيين خلفية iBOGY للشاشة...", 14, 166, 288, 36, cOrange, 8.5f, false,
                 "Preview and set the official ultra-crisp iBOGY wallpaper auto-fitted to your exact screen resolution (HD, Full HD, 16:10, 2K, Ultrawide, or 4K), or save all 7 resolutions as PNGs.",
                 "معاينة وتعيين خلفية iBOGY الرسمية عالية الجودة مضبوطة تلقائياً على دقة شاشتك (HD / Full HD / 16:10 / 2K / Ultrawide / 4K)، أو حفظ حزمة الـ 7 مقاسات على جهازك.");
-            Button btnKeyFix = NewBilingualButton(cardApps, "Smart Keyboard Fixer (Ctrl + ~)", "مصحح الكيبورد الذكي (Ctrl + ذ)", 14, 210, 288, 36, cTeal, 8.4f, false,
-                "Installs & activates iBOGY KeyFix in your System Tray: select any text typed in the wrong keyboard language and press Ctrl + ~ (Ctrl + ذ) to convert it instantly between Arabic (101) and English!",
-                "يفعّل أداة مصحح الكيبورد الذكي جنب الساعة: ظلّل أي كلام كتبته بلغتين معكوسين واضغط Ctrl + ذ لتحويله فوراً بين العربي (101) والإنجليزي!");
+            Button btnKeyFix = NewBilingualButton(cardApps, "Launch iBOGY Assist (Tray Tool)", "تشغيل أداة iBOGY Assist", 14, 210, 288, 36, cTeal, 8.4f, false,
+                "Installs & activates iBOGY Assist in your System Tray: instant Arabic/English keyboard fixer (Ctrl + ~) + live taskbar Internet speed monitor!",
+                "يفعّل أداة iBOGY Assist جنب الساعة: تصحيح الكلام المعكوس (Ctrl + ذ) + عداد سرعة الإنترنت في شريط المهام!");
             Button btnPrivatePack = NewBilingualButton(cardApps, "BOGY Private Pack (Password)...", "حزمة بوجي الخاصة (باسورد)...", 14, 254, 288, 36, cPurple, 8.4f, false,
                 "Protected personal pack for BOGY: asks for your password BEFORE downloading, and keeps the downloaded archive password-protected on disk.",
                 "حزمة أدوات خاصة محمية بكلمة مرور: يطلب الباسورد أولاً قبل بدء التنزيل، ويظل الملف محمياً بالباسورد على الجهاز حتى بعد التنزيل.");
@@ -1842,16 +1838,16 @@ namespace iBogy
             {
                 if (_running) return;
                 bool ok = false;
-                await RunManualAsync("Smart Keyboard Fixer (Ctrl + ~)", async () =>
+                await RunManualAsync("iBOGY Assist", async () =>
                 {
-                    ok = await SystemTasks.InstallOrLaunchKeyFixAsync(_config, _appDir, true, false, _logger);
+                    ok = await SystemTasks.InstallOrLaunchAssistAsync(_config, _appDir, true, false, _logger);
                 });
                 if (ok)
                 {
                     ShowMsg(
-                        "iBOGY Smart Keyboard Fixer (v4.0) is now active in your System Tray!\r\n\r\n- Select any mistyped Arabic/English text and press Ctrl + ~ (next to 1) to convert it instantly.\r\n- Right-click the tray icon next to the clock anytime to pause or toggle Windows auto-start.",
-                        "تم تفعيل مصحح الكيبورد الذكي (iBOGY KeyFix v4.0) جنب الساعة بنجاح!\r\n\r\n• ظلّل أي نص كتبته بلغة معكوسة واضغط Ctrl + ذ (جنب رقم 1) لتحويله فوراً بين العربي والإنجليزي.\r\n• اضغط كليك يمين على أيقونة البرنامج جنب الساعة في أي وقت للتحكم في التشغيل مع الويندوز.",
-                        "iBOGY KeyFix Active", "مصحح الكيبورد الذكي جاهز", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                        "iBOGY Assist (v4.1) is now active in your System Tray!\r\n\r\n- Select any mistyped Arabic/English text and press Ctrl + ~ (next to 1) to convert it instantly.\r\n- View live Internet speed right on your taskbar (left or right side).\r\n- Right-click the tray icon anytime for Settings, Updates, or Report a Problem.",
+                        "تم تشغيل أداة iBOGY Assist (v4.1) جنب الساعة بنجاح!\r\n\r\n• ظلّل أي نص مكتوب بلغة معكوسة واضغط Ctrl + ذ (جنب رقم 1) لتحويله فوراً.\r\n• شاهد سرعة الإنترنت مباشرة في شريط المهام.\r\n• اضغط كليك يمين على الأيقونة جنب الساعة في أي وقت لفتح الإعدادات أو التحديث أو الإبلاغ عن مشكلة.",
+                        "iBOGY Assist Active", "iBOGY Assist جاهز", MessageBoxButtons.OK, MessageBoxIcon.Information);
                 }
             };
             btnPrivatePack.Click += (s, e) =>
@@ -2820,7 +2816,7 @@ namespace iBogy
                 Tuple.Create<string, double, bool, Func<Task>>("Repairing stopped Windows services, policies & Store", 8, opt.RepairServices, () => Task.Run(() => SystemTasks.RepairBrokenServicesAsync(opt.InstallDir, _config.InstallersDriveFolderUrl, _profile, _logger, true))),
                 Tuple.Create<string, double, bool, Func<Task>>("Windows 11 right-click menu & clock seconds", 3, _profile.IsWin11 && (opt.SystemTweaks || opt.EgyptSetup), () => SystemTasks.ApplyWin11MandatoryTweaksAsync(_profile, _logger)),
                 Tuple.Create<string, double, bool, Func<Task>>("Egypt Region, Cairo Clock & Legacy Arabic Support", 8, needRegionOrArabic, () => Task.Run(() => SystemTasks.ApplyEgyptRegionLanguageClockAsync(opt.EgyptSetup, opt.SetNonUnicode, opt.AddArabicKeyboard, _logger))),
-                Tuple.Create<string, double, bool, Func<Task>>("Activating Smart Keyboard Fixer (Ctrl + ~)", 2, opt.InstallKeyFix, () => Task.Run(() => SystemTasks.InstallOrLaunchKeyFixAsync(_config, _appDir, true, true, _logger))),
+                Tuple.Create<string, double, bool, Func<Task>>("Activating iBOGY Assist", 2, opt.InstallKeyFix, () => Task.Run(() => SystemTasks.InstallOrLaunchAssistAsync(_config, _appDir, true, true, _logger))),
                 Tuple.Create<string, double, bool, Func<Task>>("Hiding Start Menu ads & boosting desktop speed", 3, opt.SystemTweaks, () => Task.Run(() => SystemTasks.ApplyDesktopPowerAndStartTweaksAsync(_profile, _logger))),
                 Tuple.Create<string, double, bool, Func<Task>>("Restoring Classic Start Menu A-Z List", 3, opt.ClassicStartLayout, () => Task.Run(() => SystemTasks.ApplyClassicStartMenuListAsync(_logger))),
                 Tuple.Create<string, double, bool, Func<Task>>("Restoring Classic Volume Mixer (Win7/10 Style)", 2, opt.ClassicVolumeMixer, () => Task.Run(() => SystemTasks.ApplyClassicVolumeMixerAsync(_profile, _logger))),

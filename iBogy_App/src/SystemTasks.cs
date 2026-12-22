@@ -2504,16 +2504,21 @@ if ($p) { Write-Output ('CUR:' + $p.Version) } else { Write-Output 'NONE' }
             return false;
         }
 
-        public static async Task<bool> InstallOrLaunchKeyFixAsync(AppConfig config, string appDir, bool enableStartup, bool silentTray, AppLogger logger)
+        public static async Task<bool> InstallOrLaunchAssistAsync(AppConfig config, string appDir, bool enableStartup, bool silentTray, AppLogger logger)
         {
+            string avName = "Microsoft Defender Antivirus";
+            try { avName = DiagnosticsService.GetCurrentAntivirusInfo().Name; } catch { }
+            int osBuild = Environment.OSVersion.Version.Build;
+            string osLabel = (osBuild >= 22000 ? "Windows 11" : "Windows 10") + " Build " + osBuild;
+
             try
             {
                 string baseDir = !string.IsNullOrEmpty(appDir) ? appDir : AppDomain.CurrentDomain.BaseDirectory;
-                string targetExe = Path.Combine(baseDir, "iBogyKeyFix.exe");
+                string targetExe = Path.Combine(baseDir, "iBogyAssist.exe");
 
                 if (!File.Exists(targetExe) || new FileInfo(targetExe).Length <= 10240)
                 {
-                    string downloadsExe = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Downloads", "iBogyKeyFix.exe");
+                    string downloadsExe = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Downloads", "iBogyAssist.exe");
                     if (File.Exists(downloadsExe) && new FileInfo(downloadsExe).Length > 10240)
                     {
                         targetExe = downloadsExe;
@@ -2522,42 +2527,68 @@ if ($p) { Write-Output ('CUR:' + $p.Version) } else { Write-Output 'NONE' }
                     {
                         if (!await WaitInternetAsync(6))
                         {
-                            if (logger != null) logger.Warn("iBOGY KeyFix: offline and iBogyKeyFix.exe is not next to iBogy.exe.");
+                            if (logger != null) logger.Warn("iBOGY Assist: offline and iBogyAssist.exe is not next to iBogy.exe.");
                             return false;
                         }
                         string repo = (config != null && !string.IsNullOrWhiteSpace(config.GitHubRepoUrl))
                             ? config.GitHubRepoUrl.Trim().TrimEnd('/')
                             : "https://github.com/mostafasalem423/iBogy";
-                        string dlUrl = repo + "/releases/latest/download/iBogyKeyFix.exe";
-                        if (logger != null) logger.Info("Downloading official iBOGY KeyFix (Ctrl + ~ / ذ) from GitHub Releases...");
+                        string dlUrl = repo + "/releases/latest/download/iBogyAssist.exe";
+                        if (logger != null) logger.Info("Downloading official iBOGY Assist from GitHub Releases...");
 
-                        bool downloaded = await OnlinePackageManager.DownloadFileAsync(dlUrl, targetExe, "", logger, "iBOGY KeyFix");
+                        bool downloaded = await OnlinePackageManager.DownloadFileAsync(dlUrl, targetExe, "", logger, "iBOGY Assist");
+                        if (downloaded && !File.Exists(targetExe))
+                        {
+                            if (logger != null)
+                            {
+                                logger.Warn("[AV_BLOCK] Antivirus=" + avName + " | OS=" + osLabel + " | Target=iBogyAssist.exe | Reason=FileRemovedAfterDownload");
+                                logger.AddResult("iBOGY Assist", "WARN", "AV_BLOCK:" + avName + ":Removed");
+                            }
+                            return false;
+                        }
                         if (!downloaded || !File.Exists(targetExe) || new FileInfo(targetExe).Length <= 10240)
                         {
                             try { Directory.CreateDirectory(Path.GetDirectoryName(downloadsExe)); } catch { }
                             targetExe = downloadsExe;
-                            downloaded = await OnlinePackageManager.DownloadFileAsync(dlUrl, targetExe, "", logger, "iBOGY KeyFix");
+                            downloaded = await OnlinePackageManager.DownloadFileAsync(dlUrl, targetExe, "", logger, "iBOGY Assist");
                         }
                         if (!downloaded || !File.Exists(targetExe) || new FileInfo(targetExe).Length <= 10240)
                         {
-                            if (logger != null) logger.Warn("Could not download iBogyKeyFix.exe from GitHub Releases.");
+                            if (logger != null) logger.Warn("Could not download iBogyAssist.exe from GitHub Releases.");
                             return false;
                         }
                     }
                 }
 
                 string launchArgs = enableStartup ? "--autostart-on" : "";
+                if (silentTray) launchArgs = (launchArgs + " --silent").Trim();
                 Process.Start(new ProcessStartInfo(targetExe, launchArgs) { UseShellExecute = true });
                 if (logger != null)
                 {
-                    logger.Ok("iBOGY Smart Keyboard Fixer (Ctrl + ~ / ذ) is active in System Tray" + (enableStartup ? " + auto-starts with Windows." : "."));
-                    logger.AddResult("Smart Keyboard Fixer (Ctrl+~)", "OK", enableStartup ? "Active + Auto-Start" : "Active in Tray");
+                    logger.Ok("iBOGY Assist (Keyboard Fixer & Taskbar Net Speed) is active in System Tray" + (enableStartup ? " + auto-starts with Windows." : "."));
+                    logger.AddResult("iBOGY Assist", "OK", enableStartup ? "Active + Auto-Start" : "Active in Tray");
                 }
                 return true;
             }
+            catch (System.ComponentModel.Win32Exception wex)
+            {
+                if (wex.NativeErrorCode == 225 || wex.NativeErrorCode == 226)
+                {
+                    if (logger != null)
+                    {
+                        logger.Warn("[AV_BLOCK] Antivirus=" + avName + " | OS=" + osLabel + " | Target=iBogyAssist.exe | Win32Error=" + wex.NativeErrorCode);
+                        logger.AddResult("iBOGY Assist", "WARN", "AV_BLOCK:" + avName + ":Err" + wex.NativeErrorCode);
+                    }
+                }
+                else
+                {
+                    if (logger != null) logger.Warn("iBOGY Assist launch error (" + wex.NativeErrorCode + "): " + wex.Message);
+                }
+                return false;
+            }
             catch (Exception ex)
             {
-                if (logger != null) logger.Warn("iBOGY KeyFix launch warning: " + ex.Message);
+                if (logger != null) logger.Warn("iBOGY Assist launch warning: " + ex.Message);
                 return false;
             }
         }

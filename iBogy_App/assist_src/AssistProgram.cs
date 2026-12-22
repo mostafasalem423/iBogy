@@ -1,4 +1,4 @@
-// iBOGY Smart Keyboard Fixer & Taskbar Net Speed Monitor (iBogyKeyFix.exe) — v4.1
+// iBOGY Assist — Everyday Keyboard Fixer & Taskbar Net Speed Monitor (iBogyAssist.exe) — v4.1
 // GNU General Public License v3.0 (GPL-3.0)
 // Copyright (C) 2026 Mostafa Salem (BOGY)
 
@@ -8,19 +8,25 @@ using System.Diagnostics;
 using System.Drawing;
 using System.Globalization;
 using System.IO;
+using System.Management;
+using System.Net;
+using System.Net.Http;
 using System.Net.NetworkInformation;
 using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Text;
+using System.Text.RegularExpressions;
 using System.Threading;
+using System.Threading.Tasks;
+using System.Web.Script.Serialization;
 using System.Windows.Forms;
 using Microsoft.Win32;
 
-[assembly: AssemblyTitle("iBOGY KeyFix - Smart Keyboard Fixer & Net Speed Monitor")]
-[assembly: AssemblyDescription("Lightweight tray utility: Arabic (101) / English keyboard converter (Ctrl + ~) + transparent taskbar Internet speed monitor - by BOGY")]
+[assembly: AssemblyTitle("iBOGY Assist — Smart Keyboard Fixer & Net Speed")]
+[assembly: AssemblyDescription("Lightweight tray companion for iBOGY: Arabic (101) / English keyboard converter + transparent taskbar Internet speed monitor - by BOGY")]
 [assembly: AssemblyConfiguration("Release")]
 [assembly: AssemblyCompany("Mostafa Salem (BOGY)")]
-[assembly: AssemblyProduct("iBOGY KeyFix")]
+[assembly: AssemblyProduct("iBOGY Assist")]
 [assembly: AssemblyCopyright("Copyright (C) 2026 Mostafa Salem (BOGY) - GPL-3.0")]
 [assembly: AssemblyTrademark("iBOGY")]
 [assembly: ComVisible(false)]
@@ -28,18 +34,56 @@ using Microsoft.Win32;
 [assembly: AssemblyFileVersion("4.1.0.0")]
 [assembly: AssemblyInformationalVersion("4.1")]
 
-namespace iBogyKeyFix
+namespace iBogyAssist
 {
-    public static class KeyFixSettings
+    internal static class AssistTheme
     {
+        public static readonly Color Bg = Color.FromArgb(20, 23, 31);          // #14171F
+        public static readonly Color Card = Color.FromArgb(28, 33, 45);        // #1C212D
+        public static readonly Color CardBorder = Color.FromArgb(42, 49, 66);  // #2A3142
+        public static readonly Color Input = Color.FromArgb(20, 24, 34);       // #141822
+        public static readonly Color Text = Color.FromArgb(242, 244, 248);     // #F2F4F8
+        public static readonly Color Muted = Color.FromArgb(155, 165, 184);    // #9BA5B8
+        public static readonly Color Orange = Color.FromArgb(255, 102, 0);     // #FF6600
+        public static readonly Color OrangeSoft = Color.FromArgb(255, 148, 77);
+        public static readonly Color Teal = Color.FromArgb(14, 138, 138);      // #0E8A8A
+        public static readonly Color Slate = Color.FromArgb(52, 59, 75);       // #343B4B
+        public static readonly Color SlateBtn = Color.FromArgb(42, 49, 66);    // #2A3142
+        public static readonly Color Green = Color.FromArgb(25, 111, 61);      // #196F3D
+        public static readonly Color Red = Color.FromArgb(169, 50, 38);        // #A93226
+        public static readonly Color GrayPill = Color.FromArgb(80, 86, 100);
+        public static readonly Color Mint = Color.FromArgb(124, 204, 152);
+    }
+
+    internal static class AssistSettings
+    {
+        public const string Version = "4.1";
+        public const string GitHubRepoUrl = "https://github.com/mostafasalem423/iBogy";
+        public const string LogUploadUrl = "https://script.google.com/macros/s/AKfycbxQ2iq3-HJEpDz8C3zEyPkQostZsDqOCvLciK6_LJRDAT9TxTQGOHvsJ23cXqFjI4O5/exec";
+        public const string LogUploadToken = "iBogy-Beta-2026";
+
         public static bool ShowNetMonitor = true;
         public static bool NetMonitorLeft = false;
-        public static bool AutoUnit = false; // Default: Fixed as KB/s
+        public static bool AutoUnit = false;
         public static bool AutoSwitchLang = true;
-        public static bool ArabicUi = false; // Default: English UI (matches iBogy.exe)
+        public static bool ArabicUi = false; // Default: English (matches iBOGY)
         public static int HotkeyIndex = 0;
 
         public static string IniPath
+        {
+            get
+            {
+                try
+                {
+                    string dir = Path.GetDirectoryName(Application.ExecutablePath);
+                    if (!string.IsNullOrEmpty(dir)) return Path.Combine(dir, "iBogyAssist.ini");
+                }
+                catch { }
+                return "iBogyAssist.ini";
+            }
+        }
+
+        public static string LegacyIniPath
         {
             get
             {
@@ -60,9 +104,9 @@ namespace iBogyKeyFix
                 if (Environment.OSVersion.Version.Build < 22000) return false;
                 using (RegistryKey k = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced", false))
                 {
-                    if (k == null) return true; // Win11 default is centered
+                    if (k == null) return true;
                     object v = k.GetValue("TaskbarAl", 1);
-                    return Convert.ToInt32(v) != 0; // 0 = Left-aligned, 1 = Centered
+                    return Convert.ToInt32(v) != 0;
                 }
             }
             catch { return false; }
@@ -72,19 +116,39 @@ namespace iBogyKeyFix
         {
             try
             {
-                using (RegistryKey k = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize", false))
+                using (RegistryKey k = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\Themes\Personalize", false))
                 {
                     if (k == null) return false;
                     object v = k.GetValue("SystemUsesLightTheme", 0);
                     return Convert.ToInt32(v) == 1;
                 }
             }
-            catch { return false; }
+            catch
+            {
+                try
+                {
+                    using (RegistryKey k = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize", false))
+                    {
+                        if (k == null) return false;
+                        object v = k.GetValue("SystemUsesLightTheme", 0);
+                        return Convert.ToInt32(v) == 1;
+                    }
+                }
+                catch { return false; }
+            }
         }
 
         public static void Load(out bool isFirstRun)
         {
-            isFirstRun = !File.Exists(IniPath);
+            string target = IniPath;
+            bool migrated = false;
+            if (!File.Exists(target) && File.Exists(LegacyIniPath))
+            {
+                target = LegacyIniPath;
+                migrated = true;
+            }
+
+            isFirstRun = !File.Exists(target);
             if (isFirstRun)
             {
                 ShowNetMonitor = true;
@@ -98,7 +162,7 @@ namespace iBogyKeyFix
 
             try
             {
-                foreach (string line in File.ReadAllLines(IniPath, Encoding.UTF8))
+                foreach (string line in File.ReadAllLines(target, Encoding.UTF8))
                 {
                     int eq = line.IndexOf('=');
                     if (eq <= 0) continue;
@@ -111,6 +175,7 @@ namespace iBogyKeyFix
                     else if (key == "Language") ArabicUi = val.Equals("ar", StringComparison.OrdinalIgnoreCase);
                     else if (key == "HotkeyIndex") { int h; if (int.TryParse(val, out h)) HotkeyIndex = h; }
                 }
+                if (migrated) Save();
             }
             catch { }
         }
@@ -133,9 +198,432 @@ namespace iBogyKeyFix
         }
     }
 
+    internal static class AssistDiagnostics
+    {
+        private static readonly List<string> _events = new List<string>();
+        private static readonly object _sync = new object();
+
+        public static void EnableModernTls()
+        {
+            try { ServicePointManager.SecurityProtocol |= SecurityProtocolType.Tls12; } catch { }
+        }
+
+        public static void RecordEvent(string line)
+        {
+            try
+            {
+                lock (_sync)
+                {
+                    string entry = "[" + DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture) + "] " + line;
+                    _events.Add(entry);
+                    if (_events.Count > 120) _events.RemoveAt(0);
+                }
+            }
+            catch { }
+        }
+
+        public static void GetOsInfo(out string osTag, out string osBuild, out bool isLtsc)
+        {
+            osTag = "Windows";
+            osBuild = Environment.OSVersion.Version.Build.ToString(CultureInfo.InvariantCulture);
+            isLtsc = false;
+            try
+            {
+                using (RegistryKey k = Registry.LocalMachine.OpenSubKey(@"SOFTWARE\Microsoft\Windows NT\CurrentVersion", false))
+                {
+                    if (k != null)
+                    {
+                        string prod = Convert.ToString(k.GetValue("ProductName", "Windows") ?? "Windows");
+                        string cb = Convert.ToString(k.GetValue("CurrentBuildNumber", osBuild) ?? osBuild);
+                        string ed = Convert.ToString(k.GetValue("EditionID", "") ?? "");
+                        int b;
+                        if (int.TryParse(cb, out b) && b > 0)
+                        {
+                            osBuild = cb;
+                            bool win11 = b >= 22000;
+                            isLtsc = Regex.IsMatch(prod, "LTSC|LTSB", RegexOptions.IgnoreCase) || Regex.IsMatch(ed, "EnterpriseS|IoTEnterpriseS", RegexOptions.IgnoreCase);
+                            osTag = (win11 ? "Windows 11" : "Windows 10") + (isLtsc ? " LTSC" : "");
+                        }
+                    }
+                }
+            }
+            catch { }
+        }
+
+        public static string GetAntivirusName()
+        {
+            string fallback = "Microsoft Defender Antivirus";
+            try
+            {
+                EnumerationOptions opts = new EnumerationOptions { Timeout = TimeSpan.FromSeconds(3), ReturnImmediately = true, Rewindable = false };
+                using (ManagementObjectSearcher s = new ManagementObjectSearcher(
+                    new ManagementScope(@"\\.\root\SecurityCenter2"),
+                    new ObjectQuery("SELECT displayName, productState FROM AntiVirusProduct"), opts))
+                using (ManagementObjectCollection col = s.Get())
+                {
+                    foreach (ManagementObject o in col)
+                    {
+                        using (o)
+                        {
+                            string name = Convert.ToString(o["displayName"] ?? "").Trim();
+                            if (string.IsNullOrEmpty(name)) continue;
+                            if (name.IndexOf("Defender", StringComparison.OrdinalIgnoreCase) < 0)
+                            {
+                                uint state = 0;
+                                try { state = Convert.ToUInt32(o["productState"]); } catch { }
+                                if (((state >> 12) & 0xF) == 1) return name;
+                            }
+                            fallback = name;
+                        }
+                    }
+                }
+            }
+            catch { }
+            return fallback;
+        }
+
+        private static readonly string[] GenericWordsNotMasked = new string[]
+        {
+            "user", "users", "admin", "administrator", "default", "public", "owner",
+            "pc", "desktop", "laptop", "windows", "win10", "win11", "home", "office", "system", "local"
+        };
+
+        private static string MaskTokenSafe(string text, string token, string replacement)
+        {
+            if (string.IsNullOrWhiteSpace(token) || token.Length < 2) return text;
+            string clean = token.Trim();
+            for (int i = 0; i < GenericWordsNotMasked.Length; i++)
+                if (string.Equals(clean, GenericWordsNotMasked[i], StringComparison.OrdinalIgnoreCase)) return text;
+            return Regex.Replace(text, @"(?<![A-Za-z0-9_])" + Regex.Escape(clean) + @"(?![A-Za-z0-9_])", replacement, RegexOptions.IgnoreCase);
+        }
+
+        public static string SanitizeForPrivacy(string text)
+        {
+            if (string.IsNullOrEmpty(text)) return "";
+            try
+            {
+                text = Regex.Replace(text, @"\\Users\\(?!(?:Public|Default|Default User|All Users)(?:\\|$))[^\\\/\r\n""'<>|]+", @"\Users\[USER]", RegexOptions.IgnoreCase);
+                try
+                {
+                    string prof = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+                    string leaf = !string.IsNullOrWhiteSpace(prof) ? Path.GetFileName(prof.TrimEnd('\\', '/')) : "";
+                    if (!string.IsNullOrWhiteSpace(leaf) && leaf.Length >= 3) text = MaskTokenSafe(text, leaf, "[USER]");
+                }
+                catch { }
+                text = MaskTokenSafe(text, Environment.UserName, "[USER]");
+                text = MaskTokenSafe(text, Environment.MachineName, "[PC]");
+                text = Regex.Replace(text, @"\b(?:10(?:\.\d{1,3}){3}|192\.168(?:\.\d{1,3}){2}|172\.(?:1[6-9]|2\d|3[01])(?:\.\d{1,3}){2}|169\.254(?:\.\d{1,3}){2})\b", "[IP]");
+                text = Regex.Replace(text, @"\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b", "[EMAIL]");
+            }
+            catch { }
+            return text;
+        }
+
+        public static string BuildSanitizedReport(string eventType, string userNote, string crashDetails, out string osTag, out string osBuild, out bool isLtsc, out string avName)
+        {
+            GetOsInfo(out osTag, out osBuild, out isLtsc);
+            avName = GetAntivirusName();
+
+            StringBuilder sb = new StringBuilder();
+            sb.AppendLine("=== iBOGY Assist Anonymous Technical Report ===");
+            sb.AppendLine("App       : iBogyAssist");
+            sb.AppendLine("Version   : " + AssistSettings.Version);
+            sb.AppendLine("EventType : " + (string.IsNullOrWhiteSpace(eventType) ? "USER_REPORT" : eventType));
+            sb.AppendLine("OS        : " + osTag + " (Build " + osBuild + ")");
+            sb.AppendLine("Antivirus : " + avName);
+            sb.AppendLine("Language  : " + (AssistSettings.ArabicUi ? "ar" : "en"));
+            sb.AppendLine("NetMonitor: " + (AssistSettings.ShowNetMonitor ? "ON" : "OFF") + " | Left=" + (AssistSettings.NetMonitorLeft ? "1" : "0") + " | AutoUnit=" + (AssistSettings.AutoUnit ? "1" : "0"));
+            sb.AppendLine("Startup   : " + (AssistTrayWindow.IsStartupEnabled() ? "ON" : "OFF"));
+
+            if (!string.IsNullOrWhiteSpace(userNote))
+            {
+                sb.AppendLine();
+                sb.AppendLine("--- User Note ---");
+                sb.AppendLine(userNote.Trim());
+            }
+
+            if (!string.IsNullOrWhiteSpace(crashDetails))
+            {
+                sb.AppendLine();
+                sb.AppendLine("--- Error Details ---");
+                sb.AppendLine(crashDetails.Trim());
+            }
+
+            lock (_sync)
+            {
+                if (_events.Count > 0)
+                {
+                    sb.AppendLine();
+                    sb.AppendLine("--- Recent Session Events ---");
+                    foreach (string ev in _events) sb.AppendLine(ev);
+                }
+            }
+
+            return SanitizeForPrivacy(sb.ToString());
+        }
+
+        public static async Task<bool> SendReportAsync(string eventType, string userNote, string crashDetails)
+        {
+            EnableModernTls();
+            string osTag, osBuild, avName;
+            bool isLtsc;
+            string reportText = BuildSanitizedReport(eventType, userNote, crashDetails, out osTag, out osBuild, out isLtsc, out avName);
+            if (reportText.Length > 180000) reportText = reportText.Substring(reportText.Length - 180000);
+
+            Dictionary<string, object> payload = new Dictionary<string, object>();
+            payload["appToken"] = AssistSettings.LogUploadToken;
+            payload["app"] = "iBogyAssist";
+            payload["eventType"] = string.IsNullOrWhiteSpace(eventType) ? "USER_REPORT" : eventType;
+            payload["version"] = AssistSettings.Version;
+            payload["osTag"] = osTag;
+            payload["osBuild"] = osBuild;
+            payload["isLtsc"] = isLtsc;
+            payload["antivirus"] = avName;
+            payload["deviceType"] = "Desktop/Client";
+            payload["pcModel"] = "Anonymous";
+            payload["ramGb"] = 0;
+            payload["summary"] = "iBogyAssist | " + (string.IsNullOrWhiteSpace(eventType) ? "USER_REPORT" : eventType) + " | AV=" + avName;
+            payload["logText"] = reportText;
+
+            JavaScriptSerializer ser = new JavaScriptSerializer { MaxJsonLength = 500000 };
+            string json = ser.Serialize(payload);
+
+            using (HttpClientHandler handler = new HttpClientHandler { AllowAutoRedirect = true })
+            using (HttpClient http = new HttpClient(handler))
+            {
+                http.Timeout = TimeSpan.FromSeconds(25);
+                http.DefaultRequestHeaders.UserAgent.ParseAdd("iBogyAssist/" + AssistSettings.Version);
+                using (StringContent content = new StringContent(json, Encoding.UTF8, "application/json"))
+                using (HttpResponseMessage resp = await http.PostAsync(AssistSettings.LogUploadUrl, content))
+                {
+                    string body = await resp.Content.ReadAsStringAsync();
+                    return resp.IsSuccessStatusCode && body != null && body.IndexOf("\"ok\":true", StringComparison.OrdinalIgnoreCase) >= 0;
+                }
+            }
+        }
+
+        public static async Task<string> FetchLatestReleaseVersionAsync()
+        {
+            EnableModernTls();
+            using (HttpClientHandler handler = new HttpClientHandler { AllowAutoRedirect = true })
+            using (HttpClient http = new HttpClient(handler))
+            {
+                http.Timeout = TimeSpan.FromSeconds(12);
+                http.DefaultRequestHeaders.UserAgent.ParseAdd("iBogyAssist/" + AssistSettings.Version);
+                string json = await http.GetStringAsync("https://api.github.com/repos/mostafasalem423/iBogy/releases/latest");
+                JavaScriptSerializer ser = new JavaScriptSerializer();
+                Dictionary<string, object> map = ser.Deserialize<Dictionary<string, object>>(json);
+                if (map != null && map.ContainsKey("tag_name"))
+                    return Convert.ToString(map["tag_name"] ?? "").Trim();
+            }
+            return "";
+        }
+
+        public static bool IsVersionNewer(string remoteTag, string localVer)
+        {
+            try
+            {
+                string r = Regex.Replace(remoteTag ?? "", @"^[^\d]*", "");
+                string l = Regex.Replace(localVer ?? "", @"^[^\d]*", "");
+                string[] rp = r.Split('.');
+                string[] lp = l.Split('.');
+                int max = Math.Max(rp.Length, lp.Length);
+                for (int i = 0; i < max; i++)
+                {
+                    int rv = 0, lv = 0;
+                    if (i < rp.Length) int.TryParse(Regex.Replace(rp[i], @"\D.*", ""), out rv);
+                    if (i < lp.Length) int.TryParse(Regex.Replace(lp[i], @"\D.*", ""), out lv);
+                    if (rv > lv) return true;
+                    if (rv < lv) return false;
+                }
+            }
+            catch { }
+            return false;
+        }
+    }
+
+    internal sealed class AssistReportDialog : Form
+    {
+        private readonly bool _ar;
+        private readonly string _eventType;
+        private readonly string _crashDetails;
+        private readonly TextBox _txtNote;
+        private readonly Button _btnSend, _btnPreview, _btnCancel;
+        private readonly Label _lblFeedback;
+
+        public AssistReportDialog(string eventType, string crashDetails, bool arabic)
+        {
+            _ar = arabic;
+            _eventType = string.IsNullOrWhiteSpace(eventType) ? "USER_REPORT" : eventType;
+            _crashDetails = crashDetails ?? "";
+
+            Text = _ar ? "إبلاغ عن مشكلة — iBOGY Assist" : "Report a Problem — iBOGY Assist";
+            ClientSize = new Size(468, 326);
+            FormBorderStyle = FormBorderStyle.FixedDialog;
+            MaximizeBox = false;
+            MinimizeBox = false;
+            StartPosition = FormStartPosition.CenterScreen;
+            BackColor = AssistTheme.Bg;
+            ForeColor = AssistTheme.Text;
+            Font = new Font("Segoe UI", 9.0f);
+
+            Controls.Add(new Panel { Location = new Point(0, 0), Size = new Size(468, 4), BackColor = AssistTheme.Orange });
+
+            RightToLeft rtl = _ar ? RightToLeft.Yes : RightToLeft.No;
+            ContentAlignment align = _ar ? ContentAlignment.MiddleRight : ContentAlignment.MiddleLeft;
+
+            Controls.Add(new Label
+            {
+                Location = new Point(20, 18), Size = new Size(428, 26),
+                RightToLeft = rtl, TextAlign = align,
+                Font = new Font("Segoe UI Semibold", 11.2f, FontStyle.Bold),
+                ForeColor = AssistTheme.Text,
+                Text = _ar
+                    ? (_eventType == "CRASH" ? "حدث خطأ غير متوقع في iBOGY Assist" : "إرسال تقرير فني مجهول")
+                    : (_eventType == "CRASH" ? "iBOGY Assist ran into an unexpected error" : "Send an Anonymous Technical Report")
+            });
+
+            Panel privacyCard = new Panel { Location = new Point(20, 52), Size = new Size(428, 66), BackColor = AssistTheme.Card };
+            privacyCard.Paint += (s, e) => { using (Pen pen = new Pen(AssistTheme.CardBorder)) e.Graphics.DrawRectangle(pen, 0, 0, privacyCard.Width - 1, privacyCard.Height - 1); };
+            privacyCard.Controls.Add(new Label
+            {
+                Location = new Point(12, 8), Size = new Size(404, 50),
+                RightToLeft = rtl, TextAlign = ContentAlignment.MiddleLeft,
+                ForeColor = AssistTheme.Mint, Font = new Font("Segoe UI", 8.6f),
+                Text = _ar
+                    ? "تقرير مجهول 100%: يرسل فقط رقم الإصدار ونسخة الويندوز واسم برنامج الحماية وتفاصيل الخطأ التقنية. لا يتم إرسال أي ملفات شخصية أو أسماء أو عناوين IP."
+                    : "100% Anonymous: sends ONLY app version, Windows version, antivirus name, and technical error details. Zero personal files, usernames, emails, or IPs."
+            });
+            Controls.Add(privacyCard);
+
+            Controls.Add(new Label
+            {
+                Location = new Point(20, 128), Size = new Size(428, 22),
+                RightToLeft = rtl, TextAlign = align,
+                ForeColor = AssistTheme.Muted, Font = new Font("Segoe UI", 8.8f),
+                Text = _ar ? "اشرح باختصار ماذا حدث (اختياري):" : "What happened? (Optional):"
+            });
+
+            _txtNote = new TextBox
+            {
+                Location = new Point(20, 154), Size = new Size(428, 74),
+                Multiline = true, ScrollBars = ScrollBars.Vertical,
+                BackColor = AssistTheme.Input, ForeColor = AssistTheme.Text,
+                BorderStyle = BorderStyle.FixedSingle, Font = new Font("Segoe UI", 9.5f),
+                RightToLeft = rtl
+            };
+            Controls.Add(_txtNote);
+
+            _lblFeedback = new Label
+            {
+                Location = new Point(20, 236), Size = new Size(428, 24),
+                RightToLeft = rtl, TextAlign = ContentAlignment.MiddleCenter,
+                ForeColor = AssistTheme.Muted, Font = new Font("Segoe UI", 8.6f),
+                Text = ""
+            };
+            Controls.Add(_lblFeedback);
+
+            _btnPreview = MakeBtn(_ar ? "معاينة التقرير" : "Preview Report", 20, 270, 134, AssistTheme.SlateBtn);
+            _btnSend = MakeBtn(_ar ? "إرسال التقرير" : "Send Report", 164, 270, 174, AssistTheme.Orange);
+            _btnSend.Font = new Font("Segoe UI Semibold", 9.2f, FontStyle.Bold);
+            _btnCancel = MakeBtn(_ar ? "لا شكراً" : "Not Now", 348, 270, 100, AssistTheme.Slate);
+
+            _btnPreview.Click += (s, e) => ShowPreview();
+            _btnSend.Click += async (s, e) => await DoSendAsync();
+            _btnCancel.Click += (s, e) => Close();
+        }
+
+        private Button MakeBtn(string text, int x, int y, int w, Color bg)
+        {
+            Button b = new Button
+            {
+                Text = text, Location = new Point(x, y), Size = new Size(w, 38),
+                FlatStyle = FlatStyle.Flat, BackColor = bg, ForeColor = Color.White,
+                Font = new Font("Segoe UI Semibold", 8.9f), Cursor = Cursors.Hand
+            };
+            b.FlatAppearance.BorderSize = 0;
+            Controls.Add(b);
+            return b;
+        }
+
+        private void ShowPreview()
+        {
+            string osTag, osBuild, avName;
+            bool isLtsc;
+            string text = AssistDiagnostics.BuildSanitizedReport(_eventType, _txtNote.Text, _crashDetails, out osTag, out osBuild, out isLtsc, out avName);
+
+            using (Form pf = new Form())
+            {
+                pf.Text = _ar ? "معاينة التقرير الذي سيتم إرساله" : "Exact Report Preview";
+                pf.ClientSize = new Size(560, 420);
+                pf.StartPosition = FormStartPosition.CenterParent;
+                pf.BackColor = AssistTheme.Bg;
+                pf.ForeColor = AssistTheme.Text;
+                TextBox tb = new TextBox
+                {
+                    Location = new Point(12, 12), Size = new Size(536, 356),
+                    Multiline = true, ReadOnly = true, ScrollBars = ScrollBars.Both,
+                    BackColor = AssistTheme.Input, ForeColor = AssistTheme.Text,
+                    Font = new Font("Consolas", 9.0f), Text = text, WordWrap = false
+                };
+                Button ok = new Button
+                {
+                    Text = _ar ? "إغلاق المعاينة" : "Close Preview",
+                    Location = new Point(408, 376), Size = new Size(140, 32),
+                    FlatStyle = FlatStyle.Flat, BackColor = AssistTheme.Slate, ForeColor = Color.White
+                };
+                ok.FlatAppearance.BorderSize = 0;
+                ok.Click += (s2, e2) => pf.Close();
+                pf.Controls.Add(tb);
+                pf.Controls.Add(ok);
+                pf.ShowDialog(this);
+            }
+        }
+
+        private async Task DoSendAsync()
+        {
+            _btnSend.Enabled = false;
+            _btnPreview.Enabled = false;
+            _btnCancel.Enabled = false;
+            _lblFeedback.ForeColor = AssistTheme.Muted;
+            _lblFeedback.Text = _ar ? "جارٍ الإرسال..." : "Sending anonymous report...";
+
+            try
+            {
+                bool ok = await AssistDiagnostics.SendReportAsync(_eventType, _txtNote.Text, _crashDetails);
+                if (ok)
+                {
+                    _lblFeedback.ForeColor = AssistTheme.Mint;
+                    _lblFeedback.Text = _ar ? "تم إرسال التقرير بنجاح. شكراً لمساعدتك!" : "Report sent successfully. Thank you!";
+                    await Task.Delay(1200);
+                    Close();
+                }
+                else
+                {
+                    _lblFeedback.ForeColor = Color.FromArgb(255, 130, 120);
+                    _lblFeedback.Text = _ar ? "تعذّر الإرسال الآن. تأكد من الإنترنت." : "Could not send right now. Check connection.";
+                }
+            }
+            catch
+            {
+                _lblFeedback.ForeColor = Color.FromArgb(255, 130, 120);
+                _lblFeedback.Text = _ar ? "تعذّر الإرسال الآن. تأكد من الإنترنت." : "Could not send right now. Check connection.";
+            }
+            finally
+            {
+                if (!IsDisposed)
+                {
+                    _btnSend.Enabled = true;
+                    _btnPreview.Enabled = true;
+                    _btnCancel.Enabled = true;
+                }
+            }
+        }
+    }
+
     public static class SpeedFormatter
     {
-        // Matches user's exact TrafficMonitor defaults: Byte unit (B), Fixed KB/s, 4-char dynamic precision, space before unit
+        // Exact 4-character dynamic precision matching TrafficMonitor format
         public static string FormatSpeed(double bytesPerSec, bool autoUnit)
         {
             if (bytesPerSec < 0 || double.IsNaN(bytesPerSec) || double.IsInfinity(bytesPerSec))
@@ -249,18 +737,14 @@ namespace iBogyKeyFix
             for (int i = 0; i < input.Length; i++)
             {
                 char c = input[i];
-                if ((c >= '\u0600' && c <= '\u06FF') || (c >= '\uFE70' && c <= '\uFEFF'))
-                    arCount++;
-                else if ((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z'))
-                    enCount++;
+                if ((c >= '\u0600' && c <= '\u06FF') || (c >= '\uFE70' && c <= '\uFEFF')) arCount++;
+                else if ((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')) enCount++;
             }
 
             if (arCount == 0 && enCount == 0)
             {
                 for (int i = 0; i < input.Length; i++)
-                {
                     if (EnToAr.ContainsKey(input[i])) enCount++;
-                }
             }
 
             if (arCount > enCount)
@@ -275,7 +759,6 @@ namespace iBogyKeyFix
         public static string ConvertEnglishToArabic(string input)
         {
             if (string.IsNullOrEmpty(input)) return input;
-
             int upper = 0, totalLetters = 0;
             for (int i = 0; i < input.Length; i++)
             {
@@ -298,28 +781,22 @@ namespace iBogyKeyFix
                     string mapped;
                     if (EnToAr.TryGetValue(char.ToLowerInvariant(c), out mapped)) { sb.Append(mapped); atWordStart = false; continue; }
                 }
-
                 string hamza;
                 if (!capsLock && EnShiftHamzaToAr.TryGetValue(c, out hamza)) { sb.Append(hamza); atWordStart = false; continue; }
-
                 if (!capsLock && atWordStart && c >= 'A' && c <= 'Z')
                 {
                     string mappedLow;
                     if (EnToAr.TryGetValue(char.ToLowerInvariant(c), out mappedLow)) { sb.Append(mappedLow); atWordStart = false; continue; }
                 }
-
                 string sym;
                 if (!capsLock && EnShiftSymbolToAr.TryGetValue(c, out sym)) { sb.Append(sym); atWordStart = false; continue; }
-
                 string std;
                 if (EnToAr.TryGetValue(c, out std)) { sb.Append(std); atWordStart = false; continue; }
-
                 if (c >= 'A' && c <= 'Z')
                 {
                     string fb;
                     if (EnToAr.TryGetValue(char.ToLowerInvariant(c), out fb)) { sb.Append(fb); atWordStart = false; continue; }
                 }
-
                 sb.Append(c);
                 atWordStart = false;
             }
@@ -342,7 +819,6 @@ namespace iBogyKeyFix
                     if (next == 'أ') { sb.Append('G'); i++; continue; }
                     if (next == 'إ') { sb.Append('T'); i++; continue; }
                 }
-
                 char en;
                 if (ArToEn.TryGetValue(c, out en)) { sb.Append(en); continue; }
                 sb.Append(c);
@@ -408,31 +884,22 @@ namespace iBogyKeyFix
 
         [DllImport("user32.dll", CharSet = CharSet.Unicode)]
         private static extern IntPtr FindWindow(string lpClassName, string lpWindowName);
-
         [DllImport("user32.dll", CharSet = CharSet.Unicode)]
         private static extern IntPtr FindWindowEx(IntPtr hwndParent, IntPtr hwndChildAfter, string lpszClass, string lpszWindow);
-
         [DllImport("user32.dll")]
         private static extern bool GetWindowRect(IntPtr hwnd, out RECT lpRect);
-
         [DllImport("user32.dll", SetLastError = true)]
         private static extern IntPtr SetParent(IntPtr hWndChild, IntPtr hWndNewParent);
-
         [DllImport("user32.dll")]
         private static extern IntPtr GetAncestor(IntPtr hwnd, uint gaFlags);
-
         [DllImport("user32.dll")]
         private static extern bool IsWindowVisible(IntPtr hWnd);
-
         [DllImport("user32.dll", SetLastError = true)]
         private static extern bool SetWindowPos(IntPtr hWnd, IntPtr hWndInsertAfter, int X, int Y, int cx, int cy, uint uFlags);
-
         [DllImport("user32.dll", SetLastError = true)]
         private static extern bool SetLayeredWindowAttributes(IntPtr hwnd, uint crKey, byte bAlpha, uint dwFlags);
-
         [DllImport("iphlpapi.dll")]
         private static extern int GetIfTable2(out IntPtr Table);
-
         [DllImport("iphlpapi.dll")]
         private static extern void FreeMibTable(IntPtr Memory);
 
@@ -541,22 +1008,17 @@ namespace iBogyKeyFix
         protected override void OnPaint(PaintEventArgs e)
         {
             using (SolidBrush bg = new SolidBrush(_chromaKey))
-            {
                 e.Graphics.FillRectangle(bg, ClientRectangle);
-            }
             TextFormatFlags flags = TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine | TextFormatFlags.VerticalCenter;
             TextRenderer.DrawText(e.Graphics, _upText, _font, new Rectangle(2, 0, Width - 4, 17), _textColor, _chromaKey, flags);
             TextRenderer.DrawText(e.Graphics, _downText, _font, new Rectangle(2, 17, Width - 4, 17), _textColor, _chromaKey, flags);
         }
 
-        private static uint ToColorRef(Color c)
-        {
-            return (uint)(c.R | (c.G << 8) | (c.B << 16));
-        }
+        private static uint ToColorRef(Color c) { return (uint)(c.R | (c.G << 8) | (c.B << 16)); }
 
         private void UpdateThemeColors()
         {
-            if (KeyFixSettings.IsLightTaskbar())
+            if (AssistSettings.IsLightTaskbar())
             {
                 _chromaKey = Color.FromArgb(242, 242, 242);
                 _textColor = Color.FromArgb(24, 24, 24);
@@ -570,12 +1032,7 @@ namespace iBogyKeyFix
 
         private void ApplyLayeredColorKey()
         {
-            try
-            {
-                if (IsHandleCreated)
-                    SetLayeredWindowAttributes(Handle, ToColorRef(_chromaKey), 255, LWA_COLORKEY);
-            }
-            catch { }
+            try { if (IsHandleCreated) SetLayeredWindowAttributes(Handle, ToColorRef(_chromaKey), 255, LWA_COLORKEY); } catch { }
         }
 
         public void SetMonitorActive(bool active)
@@ -599,8 +1056,7 @@ namespace iBogyKeyFix
 
         public void ApplyThemeColor()
         {
-            Color oldChroma = _chromaKey;
-            Color oldText = _textColor;
+            Color oldChroma = _chromaKey, oldText = _textColor;
             UpdateThemeColors();
             if (_chromaKey != oldChroma || _textColor != oldText)
             {
@@ -611,10 +1067,7 @@ namespace iBogyKeyFix
             }
         }
 
-        public void RepositionOnTaskbar()
-        {
-            AttachAndPositionOnTaskbar(true);
-        }
+        public void RepositionOnTaskbar() { AttachAndPositionOnTaskbar(true); }
 
         private void AttachAndPositionOnTaskbar(bool force)
         {
@@ -641,7 +1094,7 @@ namespace iBogyKeyFix
                 int clientY = Math.Max(0, (barH - Height) / 2);
                 int clientX;
 
-                if (KeyFixSettings.NetMonitorLeft)
+                if (AssistSettings.NetMonitorLeft)
                 {
                     clientX = 12;
                 }
@@ -660,7 +1113,7 @@ namespace iBogyKeyFix
 
                 _lastClientX = clientX;
                 _lastClientY = clientY;
-                uint flags = SWP_NOACTIVATE | (KeyFixSettings.ShowNetMonitor ? SWP_SHOWWINDOW : 0u);
+                uint flags = SWP_NOACTIVATE | (AssistSettings.ShowNetMonitor ? SWP_SHOWWINDOW : 0u);
                 SetWindowPos(Handle, HWND_TOP, clientX, clientY, Width, Height, flags);
             }
             catch { }
@@ -684,8 +1137,8 @@ namespace iBogyKeyFix
                     _sessionSent += ds;
                     _sessionRecv += dr;
 
-                    string newUp = "↑: " + SpeedFormatter.FormatSpeed(ds / dt, KeyFixSettings.AutoUnit);
-                    string newDown = "↓: " + SpeedFormatter.FormatSpeed(dr / dt, KeyFixSettings.AutoUnit);
+                    string newUp = "↑: " + SpeedFormatter.FormatSpeed(ds / dt, AssistSettings.AutoUnit);
+                    string newDown = "↓: " + SpeedFormatter.FormatSpeed(dr / dt, AssistSettings.AutoUnit);
                     if (newUp != _upText || newDown != _downText)
                     {
                         _upText = newUp;
@@ -695,7 +1148,7 @@ namespace iBogyKeyFix
 
                     _cachedTipText = string.Format(
                         CultureInfo.InvariantCulture,
-                        "iBOGY Net Speed\r\nAdapter: {0}\r\nTotal ↑: {1:N1} MB  |  ↓: {2:N1} MB\r\nDouble-click for settings",
+                        "iBOGY Assist — Net Speed\r\nAdapter: {0}\r\nTotal ↑: {1:N1} MB  |  ↓: {2:N1} MB\r\nDouble-click for settings",
                         adapter,
                         _sessionSent / 1048576.0,
                         _sessionRecv / 1048576.0);
@@ -719,10 +1172,7 @@ namespace iBogyKeyFix
 
         private static void SampleCounters(out ulong totalSent, out ulong totalRecv, out string adapterName)
         {
-            totalSent = 0;
-            totalRecv = 0;
-            adapterName = "Disconnected";
-
+            totalSent = 0; totalRecv = 0; adapterName = "Disconnected";
             try
             {
                 IntPtr table;
@@ -734,63 +1184,39 @@ namespace iBogyKeyFix
                         uint num = (uint)Marshal.ReadInt32(table);
                         int rowSize = Marshal.SizeOf(typeof(MIB_IF_ROW2));
                         IntPtr rowPtr = new IntPtr(table.ToInt64() + 8);
-
                         bool hasHw = false;
-                        ulong hwSent = 0, hwRecv = 0, hwBest = 0;
-                        string hwName = "Network";
-
-                        ulong anySent = 0, anyRecv = 0, anyBest = 0;
-                        string anyName = "Network";
+                        ulong hwSent = 0, hwRecv = 0, hwBest = 0; string hwName = "Network";
+                        ulong anySent = 0, anyRecv = 0, anyBest = 0; string anyName = "Network";
 
                         for (uint i = 0; i < num; i++)
                         {
                             MIB_IF_ROW2 row = (MIB_IF_ROW2)Marshal.PtrToStructure(rowPtr, typeof(MIB_IF_ROW2));
                             rowPtr = new IntPtr(rowPtr.ToInt64() + rowSize);
-
-                            if (row.OperStatus != 1) continue; // IfOperStatusUp
-                            if ((row.InterfaceAndOperStatusFlags & 0x02) != 0) continue; // FilterInterface
-                            if (row.Type == 24 || row.Type == 131) continue; // Loopback / Tunnel
+                            if (row.OperStatus != 1) continue;
+                            if ((row.InterfaceAndOperStatusFlags & 0x02) != 0) continue;
+                            if (row.Type == 24 || row.Type == 131) continue;
 
                             bool isHw = (row.InterfaceAndOperStatusFlags & 0x01) != 0;
                             ulong traffic = row.InOctets + row.OutOctets;
                             string name = !string.IsNullOrEmpty(row.Alias) ? row.Alias : row.Description;
-
-                            anySent += row.OutOctets;
-                            anyRecv += row.InOctets;
+                            anySent += row.OutOctets; anyRecv += row.InOctets;
                             if (traffic >= anyBest) { anyBest = traffic; anyName = name; }
-
                             if (isHw)
                             {
-                                hasHw = true;
-                                hwSent += row.OutOctets;
-                                hwRecv += row.InOctets;
+                                hasHw = true; hwSent += row.OutOctets; hwRecv += row.InOctets;
                                 if (traffic >= hwBest) { hwBest = traffic; hwName = name; }
                             }
                         }
 
-                        if (hasHw)
-                        {
-                            totalSent = hwSent;
-                            totalRecv = hwRecv;
-                            adapterName = hwName;
-                        }
-                        else
-                        {
-                            totalSent = anySent;
-                            totalRecv = anyRecv;
-                            adapterName = anyName;
-                        }
+                        if (hasHw) { totalSent = hwSent; totalRecv = hwRecv; adapterName = hwName; }
+                        else { totalSent = anySent; totalRecv = anyRecv; adapterName = anyName; }
                         return;
                     }
-                    finally
-                    {
-                        FreeMibTable(table);
-                    }
+                    finally { FreeMibTable(table); }
                 }
             }
             catch { }
 
-            // Fallback only if GetIfTable2 fails
             try
             {
                 ulong bestTraffic = 0;
@@ -801,13 +1227,8 @@ namespace iBogyKeyFix
                     IPv4InterfaceStatistics stats = ni.GetIPv4Statistics();
                     ulong s = (ulong)Math.Max(0, stats.BytesSent);
                     ulong r = (ulong)Math.Max(0, stats.BytesReceived);
-                    totalSent += s;
-                    totalRecv += r;
-                    if ((s + r) >= bestTraffic)
-                    {
-                        bestTraffic = s + r;
-                        adapterName = ni.Name;
-                    }
+                    totalSent += s; totalRecv += r;
+                    if ((s + r) >= bestTraffic) { bestTraffic = s + r; adapterName = ni.Name; }
                 }
             }
             catch { }
@@ -825,7 +1246,7 @@ namespace iBogyKeyFix
         }
     }
 
-    internal sealed class KeyFixTrayWindow : Form
+    internal sealed class AssistTrayWindow : Form
     {
         private const int WM_HOTKEY = 0x0312;
         private const uint WM_INPUTLANGCHANGEREQUEST = 0x0050;
@@ -837,9 +1258,10 @@ namespace iBogyKeyFix
         private const uint VK_PAUSE = 0x13;
         private const int HOTKEY_ID = 0x4247;
         private const string RunRegKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
-        private const string RunValueName = "iBogyKeyFix";
+        private const string RunValueName = "iBogyAssist";
+        private const string LegacyRunValueName = "iBogyKeyFix";
         private static readonly IntPtr HWND_BROADCAST = new IntPtr(0xFFFF);
-        internal static readonly uint WM_SHOW_KEYFIX = RegisterWindowMessage("iBogyKeyFix_ShowWindow_v41");
+        internal static readonly uint WM_SHOW_ASSIST = RegisterWindowMessage("iBogyAssist_ShowWindow_v41");
 
         [DllImport("user32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
         internal static extern uint RegisterWindowMessage(string lpString);
@@ -873,10 +1295,10 @@ namespace iBogyKeyFix
 
         private readonly NotifyIcon _tray;
         private readonly ContextMenuStrip _menu;
-        private readonly ToolStripMenuItem _miHeader, _miOpen, _miToggle, _miAutoLang, _miStartup, _miNetMon, _miNetLeft, _miLang, _miExit;
-        private readonly Panel _statusBanner;
-        private readonly Label _lblStatus, _lblHotkey, _lblTestTitle, _lblTestHint, _lblNetTitle, _lblUnit, _lblIdleNote;
-        private readonly Button _btnLang, _btnHide, _btnExit;
+        private readonly ToolStripMenuItem _miHeader, _miOpen, _miToggle, _miAutoLang, _miStartup, _miNetMon, _miNetLeft, _miUpdate, _miReport, _miLang, _miExit;
+        private readonly Panel _statusPill;
+        private readonly Label _lblBrand, _lblStatus, _lblCardKbTitle, _lblHotkey, _lblTestHint, _lblCardNetTitle, _lblUnit, _lblCardSupTitle, _lblIdleNote;
+        private readonly Button _btnUpdate, _btnLang, _btnTry, _btnReport, _btnHide, _btnExit;
         private readonly ComboBox _cmbHotkey, _cmbUnit;
         private readonly CheckBox _chkEnabled, _chkAutoLang, _chkStartup, _chkNetMon, _chkNetLeft;
         private readonly TextBox _txtTest;
@@ -887,16 +1309,20 @@ namespace iBogyKeyFix
         private string _shortcutLabel = "Ctrl + ~ (ذ)";
         private readonly bool _silentStart;
 
-        public KeyFixTrayWindow(bool silentStart, bool isFirstRun)
+        public AssistTrayWindow(bool silentStart, bool isFirstRun)
         {
             _silentStart = silentStart;
             _allowShow = !silentStart;
+            AssistDiagnostics.RecordEvent("Started v" + AssistSettings.Version + " (silent=" + silentStart + ")");
 
             if (isFirstRun)
             {
-                // Recommended default: auto-start silently on Windows boot; user can disable anytime.
                 SetStartupEnabled(true);
-                KeyFixSettings.Save();
+                AssistSettings.Save();
+            }
+            else if (IsStartupEnabled())
+            {
+                CleanupLegacyStartupValue();
             }
 
             Icon appIcon = null;
@@ -904,124 +1330,201 @@ namespace iBogyKeyFix
             if (appIcon == null) appIcon = SystemIcons.Application;
             Icon = appIcon;
 
-            Text = "iBOGY KeyFix v4.1 — Keyboard Fixer & Net Speed";
-            ClientSize = new Size(496, 468);
+            Text = "iBOGY Assist v" + AssistSettings.Version;
+            ClientSize = new Size(520, 548);
             FormBorderStyle = FormBorderStyle.FixedSingle;
             MaximizeBox = false;
             StartPosition = FormStartPosition.CenterScreen;
-            BackColor = Color.FromArgb(18, 20, 26);
-            ForeColor = Color.FromArgb(240, 242, 247);
+            BackColor = AssistTheme.Bg;
+            ForeColor = AssistTheme.Text;
             Font = new Font("Segoe UI", 9.0f);
             ShowInTaskbar = !silentStart;
 
-            Controls.Add(new Panel { Location = new Point(0, 0), Size = new Size(496, 4), BackColor = Color.FromArgb(255, 102, 0) });
+            // Top Orange Accent Bar
+            Controls.Add(new Panel { Location = new Point(0, 0), Size = new Size(520, 4), BackColor = AssistTheme.Orange });
 
-            _statusBanner = new Panel { Location = new Point(16, 14), Size = new Size(358, 40), BackColor = Color.FromArgb(24, 92, 54) };
+            // --- Header ---
+            _lblBrand = new Label
+            {
+                Location = new Point(20, 14), Size = new Size(140, 26),
+                Font = new Font("Segoe UI Semibold", 13.0f, FontStyle.Bold),
+                ForeColor = AssistTheme.Text, Text = "iBOGY Assist"
+            };
+            Controls.Add(_lblBrand);
+
+            _statusPill = new Panel { Location = new Point(20, 42), Size = new Size(274, 24), BackColor = AssistTheme.Green };
             _lblStatus = new Label
             {
-                Location = new Point(6, 0), Size = new Size(346, 40),
-                TextAlign = ContentAlignment.MiddleCenter,
+                Location = new Point(8, 0), Size = new Size(258, 24),
+                TextAlign = ContentAlignment.MiddleLeft,
                 UseCompatibleTextRendering = true,
-                Font = new Font("Segoe UI Semibold", 9.8f, FontStyle.Bold),
+                Font = new Font("Segoe UI Semibold", 8.6f, FontStyle.Bold),
                 ForeColor = Color.White, Text = "Initializing..."
             };
-            _statusBanner.Controls.Add(_lblStatus);
-            Controls.Add(_statusBanner);
+            _statusPill.Controls.Add(_lblStatus);
+            Controls.Add(_statusPill);
 
-            _btnLang = new Button
-            {
-                Location = new Point(382, 14), Size = new Size(98, 40),
-                FlatStyle = FlatStyle.Flat,
-                BackColor = Color.FromArgb(0, 128, 128),
-                ForeColor = Color.White,
-                Font = new Font("Segoe UI Semibold", 9.5f, FontStyle.Bold),
-                Cursor = Cursors.Hand,
-                Text = "العربية"
-            };
-            _btnLang.FlatAppearance.BorderSize = 0;
+            _btnUpdate = MakeBtn("", 320, 20, 84, 34, AssistTheme.SlateBtn);
+            _btnUpdate.Font = new Font("Segoe UI Semibold", 8.8f);
+            _btnUpdate.Click += async (s, e) => await CheckForUpdatesAsync();
+
+            _btnLang = MakeBtn("العربية", 412, 20, 88, 34, AssistTheme.Teal);
+            _btnLang.Font = new Font("Segoe UI Semibold", 9.2f, FontStyle.Bold);
             _btnLang.Click += (s, e) => ToggleLanguage();
-            Controls.Add(_btnLang);
 
-            _lblHotkey = new Label { Location = new Point(16, 68), Size = new Size(200, 26), TextAlign = ContentAlignment.MiddleLeft, ForeColor = Color.FromArgb(190, 196, 210) };
-            Controls.Add(_lblHotkey);
+            // --- Card 1: Smart Keyboard Fixer ---
+            Panel cardKb = MakeCard(20, 78, 480, 166);
+            _lblCardKbTitle = new Label
+            {
+                Location = new Point(16, 12), Size = new Size(448, 22),
+                Font = new Font("Segoe UI Semibold", 9.6f, FontStyle.Bold),
+                ForeColor = AssistTheme.OrangeSoft
+            };
+            cardKb.Controls.Add(_lblCardKbTitle);
 
-            _cmbHotkey = new ComboBox { Location = new Point(226, 67), Size = new Size(254, 28), DropDownStyle = ComboBoxStyle.DropDownList, BackColor = Color.FromArgb(30, 34, 44), ForeColor = Color.White, Font = new Font("Segoe UI Semibold", 9.2f) };
+            _lblHotkey = new Label { Location = new Point(16, 40), Size = new Size(176, 26), TextAlign = ContentAlignment.MiddleLeft, ForeColor = AssistTheme.Muted };
+            cardKb.Controls.Add(_lblHotkey);
+
+            _cmbHotkey = new ComboBox
+            {
+                Location = new Point(200, 39), Size = new Size(264, 26),
+                DropDownStyle = ComboBoxStyle.DropDownList,
+                BackColor = AssistTheme.Input, ForeColor = AssistTheme.Text,
+                Font = new Font("Segoe UI Semibold", 9.0f)
+            };
             _cmbHotkey.Items.AddRange(new object[] { "Ctrl + ~ (ذ)", "Ctrl + Shift + ~ (ذ)", "Alt + ~ (ذ)", "Pause / Break" });
-            _cmbHotkey.SelectedIndex = Math.Max(0, Math.Min(3, KeyFixSettings.HotkeyIndex));
+            _cmbHotkey.SelectedIndex = Math.Max(0, Math.Min(3, AssistSettings.HotkeyIndex));
             _cmbHotkey.SelectedIndexChanged += (s, e) =>
             {
                 if (_syncingUi) return;
-                KeyFixSettings.HotkeyIndex = _cmbHotkey.SelectedIndex;
-                KeyFixSettings.Save();
+                AssistSettings.HotkeyIndex = _cmbHotkey.SelectedIndex;
+                AssistSettings.Save();
                 if (_enabled && IsHandleCreated) RegisterGlobalShortcut(true, false);
             };
-            Controls.Add(_cmbHotkey);
+            cardKb.Controls.Add(_cmbHotkey);
 
-            _lblTestTitle = new Label { Location = new Point(16, 105), Size = new Size(464, 20), ForeColor = Color.FromArgb(255, 136, 51), Font = new Font("Segoe UI Semibold", 9.0f, FontStyle.Bold) };
-            Controls.Add(_lblTestTitle);
+            _txtTest = new TextBox
+            {
+                Location = new Point(16, 74), Size = new Size(370, 30),
+                Font = new Font("Segoe UI", 11.2f, FontStyle.Bold),
+                BackColor = AssistTheme.Input, ForeColor = AssistTheme.Text,
+                BorderStyle = BorderStyle.FixedSingle, Text = "hgsghl ugd;l"
+            };
+            cardKb.Controls.Add(_txtTest);
 
-            _txtTest = new TextBox { Location = new Point(16, 128), Size = new Size(464, 34), Font = new Font("Segoe UI", 12.0f, FontStyle.Bold), BackColor = Color.FromArgb(28, 32, 42), ForeColor = Color.White, BorderStyle = BorderStyle.FixedSingle, Text = "hgsghl ugd;l" };
-            Controls.Add(_txtTest);
+            _btnTry = new Button
+            {
+                Location = new Point(394, 73), Size = new Size(70, 30),
+                FlatStyle = FlatStyle.Flat, BackColor = AssistTheme.Teal,
+                ForeColor = Color.White, Font = new Font("Segoe UI Semibold", 9.0f, FontStyle.Bold),
+                Cursor = Cursors.Hand
+            };
+            _btnTry.FlatAppearance.BorderSize = 0;
+            _btnTry.Click += (s, e) => ConvertTestBoxDirectly();
+            cardKb.Controls.Add(_btnTry);
 
-            _lblTestHint = new Label { Location = new Point(16, 165), Size = new Size(464, 22), TextAlign = ContentAlignment.MiddleLeft, ForeColor = Color.FromArgb(160, 168, 184), Font = new Font("Segoe UI", 8.4f) };
-            Controls.Add(_lblTestHint);
+            _lblTestHint = new Label
+            {
+                Location = new Point(16, 106), Size = new Size(448, 18),
+                ForeColor = AssistTheme.Muted, Font = new Font("Segoe UI", 8.2f)
+            };
+            cardKb.Controls.Add(_lblTestHint);
 
-            _chkEnabled = new CheckBox { Location = new Point(18, 198), Size = new Size(460, 24), Checked = true, ForeColor = Color.FromArgb(230, 234, 242) };
+            _chkEnabled = new CheckBox { Location = new Point(16, 128), Size = new Size(216, 24), Checked = true, ForeColor = AssistTheme.Text };
             _chkEnabled.CheckedChanged += (s, e) => { if (!_syncingUi) SetEnabledState(_chkEnabled.Checked); };
-            Controls.Add(_chkEnabled);
+            cardKb.Controls.Add(_chkEnabled);
 
-            _chkAutoLang = new CheckBox { Location = new Point(18, 224), Size = new Size(460, 24), Checked = KeyFixSettings.AutoSwitchLang, ForeColor = Color.FromArgb(230, 234, 242) };
-            _chkAutoLang.CheckedChanged += (s, e) => { if (!_syncingUi) { KeyFixSettings.AutoSwitchLang = _chkAutoLang.Checked; KeyFixSettings.Save(); SyncCheckStates(); } };
-            Controls.Add(_chkAutoLang);
+            _chkAutoLang = new CheckBox { Location = new Point(238, 128), Size = new Size(226, 24), Checked = AssistSettings.AutoSwitchLang, ForeColor = AssistTheme.Text };
+            _chkAutoLang.CheckedChanged += (s, e) => { if (!_syncingUi) { AssistSettings.AutoSwitchLang = _chkAutoLang.Checked; AssistSettings.Save(); SyncCheckStates(); } };
+            cardKb.Controls.Add(_chkAutoLang);
 
-            _chkStartup = new CheckBox { Location = new Point(18, 250), Size = new Size(460, 24), Checked = IsStartupEnabled(), ForeColor = Color.FromArgb(230, 234, 242) };
-            _chkStartup.CheckedChanged += (s, e) => { if (!_syncingUi) { SetStartupEnabled(_chkStartup.Checked); SyncCheckStates(); } };
-            Controls.Add(_chkStartup);
+            // --- Card 2: Taskbar Internet Speed ---
+            Panel cardNet = MakeCard(20, 256, 480, 128);
+            _lblCardNetTitle = new Label
+            {
+                Location = new Point(16, 12), Size = new Size(448, 22),
+                Font = new Font("Segoe UI Semibold", 9.6f, FontStyle.Bold),
+                ForeColor = AssistTheme.OrangeSoft
+            };
+            cardNet.Controls.Add(_lblCardNetTitle);
 
-            // --- Taskbar Net Speed Monitor Section ---
-            Controls.Add(new Panel { Location = new Point(16, 282), Size = new Size(464, 1), BackColor = Color.FromArgb(52, 58, 74) });
-            _lblNetTitle = new Label { Location = new Point(16, 290), Size = new Size(464, 20), ForeColor = Color.FromArgb(255, 136, 51), Font = new Font("Segoe UI Semibold", 9.0f, FontStyle.Bold) };
-            Controls.Add(_lblNetTitle);
+            _chkNetMon = new CheckBox { Location = new Point(16, 38), Size = new Size(448, 24), Checked = AssistSettings.ShowNetMonitor, ForeColor = AssistTheme.Text };
+            _chkNetMon.CheckedChanged += (s, e) => { if (!_syncingUi) { AssistSettings.ShowNetMonitor = _chkNetMon.Checked; AssistSettings.Save(); if (_netForm != null) _netForm.SetMonitorActive(_chkNetMon.Checked); SyncCheckStates(); } };
+            cardNet.Controls.Add(_chkNetMon);
 
-            _chkNetMon = new CheckBox { Location = new Point(18, 314), Size = new Size(460, 24), Checked = KeyFixSettings.ShowNetMonitor, ForeColor = Color.FromArgb(230, 234, 242) };
-            _chkNetMon.CheckedChanged += (s, e) => { if (!_syncingUi) { KeyFixSettings.ShowNetMonitor = _chkNetMon.Checked; KeyFixSettings.Save(); if (_netForm != null) _netForm.SetMonitorActive(_chkNetMon.Checked); SyncCheckStates(); } };
-            Controls.Add(_chkNetMon);
+            _chkNetLeft = new CheckBox { Location = new Point(16, 64), Size = new Size(448, 24), Checked = AssistSettings.NetMonitorLeft, ForeColor = AssistTheme.Text };
+            _chkNetLeft.CheckedChanged += (s, e) => { if (!_syncingUi) { AssistSettings.NetMonitorLeft = _chkNetLeft.Checked; AssistSettings.Save(); if (_netForm != null) _netForm.RepositionOnTaskbar(); SyncCheckStates(); } };
+            cardNet.Controls.Add(_chkNetLeft);
 
-            _chkNetLeft = new CheckBox { Location = new Point(18, 340), Size = new Size(460, 24), Checked = KeyFixSettings.NetMonitorLeft, ForeColor = Color.FromArgb(230, 234, 242) };
-            _chkNetLeft.CheckedChanged += (s, e) => { if (!_syncingUi) { KeyFixSettings.NetMonitorLeft = _chkNetLeft.Checked; KeyFixSettings.Save(); if (_netForm != null) _netForm.RepositionOnTaskbar(); SyncCheckStates(); } };
-            Controls.Add(_chkNetLeft);
+            _lblUnit = new Label { Location = new Point(16, 94), Size = new Size(176, 24), TextAlign = ContentAlignment.MiddleLeft, ForeColor = AssistTheme.Muted };
+            cardNet.Controls.Add(_lblUnit);
 
-            _lblUnit = new Label { Location = new Point(18, 370), Size = new Size(190, 24), TextAlign = ContentAlignment.MiddleLeft, ForeColor = Color.FromArgb(190, 196, 210) };
-            Controls.Add(_lblUnit);
-
-            _cmbUnit = new ComboBox { Location = new Point(226, 368), Size = new Size(254, 26), DropDownStyle = ComboBoxStyle.DropDownList, BackColor = Color.FromArgb(30, 34, 44), ForeColor = Color.White };
+            _cmbUnit = new ComboBox
+            {
+                Location = new Point(200, 92), Size = new Size(264, 26),
+                DropDownStyle = ComboBoxStyle.DropDownList,
+                BackColor = AssistTheme.Input, ForeColor = AssistTheme.Text
+            };
             _cmbUnit.Items.AddRange(new object[] { "Fixed (KB/s)", "Auto (KB/s - MB/s)" });
-            _cmbUnit.SelectedIndex = KeyFixSettings.AutoUnit ? 1 : 0;
-            _cmbUnit.SelectedIndexChanged += (s, e) => { if (!_syncingUi) { KeyFixSettings.AutoUnit = (_cmbUnit.SelectedIndex == 1); KeyFixSettings.Save(); } };
-            Controls.Add(_cmbUnit);
+            _cmbUnit.SelectedIndex = AssistSettings.AutoUnit ? 1 : 0;
+            _cmbUnit.SelectedIndexChanged += (s, e) => { if (!_syncingUi) { AssistSettings.AutoUnit = (_cmbUnit.SelectedIndex == 1); AssistSettings.Save(); } };
+            cardNet.Controls.Add(_cmbUnit);
 
-            _lblIdleNote = new Label { Location = new Point(16, 400), Size = new Size(464, 18), TextAlign = ContentAlignment.MiddleCenter, ForeColor = Color.FromArgb(118, 198, 148), Font = new Font("Segoe UI", 8.1f) };
-            Controls.Add(_lblIdleNote);
+            // --- Card 3: Startup & Support ---
+            Panel cardSup = MakeCard(20, 396, 480, 82);
+            _lblCardSupTitle = new Label
+            {
+                Location = new Point(16, 10), Size = new Size(448, 20),
+                Font = new Font("Segoe UI Semibold", 9.4f, FontStyle.Bold),
+                ForeColor = AssistTheme.OrangeSoft,
+                UseMnemonic = false
+            };
+            cardSup.Controls.Add(_lblCardSupTitle);
 
-            _btnHide = new Button { Location = new Point(16, 422), Size = new Size(288, 36), FlatStyle = FlatStyle.Flat, BackColor = Color.FromArgb(255, 102, 0), ForeColor = Color.White, Font = new Font("Segoe UI Semibold", 9.2f, FontStyle.Bold), Cursor = Cursors.Hand };
-            _btnHide.FlatAppearance.BorderSize = 0;
+            _chkStartup = new CheckBox { Location = new Point(16, 32), Size = new Size(310, 24), Checked = IsStartupEnabled(), ForeColor = AssistTheme.Text };
+            _chkStartup.CheckedChanged += (s, e) => { if (!_syncingUi) { SetStartupEnabled(_chkStartup.Checked); SyncCheckStates(); } };
+            cardSup.Controls.Add(_chkStartup);
+
+            _btnReport = new Button
+            {
+                Location = new Point(332, 28), Size = new Size(132, 34),
+                FlatStyle = FlatStyle.Flat, BackColor = AssistTheme.SlateBtn,
+                ForeColor = AssistTheme.Text, Font = new Font("Segoe UI Semibold", 8.6f),
+                Cursor = Cursors.Hand
+            };
+            _btnReport.FlatAppearance.BorderSize = 1;
+            _btnReport.FlatAppearance.BorderColor = AssistTheme.CardBorder;
+            _btnReport.Click += (s, e) => OpenReportDialog("USER_REPORT", "");
+            cardSup.Controls.Add(_btnReport);
+
+            _lblIdleNote = new Label
+            {
+                Location = new Point(16, 56), Size = new Size(310, 18),
+                ForeColor = AssistTheme.Mint, Font = new Font("Segoe UI", 8.1f),
+                UseMnemonic = false
+            };
+            cardSup.Controls.Add(_lblIdleNote);
+
+            // --- Bottom Action Buttons ---
+            _btnHide = MakeBtn("", 20, 492, 320, 40, AssistTheme.Orange);
+            _btnHide.Font = new Font("Segoe UI Semibold", 9.8f, FontStyle.Bold);
             _btnHide.Click += (s, e) => HideToTray(true);
-            Controls.Add(_btnHide);
 
-            _btnExit = new Button { Location = new Point(316, 422), Size = new Size(164, 36), FlatStyle = FlatStyle.Flat, BackColor = Color.FromArgb(62, 68, 82), ForeColor = Color.White, Font = new Font("Segoe UI Semibold", 9.0f), Cursor = Cursors.Hand };
-            _btnExit.FlatAppearance.BorderSize = 0;
+            _btnExit = MakeBtn("", 352, 492, 148, 40, AssistTheme.Slate);
+            _btnExit.Font = new Font("Segoe UI Semibold", 9.4f);
             _btnExit.Click += (s, e) => ExitCleanly();
-            Controls.Add(_btnExit);
 
             // --- System Tray Menu ---
             _menu = new ContextMenuStrip();
-            _miHeader = new ToolStripMenuItem("iBOGY KeyFix v4.1") { Enabled = false, Font = new Font("Segoe UI", 9f, FontStyle.Bold) };
+            _miHeader = new ToolStripMenuItem("iBOGY Assist v" + AssistSettings.Version) { Enabled = false, Font = new Font("Segoe UI", 9f, FontStyle.Bold) };
             _miOpen = new ToolStripMenuItem("", null, (s, e) => ShowStatusWindow());
             _miToggle = new ToolStripMenuItem("", null, (s, e) => SetEnabledState(!_enabled)) { Checked = true };
-            _miAutoLang = new ToolStripMenuItem("", null, (s, e) => { KeyFixSettings.AutoSwitchLang = !KeyFixSettings.AutoSwitchLang; KeyFixSettings.Save(); SyncCheckStates(); }) { Checked = KeyFixSettings.AutoSwitchLang };
-            _miNetMon = new ToolStripMenuItem("", null, (s, e) => { KeyFixSettings.ShowNetMonitor = !KeyFixSettings.ShowNetMonitor; KeyFixSettings.Save(); if (_netForm != null) _netForm.SetMonitorActive(KeyFixSettings.ShowNetMonitor); SyncCheckStates(); }) { Checked = KeyFixSettings.ShowNetMonitor };
-            _miNetLeft = new ToolStripMenuItem("", null, (s, e) => { KeyFixSettings.NetMonitorLeft = !KeyFixSettings.NetMonitorLeft; KeyFixSettings.Save(); if (_netForm != null) _netForm.RepositionOnTaskbar(); SyncCheckStates(); }) { Checked = KeyFixSettings.NetMonitorLeft };
+            _miAutoLang = new ToolStripMenuItem("", null, (s, e) => { AssistSettings.AutoSwitchLang = !AssistSettings.AutoSwitchLang; AssistSettings.Save(); SyncCheckStates(); }) { Checked = AssistSettings.AutoSwitchLang };
+            _miNetMon = new ToolStripMenuItem("", null, (s, e) => { AssistSettings.ShowNetMonitor = !AssistSettings.ShowNetMonitor; AssistSettings.Save(); if (_netForm != null) _netForm.SetMonitorActive(AssistSettings.ShowNetMonitor); SyncCheckStates(); }) { Checked = AssistSettings.ShowNetMonitor };
+            _miNetLeft = new ToolStripMenuItem("", null, (s, e) => { AssistSettings.NetMonitorLeft = !AssistSettings.NetMonitorLeft; AssistSettings.Save(); if (_netForm != null) _netForm.RepositionOnTaskbar(); SyncCheckStates(); }) { Checked = AssistSettings.NetMonitorLeft };
             _miStartup = new ToolStripMenuItem("", null, (s, e) => { SetStartupEnabled(!IsStartupEnabled()); SyncCheckStates(); }) { Checked = IsStartupEnabled() };
+            _miUpdate = new ToolStripMenuItem("", null, async (s, e) => await CheckForUpdatesAsync());
+            _miReport = new ToolStripMenuItem("", null, (s, e) => OpenReportDialog("USER_REPORT", ""));
             _miLang = new ToolStripMenuItem("", null, (s, e) => ToggleLanguage());
             _miExit = new ToolStripMenuItem("", null, (s, e) => ExitCleanly());
 
@@ -1035,14 +1538,17 @@ namespace iBogyKeyFix
             _menu.Items.Add(_miNetLeft);
             _menu.Items.Add(new ToolStripSeparator());
             _menu.Items.Add(_miStartup);
+            _menu.Items.Add(_miUpdate);
+            _menu.Items.Add(_miReport);
             _menu.Items.Add(_miLang);
+            _menu.Items.Add(new ToolStripSeparator());
             _menu.Items.Add(_miExit);
 
             _tray = new NotifyIcon { Icon = appIcon, ContextMenuStrip = _menu, Visible = true };
             _tray.DoubleClick += (s, e) => ShowStatusWindow();
 
             _netForm = new TaskbarNetSpeedForm(_menu, ShowStatusWindow);
-            if (KeyFixSettings.ShowNetMonitor) _netForm.SetMonitorActive(true);
+            if (AssistSettings.ShowNetMonitor) _netForm.SetMonitorActive(true);
 
             ApplyLanguage();
 
@@ -1063,94 +1569,193 @@ namespace iBogyKeyFix
             };
         }
 
+        private Panel MakeCard(int x, int y, int w, int h)
+        {
+            Panel p = new Panel { Location = new Point(x, y), Size = new Size(w, h), BackColor = AssistTheme.Card };
+            p.Paint += (s, e) => { using (Pen pen = new Pen(AssistTheme.CardBorder)) e.Graphics.DrawRectangle(pen, 0, 0, p.Width - 1, p.Height - 1); };
+            Controls.Add(p);
+            return p;
+        }
+
+        private Button MakeBtn(string text, int x, int y, int w, int h, Color bg)
+        {
+            Button b = new Button
+            {
+                Text = text, Location = new Point(x, y), Size = new Size(w, h),
+                FlatStyle = FlatStyle.Flat, BackColor = bg, ForeColor = Color.White,
+                Cursor = Cursors.Hand
+            };
+            b.FlatAppearance.BorderSize = 0;
+            Controls.Add(b);
+            return b;
+        }
+
+        private void ConvertTestBoxDirectly()
+        {
+            string input = _txtTest.SelectionLength > 0 ? _txtTest.SelectedText : _txtTest.Text;
+            if (string.IsNullOrEmpty(input)) return;
+            bool toAr;
+            string converted = Arabic101Converter.ConvertSmart(input, out toAr);
+            if (_txtTest.SelectionLength > 0)
+            {
+                int start = _txtTest.SelectionStart;
+                _txtTest.SelectedText = converted;
+                _txtTest.Select(start, converted.Length);
+            }
+            else
+            {
+                _txtTest.Text = converted;
+                _txtTest.SelectAll();
+            }
+            _txtTest.Focus();
+        }
+
+        private void OpenReportDialog(string eventType, string crashDetails)
+        {
+            using (AssistReportDialog dlg = new AssistReportDialog(eventType, crashDetails, AssistSettings.ArabicUi))
+                dlg.ShowDialog(Visible ? (IWin32Window)this : null);
+        }
+
+        private async Task CheckForUpdatesAsync()
+        {
+            bool ar = AssistSettings.ArabicUi;
+            _btnUpdate.Enabled = false;
+            try
+            {
+                string latest = await AssistDiagnostics.FetchLatestReleaseVersionAsync();
+                if (string.IsNullOrWhiteSpace(latest))
+                {
+                    MessageBox.Show(ar ? "تعذّر التحقق من التحديثات الآن." : "Could not check for updates right now.", "iBOGY Assist", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                    return;
+                }
+                if (AssistDiagnostics.IsVersionNewer(latest, AssistSettings.Version))
+                {
+                    DialogResult dr = MessageBox.Show(
+                        ar ? ("يتوفر إصدار جديد: " + latest + "\r\nهل تريد فتح صفحة التحميل على GitHub؟") : ("A new version is available: " + latest + "\r\nOpen the GitHub Releases page?"),
+                        "iBOGY Assist", MessageBoxButtons.YesNo, MessageBoxIcon.Information);
+                    if (dr == DialogResult.Yes)
+                        Process.Start(new ProcessStartInfo(AssistSettings.GitHubRepoUrl + "/releases/latest") { UseShellExecute = true });
+                }
+                else
+                {
+                    MessageBox.Show(
+                        ar ? ("أنت تستخدم أحدث إصدار بالفعل (v" + AssistSettings.Version + ").") : ("You are already on the latest version (v" + AssistSettings.Version + ")."),
+                        "iBOGY Assist", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                }
+            }
+            catch
+            {
+                MessageBox.Show(ar ? "تعذّر الاتصال بـ GitHub. تأكد من الإنترنت." : "Could not reach GitHub. Please check your internet connection.", "iBOGY Assist", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            }
+            finally { if (!IsDisposed) _btnUpdate.Enabled = true; }
+        }
+
         private void ToggleLanguage()
         {
-            KeyFixSettings.ArabicUi = !KeyFixSettings.ArabicUi;
-            KeyFixSettings.Save();
+            AssistSettings.ArabicUi = !AssistSettings.ArabicUi;
+            AssistSettings.Save();
             ApplyLanguage();
         }
 
         private void ApplyLanguage()
         {
-            bool ar = KeyFixSettings.ArabicUi;
+            bool ar = AssistSettings.ArabicUi;
             RightToLeft rtl = ar ? RightToLeft.Yes : RightToLeft.No;
+            ContentAlignment align = ar ? ContentAlignment.MiddleRight : ContentAlignment.MiddleLeft;
 
             _lblStatus.RightToLeft = rtl;
+            _lblCardKbTitle.RightToLeft = rtl;
             _lblHotkey.RightToLeft = rtl;
-            _lblTestTitle.RightToLeft = rtl;
             _lblTestHint.RightToLeft = rtl;
             _chkEnabled.RightToLeft = rtl;
             _chkAutoLang.RightToLeft = rtl;
-            _chkStartup.RightToLeft = rtl;
-            _lblNetTitle.RightToLeft = rtl;
+            _lblCardNetTitle.RightToLeft = rtl;
             _chkNetMon.RightToLeft = rtl;
             _chkNetLeft.RightToLeft = rtl;
             _lblUnit.RightToLeft = rtl;
+            _lblCardSupTitle.RightToLeft = rtl;
+            _chkStartup.RightToLeft = rtl;
+            _lblIdleNote.RightToLeft = rtl;
             _menu.RightToLeft = rtl;
+
+            _lblCardKbTitle.TextAlign = align;
+            _lblHotkey.TextAlign = align;
+            _lblTestHint.TextAlign = align;
+            _lblCardNetTitle.TextAlign = align;
+            _lblUnit.TextAlign = align;
+            _lblCardSupTitle.TextAlign = align;
+            _lblIdleNote.TextAlign = align;
 
             if (ar)
             {
-                Text = "iBOGY KeyFix v4.1 — مصحح الكيبورد وسرعة الإنترنت";
+                _lblBrand.Text = "iBOGY Assist";
+                Text = "iBOGY Assist v" + AssistSettings.Version + " — مساعد الكيبورد وسرعة الإنترنت";
+                _btnUpdate.Text = "تحديث";
                 _btnLang.Text = "English";
+                _lblCardKbTitle.Text = "مصحح الكيبورد الذكي";
                 _lblHotkey.Text = "اختصار التحويل:";
-                _lblTestTitle.Text = "جرّب هنا فوراً (ظلّل النص واضغط الاختصار):";
+                _btnTry.Text = "جرّب";
                 _chkEnabled.Text = "تفعيل مصحح الكيبورد";
                 _chkAutoLang.Text = "تبديل لغة الكيبورد تلقائياً";
-                _chkStartup.Text = "التشغيل تلقائياً مع الويندوز (موصى به)";
-                _lblNetTitle.Text = "عداد سرعة الإنترنت في شريط المهام";
+                _lblCardNetTitle.Text = "عداد سرعة الإنترنت في شريط المهام";
                 _chkNetMon.Text = "إظهار سرعة الإنترنت في شريط المهام";
                 _chkNetLeft.Text = "الوضع على يسار شريط المهام (مناسب لويندوز 11)";
                 _lblUnit.Text = "وحدة السرعة:";
-                _lblIdleNote.Text = "يعمل في الخلفية بصمت بدون استهلاك موارد  •  ~0% معالج";
+                _lblCardSupTitle.Text = "التشغيل والدعم";
+                _chkStartup.Text = "التشغيل تلقائياً مع الويندوز (موصى به)";
+                _btnReport.Text = "إبلاغ عن مشكلة";
+                _lblIdleNote.Text = "يعمل بهدوء في الخلفية بدون استهلاك موارد";
                 _btnHide.Text = "تصغير جنب الساعة";
                 _btnExit.Text = "إغلاق";
 
-                _miHeader.Text = "iBOGY KeyFix v4.1";
+                _miHeader.Text = "iBOGY Assist v" + AssistSettings.Version;
                 _miOpen.Text = "فتح الإعدادات والتجربة...";
                 _miAutoLang.Text = "تبديل لغة الكيبورد تلقائياً";
                 _miNetMon.Text = "إظهار سرعة الإنترنت في شريط المهام";
                 _miNetLeft.Text = "الوضع على يسار شريط المهام (ويندوز 11)";
                 _miStartup.Text = "التشغيل مع الويندوز (موصى به)";
+                _miUpdate.Text = "التحقق من التحديثات...";
+                _miReport.Text = "إبلاغ عن مشكلة...";
                 _miLang.Text = "English (الإنجليزية)";
                 _miExit.Text = "إغلاق";
             }
             else
             {
-                Text = "iBOGY KeyFix v4.1 — Keyboard Fixer & Net Speed";
+                Text = "iBOGY Assist v" + AssistSettings.Version + " — Keyboard Fixer & Net Speed";
+                _btnUpdate.Text = "Update";
                 _btnLang.Text = "العربية";
-                _lblHotkey.Text = "Shortcut Hotkey:";
-                _lblTestTitle.Text = "Live Test (Select text && press hotkey):";
+                _lblCardKbTitle.Text = "Smart Keyboard Fixer";
+                _lblHotkey.Text = "Shortcut:";
+                _btnTry.Text = "Try";
                 _chkEnabled.Text = "Enable Keyboard Fixer";
-                _chkAutoLang.Text = "Auto-switch keyboard language";
-                _chkStartup.Text = "Start with Windows (Recommended)";
-                _lblNetTitle.Text = "Taskbar Net Speed Monitor";
+                _chkAutoLang.Text = "Auto-switch language";
+                _lblCardNetTitle.Text = "Taskbar Internet Speed";
                 _chkNetMon.Text = "Show Internet speed on taskbar";
                 _chkNetLeft.Text = "Place on left side of taskbar (Windows 11)";
                 _lblUnit.Text = "Speed Unit:";
-                _lblIdleNote.Text = "Runs quietly in the background  •  ~0% CPU idle";
+                _lblCardSupTitle.Text = "Startup & Support";
+                _chkStartup.Text = "Start automatically with Windows (Recommended)";
+                _btnReport.Text = "Report a Problem";
+                _lblIdleNote.Text = "Lightweight & silent in the background";
                 _btnHide.Text = "Minimize to Tray";
                 _btnExit.Text = "Exit";
 
-                _miHeader.Text = "iBOGY KeyFix v4.1";
+                _miHeader.Text = "iBOGY Assist v" + AssistSettings.Version;
                 _miOpen.Text = "Open Settings & Test...";
                 _miAutoLang.Text = "Auto-switch keyboard language";
                 _miNetMon.Text = "Show Internet speed on taskbar";
                 _miNetLeft.Text = "Place on left side of taskbar (Win 11)";
                 _miStartup.Text = "Start with Windows (Recommended)";
+                _miUpdate.Text = "Check for Updates...";
+                _miReport.Text = "Report a Problem...";
                 _miLang.Text = "العربية (Arabic)";
                 _miExit.Text = "Exit";
             }
 
-            _lblHotkey.TextAlign = ar ? ContentAlignment.MiddleRight : ContentAlignment.MiddleLeft;
-            _lblUnit.TextAlign = ar ? ContentAlignment.MiddleRight : ContentAlignment.MiddleLeft;
-            _lblTestTitle.TextAlign = ar ? ContentAlignment.MiddleRight : ContentAlignment.MiddleLeft;
-            _lblNetTitle.TextAlign = ar ? ContentAlignment.MiddleRight : ContentAlignment.MiddleLeft;
-            _lblTestHint.TextAlign = ar ? ContentAlignment.MiddleRight : ContentAlignment.MiddleLeft;
-
             _syncingUi = true;
             try
             {
-                int unitIdx = _cmbUnit.SelectedIndex < 0 ? (KeyFixSettings.AutoUnit ? 1 : 0) : _cmbUnit.SelectedIndex;
+                int unitIdx = _cmbUnit.SelectedIndex < 0 ? (AssistSettings.AutoUnit ? 1 : 0) : _cmbUnit.SelectedIndex;
                 _cmbUnit.Items.Clear();
                 if (ar) _cmbUnit.Items.AddRange(new object[] { "ثابت (KB/s)", "تلقائي (KB/s - MB/s)" });
                 else _cmbUnit.Items.AddRange(new object[] { "Fixed (KB/s)", "Auto (KB/s - MB/s)" });
@@ -1158,6 +1763,19 @@ namespace iBogyKeyFix
             }
             finally { _syncingUi = false; }
 
+            // Align Start with Windows checkbox right beside label in Arabic without covering Report button
+            _chkStartup.Size = new Size(306, 24);
+            _chkStartup.Location = new Point(16, 32);
+            _lblIdleNote.Size = new Size(306, 18);
+            _lblIdleNote.Location = new Point(16, 56);
+            if (ar)
+            {
+                _lblCardKbTitle.TextAlign = ContentAlignment.MiddleRight;
+                _lblCardNetTitle.TextAlign = ContentAlignment.MiddleRight;
+                _lblCardSupTitle.TextAlign = ContentAlignment.MiddleRight;
+                _lblHotkey.TextAlign = ContentAlignment.MiddleRight;
+                _lblUnit.TextAlign = ContentAlignment.MiddleRight;
+            }
             UpdateStatusUi();
         }
 
@@ -1180,7 +1798,7 @@ namespace iBogyKeyFix
 
         public static void BroadcastShowExisting()
         {
-            try { if (WM_SHOW_KEYFIX != 0) PostMessage(HWND_BROADCAST, WM_SHOW_KEYFIX, IntPtr.Zero, IntPtr.Zero); } catch { }
+            try { if (WM_SHOW_ASSIST != 0) PostMessage(HWND_BROADCAST, WM_SHOW_ASSIST, IntPtr.Zero, IntPtr.Zero); } catch { }
         }
 
         private void ShowStatusWindow()
@@ -1200,8 +1818,8 @@ namespace iBogyKeyFix
             Hide();
             if (showBalloon)
             {
-                _tray.ShowBalloonTip(2500, "iBOGY KeyFix v4.1",
-                    KeyFixSettings.ArabicUi ? ("شغّال في الخلفية بدون استهلاك موارد — " + _shortcutLabel) : ("Running quietly in tray (~0% idle CPU) — " + _shortcutLabel),
+                _tray.ShowBalloonTip(2500, "iBOGY Assist v" + AssistSettings.Version,
+                    AssistSettings.ArabicUi ? ("يعمل في الخلفية — " + _shortcutLabel) : ("Running quietly in tray — " + _shortcutLabel),
                     ToolTipIcon.Info);
             }
         }
@@ -1222,9 +1840,9 @@ namespace iBogyKeyFix
             {
                 bool st = IsStartupEnabled();
                 _chkEnabled.Checked = _enabled; _miToggle.Checked = _enabled;
-                _chkAutoLang.Checked = KeyFixSettings.AutoSwitchLang; _miAutoLang.Checked = KeyFixSettings.AutoSwitchLang;
-                _chkNetMon.Checked = KeyFixSettings.ShowNetMonitor; _miNetMon.Checked = KeyFixSettings.ShowNetMonitor;
-                _chkNetLeft.Checked = KeyFixSettings.NetMonitorLeft; _miNetLeft.Checked = KeyFixSettings.NetMonitorLeft;
+                _chkAutoLang.Checked = AssistSettings.AutoSwitchLang; _miAutoLang.Checked = AssistSettings.AutoSwitchLang;
+                _chkNetMon.Checked = AssistSettings.ShowNetMonitor; _miNetMon.Checked = AssistSettings.ShowNetMonitor;
+                _chkNetLeft.Checked = AssistSettings.NetMonitorLeft; _miNetLeft.Checked = AssistSettings.NetMonitorLeft;
                 _chkStartup.Checked = st; _miStartup.Checked = st;
             }
             finally { _syncingUi = false; }
@@ -1245,7 +1863,7 @@ namespace iBogyKeyFix
             uint[] vks = new uint[] { VK_OEM_3, VK_OEM_3, VK_OEM_3, VK_PAUSE };
             string[] names = new string[] { "Ctrl + ~ (ذ)", "Ctrl + Shift + ~ (ذ)", "Alt + ~ (ذ)", "Pause / Break" };
 
-            int startIdx = (KeyFixSettings.HotkeyIndex >= 0 && KeyFixSettings.HotkeyIndex < mods.Length) ? KeyFixSettings.HotkeyIndex : 0;
+            int startIdx = (AssistSettings.HotkeyIndex >= 0 && AssistSettings.HotkeyIndex < mods.Length) ? AssistSettings.HotkeyIndex : 0;
             bool ok = RegisterHotKey(Handle, HOTKEY_ID, mods[startIdx] | MOD_NOREPEAT, vks[startIdx]);
             int chosen = startIdx;
 
@@ -1261,50 +1879,65 @@ namespace iBogyKeyFix
             _hotkeyOk = ok;
             if (ok)
             {
-                KeyFixSettings.HotkeyIndex = chosen;
+                AssistSettings.HotkeyIndex = chosen;
                 _activeVk = vks[chosen];
                 _shortcutLabel = names[chosen];
                 _syncingUi = true;
                 try { if (_cmbHotkey.SelectedIndex != chosen) _cmbHotkey.SelectedIndex = chosen; } finally { _syncingUi = false; }
+                AssistDiagnostics.RecordEvent("Hotkey registered: " + _shortcutLabel);
             }
-            else _shortcutLabel = names[startIdx] + " (In Use!)";
+            else
+            {
+                _shortcutLabel = names[startIdx] + " (In Use!)";
+                AssistDiagnostics.RecordEvent("Hotkey busy: " + names[startIdx]);
+            }
 
             UpdateStatusUi();
             if (!silent && ok)
             {
-                _tray.ShowBalloonTip(3000, "iBOGY KeyFix v4.1",
-                    KeyFixSettings.ArabicUi ? ("ظلّل أي نص واضغط " + _shortcutLabel + " — يعمل بصمت (~0% معالج)") : ("Select any text and press " + _shortcutLabel + " (~0% idle CPU)"),
+                _tray.ShowBalloonTip(3000, "iBOGY Assist v" + AssistSettings.Version,
+                    AssistSettings.ArabicUi ? ("ظلّل أي نص واضغط " + _shortcutLabel) : ("Select any text and press " + _shortcutLabel),
                     ToolTipIcon.Info);
             }
         }
 
         private void UpdateStatusUi()
         {
-            bool ar = KeyFixSettings.ArabicUi;
+            bool ar = AssistSettings.ArabicUi;
             if (!_enabled)
             {
-                _statusBanner.BackColor = Color.FromArgb(90, 94, 106);
-                _lblStatus.Text = ar ? "متوقف مؤقتاً" : "PAUSED";
+                _statusPill.BackColor = AssistTheme.GrayPill;
+                _lblStatus.Text = ar ? "● متوقف مؤقتاً" : "● Paused";
             }
             else if (_hotkeyOk)
             {
-                _statusBanner.BackColor = Color.FromArgb(24, 118, 68);
-                _lblStatus.Text = ar ? ("شغّال الآن — \u202A" + _shortcutLabel + "\u202C") : ("ACTIVE — " + _shortcutLabel);
+                _statusPill.BackColor = AssistTheme.Green;
+                _lblStatus.Text = ar ? ("● شغّال الآن — \u202A" + _shortcutLabel + "\u202C") : ("● Active — " + _shortcutLabel);
             }
             else
             {
-                _statusBanner.BackColor = Color.FromArgb(172, 46, 46);
-                _lblStatus.Text = ar ? "الاختصار مستخدم — اختر غيره بالأسفل" : "Hotkey Busy — Pick another below";
+                _statusPill.BackColor = AssistTheme.Red;
+                _lblStatus.Text = ar ? "● الاختصار مستخدم — اختر غيره" : "● Hotkey Busy — Pick another";
             }
 
             _lblTestHint.Text = ar
-                ? ("ظلّل النص فوق واضغط " + _shortcutLabel + " لتحويله — يشتغل في أي برنامج.")
-                : ("Select the text above and press " + _shortcutLabel + " — works in any app.");
+                ? ("ظلّل النص فوق واضغط " + _shortcutLabel + " أو زر «جرّب».")
+                : ("Select text above and press " + _shortcutLabel + " or click Try.");
 
             _miToggle.Checked = _enabled;
             _miToggle.Text = ar ? (_enabled ? ("مفعّل الآن (" + _shortcutLabel + ")") : "متوقف مؤقتاً") : (_enabled ? ("Enabled (" + _shortcutLabel + ")") : "Paused");
-            string tip = "iBOGY KeyFix v4.1 — " + (_enabled && _hotkeyOk ? _shortcutLabel : (ar ? "متوقف" : "Paused"));
+            string tip = "iBOGY Assist v" + AssistSettings.Version + " — " + (_enabled && _hotkeyOk ? _shortcutLabel : (ar ? "متوقف" : "Paused"));
             _tray.Text = tip.Length > 63 ? tip.Substring(0, 63) : tip;
+        }
+
+        public static void CleanupLegacyStartupValue()
+        {
+            try
+            {
+                using (RegistryKey k = Registry.CurrentUser.OpenSubKey(RunRegKey, true))
+                    if (k != null) k.DeleteValue(LegacyRunValueName, false);
+            }
+            catch { }
         }
 
         public static bool IsStartupEnabled()
@@ -1327,8 +1960,15 @@ namespace iBogyKeyFix
                 using (RegistryKey k = Registry.CurrentUser.OpenSubKey(RunRegKey, true))
                 {
                     if (k == null) return;
-                    if (enable) k.SetValue(RunValueName, "\"" + Application.ExecutablePath + "\" --silent", RegistryValueKind.String);
-                    else k.DeleteValue(RunValueName, false);
+                    if (enable)
+                    {
+                        k.SetValue(RunValueName, "\"" + Application.ExecutablePath + "\" --silent", RegistryValueKind.String);
+                        k.DeleteValue(LegacyRunValueName, false);
+                    }
+                    else
+                    {
+                        k.DeleteValue(RunValueName, false);
+                    }
                 }
             }
             catch { }
@@ -1336,7 +1976,7 @@ namespace iBogyKeyFix
 
         protected override void WndProc(ref Message m)
         {
-            if (WM_SHOW_KEYFIX != 0 && (uint)m.Msg == WM_SHOW_KEYFIX) { ShowStatusWindow(); return; }
+            if (WM_SHOW_ASSIST != 0 && (uint)m.Msg == WM_SHOW_ASSIST) { ShowStatusWindow(); return; }
             if (m.Msg == WM_HOTKEY && m.WParam.ToInt32() == HOTKEY_ID)
             {
                 if (_enabled && !_busy) BeginInvoke(new Action(ProcessSelectedTextSwap));
@@ -1354,7 +1994,6 @@ namespace iBogyKeyFix
                 IntPtr fgWnd = GetForegroundWindow();
                 if (fgWnd == IntPtr.Zero) return;
 
-                // Handle our own Live Test box directly to avoid UI-thread clipboard deadlock
                 if (IsHandleCreated && fgWnd == Handle)
                 {
                     if (_txtTest != null && _txtTest.SelectionLength > 0)
@@ -1370,7 +2009,7 @@ namespace iBogyKeyFix
                                 _txtTest.SelectedText = convLocal;
                                 _txtTest.Select(start, convLocal.Length);
                             }
-                            if (KeyFixSettings.AutoSwitchLang) SwitchWindowInputLanguage(Handle, toArLocal);
+                            if (AssistSettings.AutoSwitchLang) SwitchWindowInputLanguage(Handle, toArLocal);
                         }
                     }
                     return;
@@ -1421,9 +2060,9 @@ namespace iBogyKeyFix
                 if (setOk) { Thread.Sleep(20); SendCtrlKey(VK_V); Thread.Sleep(220); }
 
                 RestoreClipboard(hadText, backupText, backupData);
-                if (KeyFixSettings.AutoSwitchLang && fgWnd != IntPtr.Zero) SwitchWindowInputLanguage(fgWnd, toArabic);
+                if (AssistSettings.AutoSwitchLang && fgWnd != IntPtr.Zero) SwitchWindowInputLanguage(fgWnd, toArabic);
             }
-            catch { }
+            catch (Exception ex) { AssistDiagnostics.RecordEvent("Swap error: " + ex.Message); }
             finally { _busy = false; }
         }
 
@@ -1485,7 +2124,7 @@ namespace iBogyKeyFix
         }
     }
 
-    internal static class KeyFixProgram
+    internal static class AssistProgram
     {
         [STAThread]
         private static int Main(string[] args)
@@ -1497,27 +2136,55 @@ namespace iBogyKeyFix
                 {
                     if (string.Equals(a, "--silent", StringComparison.OrdinalIgnoreCase)) silent = true;
                     else if (string.Equals(a, "--autostart-on", StringComparison.OrdinalIgnoreCase)) enableAutostart = true;
-                    else if (string.Equals(a, "--autostart-off", StringComparison.OrdinalIgnoreCase)) { KeyFixTrayWindow.SetStartupEnabled(false); return 0; }
+                    else if (string.Equals(a, "--autostart-off", StringComparison.OrdinalIgnoreCase)) { AssistTrayWindow.SetStartupEnabled(false); return 0; }
                     else if (string.Equals(a, "--self-test", StringComparison.OrdinalIgnoreCase)) selfTest = true;
                 }
             }
             if (selfTest) return RunSelfTests();
 
             bool isFirstRun;
-            KeyFixSettings.Load(out isFirstRun);
-            if (enableAutostart) KeyFixTrayWindow.SetStartupEnabled(true);
+            AssistSettings.Load(out isFirstRun);
+            if (enableAutostart) AssistTrayWindow.SetStartupEnabled(true);
 
             bool createdNew;
-            using (Mutex mtx = new Mutex(true, @"Local\iBogyKeyFix_SingleInstance_v41", out createdNew))
+            using (Mutex mtx = new Mutex(true, @"Local\iBogyAssist_SingleInstance_v41", out createdNew))
             {
                 if (!createdNew)
                 {
-                    if (!silent) KeyFixTrayWindow.BroadcastShowExisting();
+                    if (!silent) AssistTrayWindow.BroadcastShowExisting();
                     return 0;
                 }
+
                 Application.EnableVisualStyles();
                 Application.SetCompatibleTextRenderingDefault(false);
-                Application.Run(new KeyFixTrayWindow(silent, isFirstRun));
+                Application.SetUnhandledExceptionMode(UnhandledExceptionMode.CatchException);
+
+                Application.ThreadException += (s, e) =>
+                {
+                    string err = e.Exception != null ? e.Exception.ToString() : "Unknown UI error";
+                    AssistDiagnostics.RecordEvent("UI Crash: " + (e.Exception != null ? e.Exception.Message : "Unknown"));
+                    try
+                    {
+                        using (AssistReportDialog dlg = new AssistReportDialog("CRASH", err, AssistSettings.ArabicUi))
+                            dlg.ShowDialog();
+                    }
+                    catch { }
+                };
+
+                AppDomain.CurrentDomain.UnhandledException += (s, e) =>
+                {
+                    Exception ex = e.ExceptionObject as Exception;
+                    string err = ex != null ? ex.ToString() : Convert.ToString(e.ExceptionObject);
+                    AssistDiagnostics.RecordEvent("Domain Crash: " + (ex != null ? ex.Message : "Unknown"));
+                    try
+                    {
+                        using (AssistReportDialog dlg = new AssistReportDialog("CRASH", err, AssistSettings.ArabicUi))
+                            dlg.ShowDialog();
+                    }
+                    catch { }
+                };
+
+                Application.Run(new AssistTrayWindow(silent, isFirstRun));
                 return 0;
             }
         }
@@ -1546,7 +2213,7 @@ namespace iBogyKeyFix
             }
             string[,] speedCases = new string[,]
             {
-                { "0",     "false", "0.00 KB/s" },
+                { "0",       "false", "0.00 KB/s" },
                 { "6010.88", "false", "5.87 KB/s" },
                 { "34611.2", "false", "33.8 KB/s" },
                 { "1269760", "false", "1240 KB/s" },

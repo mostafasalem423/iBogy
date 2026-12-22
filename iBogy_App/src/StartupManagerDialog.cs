@@ -74,8 +74,8 @@ namespace iBogy
                 ForeColor = cMuted,
                 Font = new Font("Segoe UI", 8.8f),
                 Text = _ar
-                    ? "تحكم كامل في كل برامج بداية التشغيل (بما فيها iBogyKeyFix نفسه) بطريقة آمنة تماماً وقابلة للإرجاع في أي وقت — نفس آلية Task Manager."
-                    : "Full control over every Windows startup app (including iBogyKeyFix itself) using Windows' safe, reversible StartupApproved mechanism — identical to Task Manager."
+                    ? "تحكم كامل في كل برامج بداية التشغيل (بما فيها iBOGY Assist نفسه) بطريقة آمنة تماماً وقابلة للإرجاع في أي وقت — نفس آلية Task Manager."
+                    : "Full control over every Windows startup app (including iBOGY Assist itself) using Windows' safe, reversible StartupApproved mechanism — identical to Task Manager."
             };
             Controls.Add(lblInfo);
 
@@ -156,8 +156,9 @@ namespace iBogy
             foreach (StartupEntry e in _entries)
             {
                 string displayName = e.Name;
-                if (string.Equals(e.Name, "iBogyKeyFix", StringComparison.OrdinalIgnoreCase))
-                    displayName = _ar ? "iBogyKeyFix (موصى به — ~0% معالج)" : "iBogyKeyFix (Recommended — ~0% Idle CPU)";
+                if (string.Equals(e.Name, "iBogyAssist", StringComparison.OrdinalIgnoreCase)
+                    || string.Equals(e.Name, "iBogyKeyFix", StringComparison.OrdinalIgnoreCase))
+                    displayName = _ar ? "iBOGY Assist (موصى به — خفيف جداً)" : "iBOGY Assist (Recommended — Lightweight)";
 
                 ListViewItem li = new ListViewItem(displayName);
                 li.SubItems.Add(e.SourceLabel);

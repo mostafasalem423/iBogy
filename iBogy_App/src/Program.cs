@@ -172,17 +172,17 @@ namespace iBogy
 
                 Application.ThreadException += (s, e) =>
                 {
-                    logger.Error("Unhandled UI error: " + e.Exception.Message);
+                    logger.Error("Unhandled UI error: " + e.Exception.ToString());
                     if (MainForm.DetectWindowsArabicDisplayLanguage())
-                        MessageBox.Show("حدث خطأ غير متوقع:\r\n" + e.Exception.Message, "تنبيه", MessageBoxButtons.OK, MessageBoxIcon.Error, MessageBoxDefaultButton.Button1, MessageBoxOptions.RtlReading | MessageBoxOptions.RightAlign);
+                        MessageBox.Show("حدث خطأ غير متوقع:\r\n" + e.Exception.Message + "\r\n\r\nيمكنك إرسال تقرير أخطاء مجهول من زر «رفع التقرير» لمساعدتنا في إصلاحه.", "تنبيه", MessageBoxButtons.OK, MessageBoxIcon.Error, MessageBoxDefaultButton.Button1, MessageBoxOptions.RtlReading | MessageBoxOptions.RightAlign);
                     else
-                        MessageBox.Show("Unexpected error: " + e.Exception.Message, AppConfig.ProductName, MessageBoxButtons.OK, MessageBoxIcon.Error);
+                        MessageBox.Show("Unexpected error: " + e.Exception.Message + "\r\n\r\nYou can click \"Send Error Report\" to share an anonymous crash log so we can fix it.", AppConfig.ProductName, MessageBoxButtons.OK, MessageBoxIcon.Error);
                 };
 
                 AppDomain.CurrentDomain.UnhandledException += (s, e) =>
                 {
                     Exception ex = e.ExceptionObject as Exception;
-                    logger.Error("Unhandled domain error: " + (ex != null ? ex.Message : Convert.ToString(e.ExceptionObject)));
+                    logger.Error("Unhandled domain error: " + (ex != null ? ex.ToString() : Convert.ToString(e.ExceptionObject)));
                 };
 
                 TaskScheduler.UnobservedTaskException += (s, e) =>

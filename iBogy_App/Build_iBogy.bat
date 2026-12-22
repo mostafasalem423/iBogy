@@ -69,25 +69,28 @@ if %errorlevel% neq 0 (
 echo.
 for %%I in ("%OUT%") do echo [OK] Built: %%~fI (%%~zI bytes)
 
-set "KFOUT=%~dp0..\iBogyKeyFix.exe"
+set "ASTOUT=%~dp0..\iBogyAssist.exe"
 echo.
 echo ========================================================
-echo   Compiling standalone iBogyKeyFix.exe (Ctrl+~ Tray)
+echo   Compiling standalone iBogyAssist.exe (iBOGY Assist)
 echo ========================================================
 "%CSC%" /nologo /utf8output /codepage:65001 /target:winexe /platform:anycpu /optimize+ ^
-    /out:"%KFOUT%" ^
+    /out:"%ASTOUT%" ^
     /win32icon:"%~dp0assets\iBogy.ico" ^
-    /win32manifest:"%~dp0keyfix_src\keyfix.manifest" ^
+    /win32manifest:"%~dp0assist_src\assist.manifest" ^
     /r:System.dll ^
     /r:System.Core.dll ^
     /r:System.Drawing.dll ^
     /r:System.Windows.Forms.dll ^
-    "%~dp0keyfix_src\KeyFixProgram.cs"
+    /r:System.Management.dll ^
+    /r:System.Net.Http.dll ^
+    /r:System.Web.Extensions.dll ^
+    "%~dp0assist_src\AssistProgram.cs"
 
 if %errorlevel% neq 0 (
     echo.
-    echo [FAIL] iBogyKeyFix.exe build failed with error code %errorlevel%.
+    echo [FAIL] iBogyAssist.exe build failed with error code %errorlevel%.
     exit /b %errorlevel%
 )
-for %%I in ("%KFOUT%") do echo [OK] Built: %%~fI (%%~zI bytes)
+for %%I in ("%ASTOUT%") do echo [OK] Built: %%~fI (%%~zI bytes)
 endlocal
