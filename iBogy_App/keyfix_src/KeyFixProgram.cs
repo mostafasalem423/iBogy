@@ -34,8 +34,9 @@ namespace iBogyKeyFix
     {
         public static bool ShowNetMonitor = true;
         public static bool NetMonitorLeft = false;
-        public static bool AutoUnit = false; // Default: Fixed as KB/s (matching user's TrafficMonitor settings)
+        public static bool AutoUnit = false; // Default: Fixed as KB/s
         public static bool AutoSwitchLang = true;
+        public static bool ArabicUi = false; // Default: English UI (matches iBogy.exe)
         public static int HotkeyIndex = 0;
 
         public static string IniPath
@@ -90,6 +91,7 @@ namespace iBogyKeyFix
                 NetMonitorLeft = DetectWin11CenteredTaskbar();
                 AutoUnit = false;
                 AutoSwitchLang = true;
+                ArabicUi = false;
                 HotkeyIndex = 0;
                 return;
             }
@@ -106,6 +108,7 @@ namespace iBogyKeyFix
                     else if (key == "NetMonitorLeft") NetMonitorLeft = (val == "1");
                     else if (key == "AutoUnit") AutoUnit = (val == "1");
                     else if (key == "AutoSwitchLang") AutoSwitchLang = (val == "1");
+                    else if (key == "Language") ArabicUi = val.Equals("ar", StringComparison.OrdinalIgnoreCase);
                     else if (key == "HotkeyIndex") { int h; if (int.TryParse(val, out h)) HotkeyIndex = h; }
                 }
             }
@@ -122,6 +125,7 @@ namespace iBogyKeyFix
                 sb.AppendLine("NetMonitorLeft=" + (NetMonitorLeft ? "1" : "0"));
                 sb.AppendLine("AutoUnit=" + (AutoUnit ? "1" : "0"));
                 sb.AppendLine("AutoSwitchLang=" + (AutoSwitchLang ? "1" : "0"));
+                sb.AppendLine("Language=" + (ArabicUi ? "ar" : "en"));
                 sb.AppendLine("HotkeyIndex=" + HotkeyIndex);
                 File.WriteAllText(IniPath, sb.ToString(), new UTF8Encoding(false));
             }
@@ -845,9 +849,11 @@ namespace iBogyKeyFix
         private const ushort VK_LCONTROL = 0xA2, VK_RCONTROL = 0xA3, VK_LSHIFT = 0xA0, VK_RSHIFT = 0xA1, VK_LMENU = 0xA4, VK_RMENU = 0xA5, VK_C = 0x43, VK_V = 0x56;
 
         private readonly NotifyIcon _tray;
-        private readonly ToolStripMenuItem _miToggle, _miAutoLang, _miStartup, _miNetMon, _miNetLeft;
+        private readonly ContextMenuStrip _menu;
+        private readonly ToolStripMenuItem _miHeader, _miOpen, _miToggle, _miAutoLang, _miStartup, _miNetMon, _miNetLeft, _miLang, _miExit;
         private readonly Panel _statusBanner;
-        private readonly Label _lblStatus;
+        private readonly Label _lblStatus, _lblHotkey, _lblTestTitle, _lblTestHint, _lblNetTitle, _lblUnit, _lblIdleNote;
+        private readonly Button _btnLang, _btnHide, _btnExit;
         private readonly ComboBox _cmbHotkey, _cmbUnit;
         private readonly CheckBox _chkEnabled, _chkAutoLang, _chkStartup, _chkNetMon, _chkNetLeft;
         private readonly TextBox _txtTest;
@@ -855,18 +861,17 @@ namespace iBogyKeyFix
 
         private bool _allowShow, _exiting = false, _enabled = true, _busy = false, _hotkeyOk = false, _syncingUi = false;
         private uint _activeVk = VK_OEM_3;
-        private string _shortcutLabel = "Ctrl + ذ (~)";
-        private readonly bool _arUi, _silentStart;
+        private string _shortcutLabel = "Ctrl + ~ (ذ)";
+        private readonly bool _silentStart;
 
         public KeyFixTrayWindow(bool silentStart, bool isFirstRun)
         {
             _silentStart = silentStart;
             _allowShow = !silentStart;
-            _arUi = CultureInfo.CurrentUICulture.TwoLetterISOLanguageName.Equals("ar", StringComparison.OrdinalIgnoreCase);
 
             if (isFirstRun)
             {
-                // Recommended default (like Discord): auto-start silently on Windows boot; user can disable anytime!
+                // Recommended default: auto-start silently on Windows boot; user can disable anytime.
                 SetStartupEnabled(true);
                 KeyFixSettings.Save();
             }
@@ -876,7 +881,7 @@ namespace iBogyKeyFix
             if (appIcon == null) appIcon = SystemIcons.Application;
             Icon = appIcon;
 
-            Text = "iBOGY KeyFix v4.1 — Smart Keyboard Fixer & Net Speed";
+            Text = "iBOGY KeyFix v4.1 — Keyboard Fixer & Net Speed";
             ClientSize = new Size(496, 468);
             FormBorderStyle = FormBorderStyle.FixedSingle;
             MaximizeBox = false;
@@ -888,20 +893,36 @@ namespace iBogyKeyFix
 
             Controls.Add(new Panel { Location = new Point(0, 0), Size = new Size(496, 4), BackColor = Color.FromArgb(255, 102, 0) });
 
-            _statusBanner = new Panel { Location = new Point(16, 16), Size = new Size(464, 44), BackColor = Color.FromArgb(24, 92, 54) };
+            _statusBanner = new Panel { Location = new Point(16, 14), Size = new Size(358, 40), BackColor = Color.FromArgb(24, 92, 54) };
             _lblStatus = new Label
             {
-                Location = new Point(8, 0), Size = new Size(448, 44),
+                Location = new Point(6, 0), Size = new Size(346, 40),
                 TextAlign = ContentAlignment.MiddleCenter,
-                Font = new Font("Segoe UI Semibold", 10.0f, FontStyle.Bold),
-                ForeColor = Color.White, Text = "Initializing hotkey..."
+                Font = new Font("Segoe UI Semibold", 9.8f, FontStyle.Bold),
+                ForeColor = Color.White, Text = "Initializing..."
             };
             _statusBanner.Controls.Add(_lblStatus);
             Controls.Add(_statusBanner);
 
-            Controls.Add(new Label { Location = new Point(16, 70), Size = new Size(200, 26), TextAlign = ContentAlignment.MiddleLeft, ForeColor = Color.FromArgb(190, 196, 210), Text = "الاختصار / Hotkey:" });
-            _cmbHotkey = new ComboBox { Location = new Point(226, 69), Size = new Size(254, 28), DropDownStyle = ComboBoxStyle.DropDownList, BackColor = Color.FromArgb(30, 34, 44), ForeColor = Color.White, Font = new Font("Segoe UI Semibold", 9.2f) };
-            _cmbHotkey.Items.AddRange(new object[] { "Ctrl + ذ (~)", "Ctrl + Shift + ذ (~)", "Alt + ذ (~)", "Pause / Break" });
+            _btnLang = new Button
+            {
+                Location = new Point(382, 14), Size = new Size(98, 40),
+                FlatStyle = FlatStyle.Flat,
+                BackColor = Color.FromArgb(0, 128, 128),
+                ForeColor = Color.White,
+                Font = new Font("Segoe UI Semibold", 9.5f, FontStyle.Bold),
+                Cursor = Cursors.Hand,
+                Text = "العربية"
+            };
+            _btnLang.FlatAppearance.BorderSize = 0;
+            _btnLang.Click += (s, e) => ToggleLanguage();
+            Controls.Add(_btnLang);
+
+            _lblHotkey = new Label { Location = new Point(16, 68), Size = new Size(200, 26), TextAlign = ContentAlignment.MiddleLeft, ForeColor = Color.FromArgb(190, 196, 210) };
+            Controls.Add(_lblHotkey);
+
+            _cmbHotkey = new ComboBox { Location = new Point(226, 67), Size = new Size(254, 28), DropDownStyle = ComboBoxStyle.DropDownList, BackColor = Color.FromArgb(30, 34, 44), ForeColor = Color.White, Font = new Font("Segoe UI Semibold", 9.2f) };
+            _cmbHotkey.Items.AddRange(new object[] { "Ctrl + ~ (ذ)", "Ctrl + Shift + ~ (ذ)", "Alt + ~ (ذ)", "Pause / Break" });
             _cmbHotkey.SelectedIndex = Math.Max(0, Math.Min(3, KeyFixSettings.HotkeyIndex));
             _cmbHotkey.SelectedIndexChanged += (s, e) =>
             {
@@ -912,79 +933,94 @@ namespace iBogyKeyFix
             };
             Controls.Add(_cmbHotkey);
 
-            Controls.Add(new Label { Location = new Point(16, 106), Size = new Size(464, 20), ForeColor = Color.FromArgb(255, 136, 51), Font = new Font("Segoe UI Semibold", 9.0f, FontStyle.Bold), Text = "جرّب هنا فوراً / Live Test Here (Select && press hotkey):" });
+            _lblTestTitle = new Label { Location = new Point(16, 105), Size = new Size(464, 20), ForeColor = Color.FromArgb(255, 136, 51), Font = new Font("Segoe UI Semibold", 9.0f, FontStyle.Bold) };
+            Controls.Add(_lblTestTitle);
+
             _txtTest = new TextBox { Location = new Point(16, 128), Size = new Size(464, 34), Font = new Font("Segoe UI", 12.0f, FontStyle.Bold), BackColor = Color.FromArgb(28, 32, 42), ForeColor = Color.White, BorderStyle = BorderStyle.FixedSingle, Text = "hgsghl ugd;l" };
             Controls.Add(_txtTest);
-            Controls.Add(new Label { Location = new Point(16, 164), Size = new Size(464, 24), RightToLeft = RightToLeft.Yes, TextAlign = ContentAlignment.MiddleLeft, ForeColor = Color.FromArgb(160, 168, 184), Font = new Font("Segoe UI", 8.4f), Text = "ظلّل النص فوق واضغط Ctrl + ذ لتحويله — يشتغل في أي برنامج (كروم، واتساب، وورد، نوت باد)." });
 
-            _chkEnabled = new CheckBox { Location = new Point(18, 198), Size = new Size(460, 24), Checked = true, ForeColor = Color.FromArgb(230, 234, 242), Text = "تفعيل مصحح الكيبورد  |  Enable Keyboard Fixer" };
+            _lblTestHint = new Label { Location = new Point(16, 165), Size = new Size(464, 22), TextAlign = ContentAlignment.MiddleLeft, ForeColor = Color.FromArgb(160, 168, 184), Font = new Font("Segoe UI", 8.4f) };
+            Controls.Add(_lblTestHint);
+
+            _chkEnabled = new CheckBox { Location = new Point(18, 198), Size = new Size(460, 24), Checked = true, ForeColor = Color.FromArgb(230, 234, 242) };
             _chkEnabled.CheckedChanged += (s, e) => { if (!_syncingUi) SetEnabledState(_chkEnabled.Checked); };
             Controls.Add(_chkEnabled);
 
-            _chkAutoLang = new CheckBox { Location = new Point(18, 224), Size = new Size(460, 24), Checked = KeyFixSettings.AutoSwitchLang, ForeColor = Color.FromArgb(230, 234, 242), Text = "تبديل لغة الكيبورد تلقائياً  |  Auto-switch keyboard language" };
+            _chkAutoLang = new CheckBox { Location = new Point(18, 224), Size = new Size(460, 24), Checked = KeyFixSettings.AutoSwitchLang, ForeColor = Color.FromArgb(230, 234, 242) };
             _chkAutoLang.CheckedChanged += (s, e) => { if (!_syncingUi) { KeyFixSettings.AutoSwitchLang = _chkAutoLang.Checked; KeyFixSettings.Save(); SyncCheckStates(); } };
             Controls.Add(_chkAutoLang);
 
-            _chkStartup = new CheckBox { Location = new Point(18, 250), Size = new Size(460, 24), Checked = IsStartupEnabled(), ForeColor = Color.FromArgb(230, 234, 242), Text = "التشغيل تلقائياً مع الويندوز (موصى به)  |  Start with Windows (Recommended)" };
+            _chkStartup = new CheckBox { Location = new Point(18, 250), Size = new Size(460, 24), Checked = IsStartupEnabled(), ForeColor = Color.FromArgb(230, 234, 242) };
             _chkStartup.CheckedChanged += (s, e) => { if (!_syncingUi) { SetStartupEnabled(_chkStartup.Checked); SyncCheckStates(); } };
             Controls.Add(_chkStartup);
 
             // --- Taskbar Net Speed Monitor Section ---
             Controls.Add(new Panel { Location = new Point(16, 282), Size = new Size(464, 1), BackColor = Color.FromArgb(52, 58, 74) });
-            Controls.Add(new Label { Location = new Point(16, 290), Size = new Size(464, 20), ForeColor = Color.FromArgb(255, 136, 51), Font = new Font("Segoe UI Semibold", 9.0f, FontStyle.Bold), Text = "عداد سرعة الإنترنت في شريط المهام  |  Taskbar Net Speed Monitor (Speed Only)" });
+            _lblNetTitle = new Label { Location = new Point(16, 290), Size = new Size(464, 20), ForeColor = Color.FromArgb(255, 136, 51), Font = new Font("Segoe UI Semibold", 9.0f, FontStyle.Bold) };
+            Controls.Add(_lblNetTitle);
 
-            _chkNetMon = new CheckBox { Location = new Point(18, 314), Size = new Size(460, 24), Checked = KeyFixSettings.ShowNetMonitor, ForeColor = Color.FromArgb(230, 234, 242), Text = "إظهار سرعة الإنترنت في شريط المهام (شفاف بدون حرارة/معالج)" };
+            _chkNetMon = new CheckBox { Location = new Point(18, 314), Size = new Size(460, 24), Checked = KeyFixSettings.ShowNetMonitor, ForeColor = Color.FromArgb(230, 234, 242) };
             _chkNetMon.CheckedChanged += (s, e) => { if (!_syncingUi) { KeyFixSettings.ShowNetMonitor = _chkNetMon.Checked; KeyFixSettings.Save(); if (_netForm != null) _netForm.SetMonitorActive(_chkNetMon.Checked); SyncCheckStates(); } };
             Controls.Add(_chkNetMon);
 
-            _chkNetLeft = new CheckBox { Location = new Point(18, 340), Size = new Size(460, 24), Checked = KeyFixSettings.NetMonitorLeft, ForeColor = Color.FromArgb(230, 234, 242), Text = "الوضع على يسار شريط المهام (مناسب لويندوز 11 في المنتصف)" };
+            _chkNetLeft = new CheckBox { Location = new Point(18, 340), Size = new Size(460, 24), Checked = KeyFixSettings.NetMonitorLeft, ForeColor = Color.FromArgb(230, 234, 242) };
             _chkNetLeft.CheckedChanged += (s, e) => { if (!_syncingUi) { KeyFixSettings.NetMonitorLeft = _chkNetLeft.Checked; KeyFixSettings.Save(); if (_netForm != null) _netForm.RepositionOnTaskbar(); SyncCheckStates(); } };
             Controls.Add(_chkNetLeft);
 
-            Controls.Add(new Label { Location = new Point(18, 370), Size = new Size(190, 24), TextAlign = ContentAlignment.MiddleLeft, ForeColor = Color.FromArgb(190, 196, 210), Text = "وحدة السرعة / Unit:" });
+            _lblUnit = new Label { Location = new Point(18, 370), Size = new Size(190, 24), TextAlign = ContentAlignment.MiddleLeft, ForeColor = Color.FromArgb(190, 196, 210) };
+            Controls.Add(_lblUnit);
+
             _cmbUnit = new ComboBox { Location = new Point(226, 368), Size = new Size(254, 26), DropDownStyle = ComboBoxStyle.DropDownList, BackColor = Color.FromArgb(30, 34, 44), ForeColor = Color.White };
-            _cmbUnit.Items.AddRange(new object[] { "Fixed as KB/s (افتراضي)", "Auto (KB/s - MB/s)" });
+            _cmbUnit.Items.AddRange(new object[] { "Fixed (KB/s)", "Auto (KB/s - MB/s)" });
             _cmbUnit.SelectedIndex = KeyFixSettings.AutoUnit ? 1 : 0;
             _cmbUnit.SelectedIndexChanged += (s, e) => { if (!_syncingUi) { KeyFixSettings.AutoUnit = (_cmbUnit.SelectedIndex == 1); KeyFixSettings.Save(); } };
             Controls.Add(_cmbUnit);
 
-            Controls.Add(new Label { Location = new Point(16, 400), Size = new Size(464, 18), TextAlign = ContentAlignment.MiddleCenter, ForeColor = Color.FromArgb(118, 198, 148), Font = new Font("Segoe UI", 8.1f), Text = "يعمل في الخلفية بصمت بدون سحب موارد  •  ~0% CPU idle  /  ~23 MB RAM" });
+            _lblIdleNote = new Label { Location = new Point(16, 400), Size = new Size(464, 18), TextAlign = ContentAlignment.MiddleCenter, ForeColor = Color.FromArgb(118, 198, 148), Font = new Font("Segoe UI", 8.1f) };
+            Controls.Add(_lblIdleNote);
 
-            Button btnHide = new Button { Location = new Point(16, 422), Size = new Size(288, 36), FlatStyle = FlatStyle.Flat, BackColor = Color.FromArgb(255, 102, 0), ForeColor = Color.White, Font = new Font("Segoe UI Semibold", 9.2f, FontStyle.Bold), Cursor = Cursors.Hand, Text = "تصغير جنب الساعة  |  Hide to Tray" };
-            btnHide.FlatAppearance.BorderSize = 0;
-            btnHide.Click += (s, e) => HideToTray(true);
-            Controls.Add(btnHide);
+            _btnHide = new Button { Location = new Point(16, 422), Size = new Size(288, 36), FlatStyle = FlatStyle.Flat, BackColor = Color.FromArgb(255, 102, 0), ForeColor = Color.White, Font = new Font("Segoe UI Semibold", 9.2f, FontStyle.Bold), Cursor = Cursors.Hand };
+            _btnHide.FlatAppearance.BorderSize = 0;
+            _btnHide.Click += (s, e) => HideToTray(true);
+            Controls.Add(_btnHide);
 
-            Button btnExit = new Button { Location = new Point(316, 422), Size = new Size(164, 36), FlatStyle = FlatStyle.Flat, BackColor = Color.FromArgb(62, 68, 82), ForeColor = Color.White, Font = new Font("Segoe UI Semibold", 9.0f), Cursor = Cursors.Hand, Text = "إغلاق نهائي  |  Exit" };
-            btnExit.FlatAppearance.BorderSize = 0;
-            btnExit.Click += (s, e) => ExitCleanly();
-            Controls.Add(btnExit);
+            _btnExit = new Button { Location = new Point(316, 422), Size = new Size(164, 36), FlatStyle = FlatStyle.Flat, BackColor = Color.FromArgb(62, 68, 82), ForeColor = Color.White, Font = new Font("Segoe UI Semibold", 9.0f), Cursor = Cursors.Hand };
+            _btnExit.FlatAppearance.BorderSize = 0;
+            _btnExit.Click += (s, e) => ExitCleanly();
+            Controls.Add(_btnExit);
 
             // --- System Tray Menu ---
-            ContextMenuStrip menu = new ContextMenuStrip();
-            if (_arUi) menu.RightToLeft = RightToLeft.Yes;
-            menu.Items.Add(new ToolStripMenuItem(_arUi ? "iBOGY KeyFix v4.1 — الكيبورد + عداد النت" : "iBOGY KeyFix v4.1 — KeyFix + Net Speed") { Enabled = false, Font = new Font("Segoe UI", 9f, FontStyle.Bold) });
-            menu.Items.Add(new ToolStripSeparator());
-            menu.Items.Add(new ToolStripMenuItem(_arUi ? "فتح نافذة الإعدادات والتجربة..." : "Open Settings & Test Window...", null, (s, e) => ShowStatusWindow()));
+            _menu = new ContextMenuStrip();
+            _miHeader = new ToolStripMenuItem("iBOGY KeyFix v4.1") { Enabled = false, Font = new Font("Segoe UI", 9f, FontStyle.Bold) };
+            _miOpen = new ToolStripMenuItem("", null, (s, e) => ShowStatusWindow());
             _miToggle = new ToolStripMenuItem("", null, (s, e) => SetEnabledState(!_enabled)) { Checked = true };
-            _miAutoLang = new ToolStripMenuItem(_arUi ? "تبديل لغة الكيبورد تلقائياً" : "Auto-switch keyboard language", null, (s, e) => { KeyFixSettings.AutoSwitchLang = !KeyFixSettings.AutoSwitchLang; KeyFixSettings.Save(); SyncCheckStates(); }) { Checked = KeyFixSettings.AutoSwitchLang };
-            _miNetMon = new ToolStripMenuItem(_arUi ? "إظهار عداد سرعة الإنترنت" : "Show Taskbar Net Speed", null, (s, e) => { KeyFixSettings.ShowNetMonitor = !KeyFixSettings.ShowNetMonitor; KeyFixSettings.Save(); if (_netForm != null) _netForm.SetMonitorActive(KeyFixSettings.ShowNetMonitor); SyncCheckStates(); }) { Checked = KeyFixSettings.ShowNetMonitor };
-            _miNetLeft = new ToolStripMenuItem(_arUi ? "عداد السرعة على اليسار (Win11)" : "Net Speed on Left (Win11)", null, (s, e) => { KeyFixSettings.NetMonitorLeft = !KeyFixSettings.NetMonitorLeft; KeyFixSettings.Save(); if (_netForm != null) _netForm.RepositionOnTaskbar(); SyncCheckStates(); }) { Checked = KeyFixSettings.NetMonitorLeft };
-            _miStartup = new ToolStripMenuItem(_arUi ? "التشغيل مع الويندوز (موصى به)" : "Start with Windows (Recommended)", null, (s, e) => { SetStartupEnabled(!IsStartupEnabled()); SyncCheckStates(); }) { Checked = IsStartupEnabled() };
-            menu.Items.Add(_miToggle);
-            menu.Items.Add(_miAutoLang);
-            menu.Items.Add(new ToolStripSeparator());
-            menu.Items.Add(_miNetMon);
-            menu.Items.Add(_miNetLeft);
-            menu.Items.Add(new ToolStripSeparator());
-            menu.Items.Add(_miStartup);
-            menu.Items.Add(new ToolStripMenuItem(_arUi ? "إغلاق الأداة (Exit)" : "Exit iBOGY KeyFix", null, (s, e) => ExitCleanly()));
+            _miAutoLang = new ToolStripMenuItem("", null, (s, e) => { KeyFixSettings.AutoSwitchLang = !KeyFixSettings.AutoSwitchLang; KeyFixSettings.Save(); SyncCheckStates(); }) { Checked = KeyFixSettings.AutoSwitchLang };
+            _miNetMon = new ToolStripMenuItem("", null, (s, e) => { KeyFixSettings.ShowNetMonitor = !KeyFixSettings.ShowNetMonitor; KeyFixSettings.Save(); if (_netForm != null) _netForm.SetMonitorActive(KeyFixSettings.ShowNetMonitor); SyncCheckStates(); }) { Checked = KeyFixSettings.ShowNetMonitor };
+            _miNetLeft = new ToolStripMenuItem("", null, (s, e) => { KeyFixSettings.NetMonitorLeft = !KeyFixSettings.NetMonitorLeft; KeyFixSettings.Save(); if (_netForm != null) _netForm.RepositionOnTaskbar(); SyncCheckStates(); }) { Checked = KeyFixSettings.NetMonitorLeft };
+            _miStartup = new ToolStripMenuItem("", null, (s, e) => { SetStartupEnabled(!IsStartupEnabled()); SyncCheckStates(); }) { Checked = IsStartupEnabled() };
+            _miLang = new ToolStripMenuItem("", null, (s, e) => ToggleLanguage());
+            _miExit = new ToolStripMenuItem("", null, (s, e) => ExitCleanly());
 
-            _tray = new NotifyIcon { Icon = appIcon, ContextMenuStrip = menu, Visible = true };
+            _menu.Items.Add(_miHeader);
+            _menu.Items.Add(new ToolStripSeparator());
+            _menu.Items.Add(_miOpen);
+            _menu.Items.Add(_miToggle);
+            _menu.Items.Add(_miAutoLang);
+            _menu.Items.Add(new ToolStripSeparator());
+            _menu.Items.Add(_miNetMon);
+            _menu.Items.Add(_miNetLeft);
+            _menu.Items.Add(new ToolStripSeparator());
+            _menu.Items.Add(_miStartup);
+            _menu.Items.Add(_miLang);
+            _menu.Items.Add(_miExit);
+
+            _tray = new NotifyIcon { Icon = appIcon, ContextMenuStrip = _menu, Visible = true };
             _tray.DoubleClick += (s, e) => ShowStatusWindow();
 
-            _netForm = new TaskbarNetSpeedForm(menu, ShowStatusWindow);
+            _netForm = new TaskbarNetSpeedForm(_menu, ShowStatusWindow);
             if (KeyFixSettings.ShowNetMonitor) _netForm.SetMonitorActive(true);
+
+            ApplyLanguage();
 
             FormClosing += (s, e) =>
             {
@@ -1001,6 +1037,104 @@ namespace iBogyKeyFix
                 _tray.Visible = false;
                 _tray.Dispose();
             };
+        }
+
+        private void ToggleLanguage()
+        {
+            KeyFixSettings.ArabicUi = !KeyFixSettings.ArabicUi;
+            KeyFixSettings.Save();
+            ApplyLanguage();
+        }
+
+        private void ApplyLanguage()
+        {
+            bool ar = KeyFixSettings.ArabicUi;
+            RightToLeft rtl = ar ? RightToLeft.Yes : RightToLeft.No;
+
+            _lblStatus.RightToLeft = rtl;
+            _lblHotkey.RightToLeft = rtl;
+            _lblTestTitle.RightToLeft = rtl;
+            _lblTestHint.RightToLeft = rtl;
+            _chkEnabled.RightToLeft = rtl;
+            _chkAutoLang.RightToLeft = rtl;
+            _chkStartup.RightToLeft = rtl;
+            _lblNetTitle.RightToLeft = rtl;
+            _chkNetMon.RightToLeft = rtl;
+            _chkNetLeft.RightToLeft = rtl;
+            _lblUnit.RightToLeft = rtl;
+            _menu.RightToLeft = rtl;
+
+            if (ar)
+            {
+                Text = "iBOGY KeyFix v4.1 — مصحح الكيبورد وسرعة الإنترنت";
+                _btnLang.Text = "English";
+                _lblHotkey.Text = "اختصار التحويل:";
+                _lblTestTitle.Text = "جرّب هنا فوراً (ظلّل النص واضغط الاختصار):";
+                _chkEnabled.Text = "تفعيل مصحح الكيبورد";
+                _chkAutoLang.Text = "تبديل لغة الكيبورد تلقائياً";
+                _chkStartup.Text = "التشغيل تلقائياً مع الويندوز (موصى به)";
+                _lblNetTitle.Text = "عداد سرعة الإنترنت في شريط المهام";
+                _chkNetMon.Text = "إظهار سرعة الإنترنت في شريط المهام";
+                _chkNetLeft.Text = "الوضع على يسار شريط المهام (مناسب لويندوز 11)";
+                _lblUnit.Text = "وحدة السرعة:";
+                _lblIdleNote.Text = "يعمل في الخلفية بصمت بدون استهلاك موارد  •  ~0% معالج";
+                _btnHide.Text = "تصغير جنب الساعة";
+                _btnExit.Text = "إغلاق";
+
+                _miHeader.Text = "iBOGY KeyFix v4.1";
+                _miOpen.Text = "فتح الإعدادات والتجربة...";
+                _miAutoLang.Text = "تبديل لغة الكيبورد تلقائياً";
+                _miNetMon.Text = "إظهار سرعة الإنترنت في شريط المهام";
+                _miNetLeft.Text = "الوضع على يسار شريط المهام (ويندوز 11)";
+                _miStartup.Text = "التشغيل مع الويندوز (موصى به)";
+                _miLang.Text = "English (الإنجليزية)";
+                _miExit.Text = "إغلاق";
+            }
+            else
+            {
+                Text = "iBOGY KeyFix v4.1 — Keyboard Fixer & Net Speed";
+                _btnLang.Text = "العربية";
+                _lblHotkey.Text = "Shortcut Hotkey:";
+                _lblTestTitle.Text = "Live Test (Select text && press hotkey):";
+                _chkEnabled.Text = "Enable Keyboard Fixer";
+                _chkAutoLang.Text = "Auto-switch keyboard language";
+                _chkStartup.Text = "Start with Windows (Recommended)";
+                _lblNetTitle.Text = "Taskbar Net Speed Monitor";
+                _chkNetMon.Text = "Show Internet speed on taskbar";
+                _chkNetLeft.Text = "Place on left side of taskbar (Windows 11)";
+                _lblUnit.Text = "Speed Unit:";
+                _lblIdleNote.Text = "Runs quietly in the background  •  ~0% CPU idle";
+                _btnHide.Text = "Minimize to Tray";
+                _btnExit.Text = "Exit";
+
+                _miHeader.Text = "iBOGY KeyFix v4.1";
+                _miOpen.Text = "Open Settings & Test...";
+                _miAutoLang.Text = "Auto-switch keyboard language";
+                _miNetMon.Text = "Show Internet speed on taskbar";
+                _miNetLeft.Text = "Place on left side of taskbar (Win 11)";
+                _miStartup.Text = "Start with Windows (Recommended)";
+                _miLang.Text = "العربية (Arabic)";
+                _miExit.Text = "Exit";
+            }
+
+            _lblHotkey.TextAlign = ar ? ContentAlignment.MiddleRight : ContentAlignment.MiddleLeft;
+            _lblUnit.TextAlign = ar ? ContentAlignment.MiddleRight : ContentAlignment.MiddleLeft;
+            _lblTestTitle.TextAlign = ar ? ContentAlignment.MiddleRight : ContentAlignment.MiddleLeft;
+            _lblNetTitle.TextAlign = ar ? ContentAlignment.MiddleRight : ContentAlignment.MiddleLeft;
+            _lblTestHint.TextAlign = ar ? ContentAlignment.MiddleRight : ContentAlignment.MiddleLeft;
+
+            _syncingUi = true;
+            try
+            {
+                int unitIdx = _cmbUnit.SelectedIndex < 0 ? (KeyFixSettings.AutoUnit ? 1 : 0) : _cmbUnit.SelectedIndex;
+                _cmbUnit.Items.Clear();
+                if (ar) _cmbUnit.Items.AddRange(new object[] { "ثابت (KB/s)", "تلقائي (KB/s - MB/s)" });
+                else _cmbUnit.Items.AddRange(new object[] { "Fixed (KB/s)", "Auto (KB/s - MB/s)" });
+                _cmbUnit.SelectedIndex = Math.Max(0, Math.Min(1, unitIdx));
+            }
+            finally { _syncingUi = false; }
+
+            UpdateStatusUi();
         }
 
         protected override void SetVisibleCore(bool value)
@@ -1043,7 +1177,7 @@ namespace iBogyKeyFix
             if (showBalloon)
             {
                 _tray.ShowBalloonTip(2500, "iBOGY KeyFix v4.1",
-                    _arUi ? ("شغّال في الخلفية بدون سحب موارد — " + _shortcutLabel) : ("Running silently in tray (~0% idle CPU) — " + _shortcutLabel),
+                    KeyFixSettings.ArabicUi ? ("شغّال في الخلفية بدون استهلاك موارد — " + _shortcutLabel) : ("Running quietly in tray (~0% idle CPU) — " + _shortcutLabel),
                     ToolTipIcon.Info);
             }
         }
@@ -1085,7 +1219,7 @@ namespace iBogyKeyFix
             try { UnregisterHotKey(Handle, HOTKEY_ID); } catch { }
             uint[] mods = new uint[] { MOD_CONTROL, MOD_CONTROL | MOD_SHIFT, MOD_ALT, 0 };
             uint[] vks = new uint[] { VK_OEM_3, VK_OEM_3, VK_OEM_3, VK_PAUSE };
-            string[] names = new string[] { "Ctrl + ذ (~)", "Ctrl + Shift + ذ (~)", "Alt + ذ (~)", "Pause / Break" };
+            string[] names = new string[] { "Ctrl + ~ (ذ)", "Ctrl + Shift + ~ (ذ)", "Alt + ~ (ذ)", "Pause / Break" };
 
             int startIdx = (KeyFixSettings.HotkeyIndex >= 0 && KeyFixSettings.HotkeyIndex < mods.Length) ? KeyFixSettings.HotkeyIndex : 0;
             bool ok = RegisterHotKey(Handle, HOTKEY_ID, mods[startIdx] | MOD_NOREPEAT, vks[startIdx]);
@@ -1115,20 +1249,37 @@ namespace iBogyKeyFix
             if (!silent && ok)
             {
                 _tray.ShowBalloonTip(3000, "iBOGY KeyFix v4.1",
-                    _arUi ? ("ظلّل أي نص واضغط " + _shortcutLabel + " — يعمل بصمت (~0% معالج)") : ("Select any text and press " + _shortcutLabel + " (~0% idle CPU)"),
+                    KeyFixSettings.ArabicUi ? ("ظلّل أي نص واضغط " + _shortcutLabel + " — يعمل بصمت (~0% معالج)") : ("Select any text and press " + _shortcutLabel + " (~0% idle CPU)"),
                     ToolTipIcon.Info);
             }
         }
 
         private void UpdateStatusUi()
         {
-            if (!_enabled) { _statusBanner.BackColor = Color.FromArgb(90, 94, 106); _lblStatus.Text = "متوقف مؤقتاً  |  PAUSED"; }
-            else if (_hotkeyOk) { _statusBanner.BackColor = Color.FromArgb(24, 118, 68); _lblStatus.Text = "شغّال الآن  |  ACTIVE — " + _shortcutLabel; }
-            else { _statusBanner.BackColor = Color.FromArgb(172, 46, 46); _lblStatus.Text = "الاختصار مشغول — اختر غيره بالأسفل  |  Hotkey Busy"; }
+            bool ar = KeyFixSettings.ArabicUi;
+            if (!_enabled)
+            {
+                _statusBanner.BackColor = Color.FromArgb(90, 94, 106);
+                _lblStatus.Text = ar ? "متوقف مؤقتاً" : "PAUSED";
+            }
+            else if (_hotkeyOk)
+            {
+                _statusBanner.BackColor = Color.FromArgb(24, 118, 68);
+                _lblStatus.Text = ar ? ("شغّال الآن — \u202A" + _shortcutLabel + "\u202C") : ("ACTIVE — " + _shortcutLabel);
+            }
+            else
+            {
+                _statusBanner.BackColor = Color.FromArgb(172, 46, 46);
+                _lblStatus.Text = ar ? "الاختصار مستخدم — اختر غيره بالأسفل" : "Hotkey Busy — Pick another below";
+            }
+
+            _lblTestHint.Text = ar
+                ? ("ظلّل النص فوق واضغط " + _shortcutLabel + " لتحويله — يشتغل في أي برنامج.")
+                : ("Select the text above and press " + _shortcutLabel + " — works in any app.");
 
             _miToggle.Checked = _enabled;
-            _miToggle.Text = _arUi ? (_enabled ? ("مفعّل الآن (" + _shortcutLabel + ")") : "متوقف مؤقتاً") : (_enabled ? ("Enabled (" + _shortcutLabel + ")") : "Paused");
-            string tip = "iBOGY KeyFix v4.1 — " + (_enabled && _hotkeyOk ? _shortcutLabel : "Paused");
+            _miToggle.Text = ar ? (_enabled ? ("مفعّل الآن (" + _shortcutLabel + ")") : "متوقف مؤقتاً") : (_enabled ? ("Enabled (" + _shortcutLabel + ")") : "Paused");
+            string tip = "iBOGY KeyFix v4.1 — " + (_enabled && _hotkeyOk ? _shortcutLabel : (ar ? "متوقف" : "Paused"));
             _tray.Text = tip.Length > 63 ? tip.Substring(0, 63) : tip;
         }
 
