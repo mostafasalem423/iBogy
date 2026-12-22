@@ -4,6 +4,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Drawing;
 using System.Globalization;
 using System.IO;
@@ -130,24 +131,35 @@ namespace iBogyKeyFix
 
     public static class SpeedFormatter
     {
-        // Matches user's exact TrafficMonitor defaults: Byte unit (B), Fixed KB/s, 4-char right-aligned width, space before unit
+        // Matches user's exact TrafficMonitor defaults: Byte unit (B), Fixed KB/s, 4-char dynamic precision, space before unit
         public static string FormatSpeed(double bytesPerSec, bool autoUnit)
         {
-            if (bytesPerSec < 0) bytesPerSec = 0;
+            if (bytesPerSec < 0 || double.IsNaN(bytesPerSec) || double.IsInfinity(bytesPerSec))
+                bytesPerSec = 0;
+
             double kb = bytesPerSec / 1024.0;
+            double val;
+            string unit;
             if (!autoUnit || kb < 1024.0)
             {
-                long val = (long)Math.Round(kb);
-                string num = val.ToString(CultureInfo.InvariantCulture);
-                if (num.Length < 4) num = num.PadLeft(4, ' ');
-                return num + " KB/s";
+                val = kb;
+                unit = "KB/s";
             }
-            double mb = kb / 1024.0;
-            string mbStr = mb >= 100.0
-                ? mb.ToString("0", CultureInfo.InvariantCulture)
-                : (mb >= 10.0 ? mb.ToString("0.0", CultureInfo.InvariantCulture) : mb.ToString("0.00", CultureInfo.InvariantCulture));
-            if (mbStr.Length < 4) mbStr = mbStr.PadLeft(4, ' ');
-            return mbStr + " MB/s";
+            else
+            {
+                val = kb / 1024.0;
+                unit = "MB/s";
+            }
+
+            string num;
+            if (val < 9.995)
+                num = val.ToString("0.00", CultureInfo.InvariantCulture);
+            else if (val < 99.95)
+                num = val.ToString("0.0", CultureInfo.InvariantCulture);
+            else
+                num = Math.Round(val).ToString("0", CultureInfo.InvariantCulture);
+
+            return num + " " + unit;
         }
     }
 
@@ -340,6 +352,56 @@ namespace iBogyKeyFix
         [StructLayout(LayoutKind.Sequential)]
         private struct RECT { public int Left, Top, Right, Bottom; }
 
+        [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+        private struct MIB_IF_ROW2
+        {
+            public ulong InterfaceLuid;
+            public uint InterfaceIndex;
+            public Guid InterfaceGuid;
+            [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 257)]
+            public string Alias;
+            [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 257)]
+            public string Description;
+            public uint PhysicalAddressLength;
+            [MarshalAs(UnmanagedType.ByValArray, SizeConst = 32)]
+            public byte[] PhysicalAddress;
+            [MarshalAs(UnmanagedType.ByValArray, SizeConst = 32)]
+            public byte[] PermanentPhysicalAddress;
+            public uint Mtu;
+            public uint Type;
+            public int TunnelType;
+            public int MediaType;
+            public int PhysicalMediumType;
+            public int AccessType;
+            public int DirectionType;
+            public byte InterfaceAndOperStatusFlags;
+            public int OperStatus;
+            public int AdminStatus;
+            public int MediaConnectState;
+            public Guid NetworkGuid;
+            public int ConnectionType;
+            public ulong TransmitLinkSpeed;
+            public ulong ReceiveLinkSpeed;
+            public ulong InOctets;
+            public ulong InUcastPkts;
+            public ulong InNUcastPkts;
+            public ulong InDiscards;
+            public ulong InErrors;
+            public ulong InUnknownProtos;
+            public ulong InUcastOctets;
+            public ulong InMulticastOctets;
+            public ulong InBroadcastOctets;
+            public ulong OutOctets;
+            public ulong OutUcastPkts;
+            public ulong OutNUcastPkts;
+            public ulong OutDiscards;
+            public ulong OutErrors;
+            public ulong OutUcastOctets;
+            public ulong OutMulticastOctets;
+            public ulong OutBroadcastOctets;
+            public ulong OutQLen;
+        }
+
         [DllImport("user32.dll", CharSet = CharSet.Unicode)]
         private static extern IntPtr FindWindow(string lpClassName, string lpWindowName);
 
@@ -349,80 +411,92 @@ namespace iBogyKeyFix
         [DllImport("user32.dll")]
         private static extern bool GetWindowRect(IntPtr hwnd, out RECT lpRect);
 
-        private const int WS_EX_TOOLWINDOW = 0x00000080;
-        private const int WS_EX_NOACTIVATE = 0x08000000;
-        private static readonly Color ChromaKey = Color.FromArgb(1, 2, 3);
+        [DllImport("user32.dll", SetLastError = true)]
+        private static extern IntPtr SetParent(IntPtr hWndChild, IntPtr hWndNewParent);
 
-        private readonly Label _lblUp;
-        private readonly Label _lblDown;
+        [DllImport("user32.dll")]
+        private static extern IntPtr GetParent(IntPtr hWnd);
+
+        [DllImport("user32.dll", SetLastError = true)]
+        private static extern bool SetWindowPos(IntPtr hWnd, IntPtr hWndInsertAfter, int X, int Y, int cx, int cy, uint uFlags);
+
+        [DllImport("user32.dll", SetLastError = true)]
+        private static extern bool SetLayeredWindowAttributes(IntPtr hwnd, uint crKey, byte bAlpha, uint dwFlags);
+
+        [DllImport("iphlpapi.dll")]
+        private static extern int GetIfTable2(out IntPtr Table);
+
+        [DllImport("iphlpapi.dll")]
+        private static extern void FreeMibTable(IntPtr Memory);
+
+        private const int WS_EX_TOOLWINDOW = 0x00000080;
+        private const int WS_EX_LAYERED = 0x00080000;
+        private const int WS_EX_NOACTIVATE = 0x08000000;
+        private const uint SWP_NOACTIVATE = 0x0010;
+        private const uint SWP_SHOWWINDOW = 0x0040;
+        private const uint LWA_COLORKEY = 0x00000001;
+        private static readonly IntPtr HWND_TOP = IntPtr.Zero;
+
+        private readonly ContextMenuStrip _menu;
         private readonly ToolTip _tip;
         private readonly System.Windows.Forms.Timer _timer;
         private readonly Action _onOpenSettings;
+        private readonly Font _font;
+        private readonly Stopwatch _sw;
 
-        private long _prevSent = -1;
-        private long _prevRecv = -1;
-        private long _sessionSent = 0;
-        private long _sessionRecv = 0;
+        private Color _chromaKey;
+        private Color _textColor;
+        private string _upText = "↑: 0.00 KB/s";
+        private string _downText = "↓: 0.00 KB/s";
+
+        private bool _hasPrev = false;
+        private ulong _prevSent = 0;
+        private ulong _prevRecv = 0;
+        private ulong _sessionSent = 0;
+        private ulong _sessionRecv = 0;
         private string _activeAdapter = "Network";
-        private DateTime _lastTick = DateTime.UtcNow;
         private int _repositionCounter = 0;
 
         public TaskbarNetSpeedForm(ContextMenuStrip menu, Action onOpenSettings)
         {
+            _menu = menu;
             _onOpenSettings = onOpenSettings;
+            _font = new Font("Segoe UI", 9.0f, FontStyle.Regular);
+            _sw = new Stopwatch();
 
             FormBorderStyle = FormBorderStyle.None;
             ShowInTaskbar = false;
-            TopMost = true;
             StartPosition = FormStartPosition.Manual;
-            BackColor = ChromaKey;
-            TransparencyKey = ChromaKey;
-            Size = new Size(92, 34);
+            Size = new Size(104, 34);
             DoubleBuffered = true;
-            ContextMenuStrip = menu;
+            SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.UserPaint | ControlStyles.OptimizedDoubleBuffer, true);
 
-            Font fnt = new Font("Segoe UI", 9.0f, FontStyle.Regular);
-            Color textColor = KeyFixSettings.IsLightTaskbar() ? Color.FromArgb(24, 24, 24) : Color.White;
+            UpdateThemeColors();
+            BackColor = _chromaKey;
+            TransparencyKey = _chromaKey;
 
-            _lblUp = new Label
+            MouseUp += (s, e) =>
             {
-                Location = new Point(2, 1),
-                Size = new Size(88, 16),
-                Font = fnt,
-                ForeColor = textColor,
-                BackColor = ChromaKey,
-                TextAlign = ContentAlignment.MiddleLeft,
-                Text = "↑    0 KB/s"
+                if (e.Button == MouseButtons.Right && _menu != null)
+                    _menu.Show(Cursor.Position);
             };
-            _lblDown = new Label
+            MouseDoubleClick += (s, e) =>
             {
-                Location = new Point(2, 17),
-                Size = new Size(88, 16),
-                Font = fnt,
-                ForeColor = textColor,
-                BackColor = ChromaKey,
-                TextAlign = ContentAlignment.MiddleLeft,
-                Text = "↓    0 KB/s"
+                if (e.Button == MouseButtons.Left && _onOpenSettings != null)
+                    _onOpenSettings();
             };
-            Controls.Add(_lblUp);
-            Controls.Add(_lblDown);
-
-            EventHandler dbl = (s, e) => { if (_onOpenSettings != null) _onOpenSettings(); };
-            DoubleClick += dbl;
-            _lblUp.DoubleClick += dbl;
-            _lblDown.DoubleClick += dbl;
-            _lblUp.ContextMenuStrip = menu;
-            _lblDown.ContextMenuStrip = menu;
 
             _tip = new ToolTip { AutoPopDelay = 8000, InitialDelay = 250 };
 
             _timer = new System.Windows.Forms.Timer { Interval = 1000 };
             _timer.Tick += (s, e) => UpdateSample();
 
-            RepositionOnTaskbar();
-            SampleCounters(out _prevSent, out _prevRecv, out _activeAdapter);
-            _lastTick = DateTime.UtcNow;
-            _timer.Start();
+            ulong initSent, initRecv;
+            SampleCounters(out initSent, out initRecv, out _activeAdapter);
+            _prevSent = initSent;
+            _prevRecv = initRecv;
+            _hasPrev = true;
+            _sw.Restart();
         }
 
         protected override CreateParams CreateParams
@@ -430,20 +504,70 @@ namespace iBogyKeyFix
             get
             {
                 CreateParams cp = base.CreateParams;
-                cp.ExStyle |= WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE;
+                cp.ExStyle |= WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_LAYERED;
                 return cp;
             }
         }
 
         protected override bool ShowWithoutActivation { get { return true; } }
 
+        protected override void OnHandleCreated(EventArgs e)
+        {
+            base.OnHandleCreated(e);
+            ApplyLayeredColorKey();
+            AttachAndPositionOnTaskbar();
+        }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            using (SolidBrush bg = new SolidBrush(_chromaKey))
+            {
+                e.Graphics.FillRectangle(bg, ClientRectangle);
+            }
+            TextFormatFlags flags = TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine | TextFormatFlags.VerticalCenter;
+            TextRenderer.DrawText(e.Graphics, _upText, _font, new Rectangle(2, 0, Width - 4, 17), _textColor, _chromaKey, flags);
+            TextRenderer.DrawText(e.Graphics, _downText, _font, new Rectangle(2, 17, Width - 4, 17), _textColor, _chromaKey, flags);
+        }
+
+        private static uint ToColorRef(Color c)
+        {
+            return (uint)(c.R | (c.G << 8) | (c.B << 16));
+        }
+
+        private void UpdateThemeColors()
+        {
+            if (KeyFixSettings.IsLightTaskbar())
+            {
+                _chromaKey = Color.FromArgb(242, 242, 242);
+                _textColor = Color.FromArgb(24, 24, 24);
+            }
+            else
+            {
+                _chromaKey = Color.FromArgb(30, 30, 30);
+                _textColor = Color.FromArgb(245, 245, 245);
+            }
+        }
+
+        private void ApplyLayeredColorKey()
+        {
+            try
+            {
+                if (IsHandleCreated)
+                    SetLayeredWindowAttributes(Handle, ToColorRef(_chromaKey), 255, LWA_COLORKEY);
+            }
+            catch { }
+        }
+
         public void SetMonitorActive(bool active)
         {
             if (active)
             {
                 ApplyThemeColor();
-                RepositionOnTaskbar();
+                if (!IsHandleCreated) CreateHandle();
+                AttachAndPositionOnTaskbar();
                 Show();
+                Invalidate();
+                _sw.Restart();
                 _timer.Start();
             }
             else
@@ -455,40 +579,61 @@ namespace iBogyKeyFix
 
         public void ApplyThemeColor()
         {
-            Color textColor = KeyFixSettings.IsLightTaskbar() ? Color.FromArgb(24, 24, 24) : Color.White;
-            _lblUp.ForeColor = textColor;
-            _lblDown.ForeColor = textColor;
+            Color oldChroma = _chromaKey;
+            Color oldText = _textColor;
+            UpdateThemeColors();
+            if (_chromaKey != oldChroma || _textColor != oldText)
+            {
+                BackColor = _chromaKey;
+                TransparencyKey = _chromaKey;
+                ApplyLayeredColorKey();
+                Invalidate();
+            }
         }
 
         public void RepositionOnTaskbar()
         {
+            AttachAndPositionOnTaskbar();
+        }
+
+        private void AttachAndPositionOnTaskbar()
+        {
             try
             {
+                if (!IsHandleCreated) return;
                 IntPtr trayWnd = FindWindow("Shell_TrayWnd", null);
                 if (trayWnd == IntPtr.Zero) return;
+
+                if (GetParent(Handle) != trayWnd)
+                {
+                    SetParent(Handle, trayWnd);
+                    ApplyLayeredColorKey();
+                }
+
                 RECT trayRc;
                 if (!GetWindowRect(trayWnd, out trayRc)) return;
 
+                int barW = trayRc.Right - trayRc.Left;
                 int barH = Math.Max(28, trayRc.Bottom - trayRc.Top);
-                int y = trayRc.Top + Math.Max(0, (barH - Height) / 2);
-                int x;
+                int clientY = Math.Max(0, (barH - Height) / 2);
+                int clientX;
 
                 if (KeyFixSettings.NetMonitorLeft)
                 {
-                    x = trayRc.Left + 12;
+                    clientX = 12;
                 }
                 else
                 {
                     IntPtr notifyWnd = FindWindowEx(trayWnd, IntPtr.Zero, "TrayNotifyWnd", null);
                     RECT notifyRc;
                     if (notifyWnd != IntPtr.Zero && GetWindowRect(notifyWnd, out notifyRc) && notifyRc.Left > trayRc.Left + 120)
-                        x = notifyRc.Left - Width - 8;
+                        clientX = (notifyRc.Left - trayRc.Left) - Width - 6;
                     else
-                        x = trayRc.Right - Width - 180;
+                        clientX = barW - Width - 180;
                 }
 
-                if (Location.X != x || Location.Y != y)
-                    Location = new Point(x, y);
+                uint flags = SWP_NOACTIVATE | (KeyFixSettings.ShowNetMonitor ? SWP_SHOWWINDOW : 0u);
+                SetWindowPos(Handle, HWND_TOP, clientX, clientY, Width, Height, flags);
             }
             catch { }
         }
@@ -497,67 +642,141 @@ namespace iBogyKeyFix
         {
             try
             {
-                long sent, recv;
+                ulong sent, recv;
                 string adapter;
                 SampleCounters(out sent, out recv, out adapter);
-                DateTime now = DateTime.UtcNow;
-                double dt = (now - _lastTick).TotalSeconds;
+                double dt = _sw.Elapsed.TotalSeconds;
                 if (dt < 0.2) dt = 1.0;
-                _lastTick = now;
+                _sw.Restart();
 
-                if (_prevSent >= 0 && _prevRecv >= 0)
+                if (_hasPrev)
                 {
-                    long ds = Math.Max(0, sent - _prevSent);
-                    long dr = Math.Max(0, recv - _prevRecv);
+                    ulong ds = (sent >= _prevSent) ? (sent - _prevSent) : 0;
+                    ulong dr = (recv >= _prevRecv) ? (recv - _prevRecv) : 0;
                     _sessionSent += ds;
                     _sessionRecv += dr;
 
-                    _lblUp.Text = "↑ " + SpeedFormatter.FormatSpeed(ds / dt, KeyFixSettings.AutoUnit);
-                    _lblDown.Text = "↓ " + SpeedFormatter.FormatSpeed(dr / dt, KeyFixSettings.AutoUnit);
+                    string newUp = "↑: " + SpeedFormatter.FormatSpeed(ds / dt, KeyFixSettings.AutoUnit);
+                    string newDown = "↓: " + SpeedFormatter.FormatSpeed(dr / dt, KeyFixSettings.AutoUnit);
+                    if (newUp != _upText || newDown != _downText)
+                    {
+                        _upText = newUp;
+                        _downText = newDown;
+                        Invalidate();
+                    }
 
                     string tipText = string.Format(
                         CultureInfo.InvariantCulture,
-                        "iBOGY Net Speed\r\nAdapter: {0}\r\nTotal ↑ {1:N1} MB  |  ↓ {2:N1} MB\r\nDouble-click for settings",
+                        "iBOGY Net Speed\r\nAdapter: {0}\r\nTotal ↑: {1:N1} MB  |  ↓: {2:N1} MB\r\nDouble-click for settings",
                         adapter,
                         _sessionSent / 1048576.0,
                         _sessionRecv / 1048576.0);
-                    _tip.SetToolTip(_lblUp, tipText);
-                    _tip.SetToolTip(_lblDown, tipText);
+                    _tip.SetToolTip(this, tipText);
                 }
 
                 _prevSent = sent;
                 _prevRecv = recv;
+                _hasPrev = true;
                 _activeAdapter = adapter;
 
                 _repositionCounter++;
-                if (_repositionCounter >= 5)
+                if (_repositionCounter >= 3)
                 {
                     _repositionCounter = 0;
                     ApplyThemeColor();
-                    RepositionOnTaskbar();
+                    AttachAndPositionOnTaskbar();
                 }
             }
             catch { }
         }
 
-        private static void SampleCounters(out long totalSent, out long totalRecv, out string adapterName)
+        private static void SampleCounters(out ulong totalSent, out ulong totalRecv, out string adapterName)
         {
             totalSent = 0;
             totalRecv = 0;
             adapterName = "Disconnected";
-            long bestTraffic = -1;
+
             try
             {
+                IntPtr table;
+                int rc = GetIfTable2(out table);
+                if (rc == 0 && table != IntPtr.Zero)
+                {
+                    try
+                    {
+                        uint num = (uint)Marshal.ReadInt32(table);
+                        int rowSize = Marshal.SizeOf(typeof(MIB_IF_ROW2));
+                        IntPtr rowPtr = new IntPtr(table.ToInt64() + 8);
+
+                        bool hasHw = false;
+                        ulong hwSent = 0, hwRecv = 0, hwBest = 0;
+                        string hwName = "Network";
+
+                        ulong anySent = 0, anyRecv = 0, anyBest = 0;
+                        string anyName = "Network";
+
+                        for (uint i = 0; i < num; i++)
+                        {
+                            MIB_IF_ROW2 row = (MIB_IF_ROW2)Marshal.PtrToStructure(rowPtr, typeof(MIB_IF_ROW2));
+                            rowPtr = new IntPtr(rowPtr.ToInt64() + rowSize);
+
+                            if (row.OperStatus != 1) continue; // IfOperStatusUp
+                            if ((row.InterfaceAndOperStatusFlags & 0x02) != 0) continue; // FilterInterface
+                            if (row.Type == 24 || row.Type == 131) continue; // Loopback / Tunnel
+
+                            bool isHw = (row.InterfaceAndOperStatusFlags & 0x01) != 0;
+                            ulong traffic = row.InOctets + row.OutOctets;
+                            string name = !string.IsNullOrEmpty(row.Alias) ? row.Alias : row.Description;
+
+                            anySent += row.OutOctets;
+                            anyRecv += row.InOctets;
+                            if (traffic >= anyBest) { anyBest = traffic; anyName = name; }
+
+                            if (isHw)
+                            {
+                                hasHw = true;
+                                hwSent += row.OutOctets;
+                                hwRecv += row.InOctets;
+                                if (traffic >= hwBest) { hwBest = traffic; hwName = name; }
+                            }
+                        }
+
+                        if (hasHw)
+                        {
+                            totalSent = hwSent;
+                            totalRecv = hwRecv;
+                            adapterName = hwName;
+                        }
+                        else
+                        {
+                            totalSent = anySent;
+                            totalRecv = anyRecv;
+                            adapterName = anyName;
+                        }
+                        return;
+                    }
+                    finally
+                    {
+                        FreeMibTable(table);
+                    }
+                }
+            }
+            catch { }
+
+            // Fallback only if GetIfTable2 fails
+            try
+            {
+                ulong bestTraffic = 0;
                 foreach (NetworkInterface ni in NetworkInterface.GetAllNetworkInterfaces())
                 {
                     if (ni.OperationalStatus != OperationalStatus.Up) continue;
                     if (ni.NetworkInterfaceType == NetworkInterfaceType.Loopback || ni.NetworkInterfaceType == NetworkInterfaceType.Tunnel) continue;
                     IPv4InterfaceStatistics stats = ni.GetIPv4Statistics();
-                    long s = stats.BytesSent;
-                    long r = stats.BytesReceived;
+                    ulong s = (ulong)Math.Max(0, stats.BytesSent);
+                    ulong r = (ulong)Math.Max(0, stats.BytesReceived);
                     totalSent += s;
                     totalRecv += r;
-                    if ((s + r) > bestTraffic)
+                    if ((s + r) >= bestTraffic)
                     {
                         bestTraffic = s + r;
                         adapterName = ni.Name;
@@ -573,6 +792,7 @@ namespace iBogyKeyFix
             {
                 try { _timer.Stop(); _timer.Dispose(); } catch { }
                 try { _tip.Dispose(); } catch { }
+                try { _font.Dispose(); } catch { }
             }
             base.Dispose(disposing);
         }
@@ -764,7 +984,7 @@ namespace iBogyKeyFix
             _tray.DoubleClick += (s, e) => ShowStatusWindow();
 
             _netForm = new TaskbarNetSpeedForm(menu, ShowStatusWindow);
-            if (KeyFixSettings.ShowNetMonitor) _netForm.Show();
+            if (KeyFixSettings.ShowNetMonitor) _netForm.SetMonitorActive(true);
 
             FormClosing += (s, e) =>
             {
@@ -1127,12 +1347,23 @@ namespace iBogyKeyFix
                 if (!string.Equals(actual, cases[i, 1], StringComparison.Ordinal)) { Console.WriteLine("FAIL [" + i + "]"); failed++; }
                 else Console.WriteLine("PASS [" + i + "]: '" + cases[i, 0] + "' -> '" + actual + "'");
             }
-            string s0 = SpeedFormatter.FormatSpeed(0, false);
-            string s1 = SpeedFormatter.FormatSpeed(1240 * 1024, false);
-            if (s0 != "   0 KB/s") { Console.WriteLine("FAIL [speed0]: '" + s0 + "'"); failed++; }
-            else Console.WriteLine("PASS [speed0]: '" + s0 + "'");
-            if (s1 != "1240 KB/s") { Console.WriteLine("FAIL [speed1]: '" + s1 + "'"); failed++; }
-            else Console.WriteLine("PASS [speed1]: '" + s1 + "'");
+            string[,] speedCases = new string[,]
+            {
+                { "0",     "false", "0.00 KB/s" },
+                { "6010.88", "false", "5.87 KB/s" },
+                { "34611.2", "false", "33.8 KB/s" },
+                { "1269760", "false", "1240 KB/s" },
+                { "2621440", "true",  "2.50 MB/s" }
+            };
+            for (int i = 0; i < speedCases.GetLength(0); i++)
+            {
+                double bps = double.Parse(speedCases[i, 0], CultureInfo.InvariantCulture);
+                bool auto = bool.Parse(speedCases[i, 1]);
+                string expected = speedCases[i, 2];
+                string actual = SpeedFormatter.FormatSpeed(bps, auto);
+                if (actual != expected) { Console.WriteLine("FAIL [speed" + i + "]: expected '" + expected + "' got '" + actual + "'"); failed++; }
+                else Console.WriteLine("PASS [speed" + i + "]: '" + actual + "'");
+            }
             return failed == 0 ? 0 : 1;
         }
     }
