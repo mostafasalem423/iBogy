@@ -1166,7 +1166,7 @@ namespace iBogyAssist
                     sf.FormatFlags |= StringFormatFlags.NoWrap;
                     SizeF sz = g.MeasureString(sample, _font, new PointF(0, 0), sf);
                     int lineH = Math.Max(14, (int)Math.Ceiling(sz.Height) + 1);
-                    reqW = Math.Max(100, (int)Math.Ceiling(sz.Width) + 18);
+                    reqW = Math.Min(180, Math.Max(100, (int)Math.Ceiling(sz.Width) + 18));
                     reqH = Math.Min(Math.Max(28, barH - 2), Math.Max(28, lineH * 2 + 2));
                 }
 
@@ -1264,9 +1264,11 @@ namespace iBogyAssist
                 RECT trayRc;
                 if (!GetWindowRect(trayWnd, out trayRc)) return;
 
+                int targetW = Width;
+                int targetH = Height;
                 int barW = trayRc.Right - trayRc.Left;
                 int barH = Math.Max(28, trayRc.Bottom - trayRc.Top);
-                int clientY = Math.Max(0, (barH - Height) / 2);
+                int clientY = Math.Max(0, (barH - targetH) / 2);
                 int clientX;
 
                 if (AssistSettings.NetMonitorLeft)
@@ -1278,32 +1280,32 @@ namespace iBogyAssist
                     IntPtr notifyWnd = FindWindowEx(trayWnd, IntPtr.Zero, "TrayNotifyWnd", null);
                     RECT notifyRc;
                     if (notifyWnd != IntPtr.Zero && GetWindowRect(notifyWnd, out notifyRc) && notifyRc.Left > trayRc.Left + 120)
-                        clientX = (notifyRc.Left - trayRc.Left) - Width - 6;
+                        clientX = (notifyRc.Left - trayRc.Left) - targetW - 6;
                     else
-                        clientX = barW - Width - 180;
+                        clientX = barW - targetW - 180;
                 }
 
-                if (!force && alreadyAttached && clientX == _lastClientX && clientY == _lastClientY && Width == _lastW && Height == _lastH && IsWindowVisible(Handle))
+                if (!force && alreadyAttached && clientX == _lastClientX && clientY == _lastClientY && targetW == _lastW && targetH == _lastH && IsWindowVisible(Handle))
                     return;
 
-                bool sizeChanged = (Width != _lastW || Height != _lastH);
+                bool sizeChanged = (targetW != _lastW || targetH != _lastH);
                 _lastClientX = clientX;
                 _lastClientY = clientY;
-                _lastW = Width;
-                _lastH = Height;
+                _lastW = targetW;
+                _lastH = targetH;
                 uint flags = SWP_NOACTIVATE | (AssistSettings.ShowNetMonitor ? SWP_SHOWWINDOW : 0u);
                 if (force || !alreadyAttached || sizeChanged)
                 {
-                    // Win11 DWM layered child surface commit: brief 1px width cycle guarantees immediate compositing at all heights (7-14pt)
-                    SetWindowPos(Handle, HWND_TOP, clientX, clientY, Width + 1, Height, flags);
-                    SetWindowPos(Handle, HWND_TOP, clientX, clientY, Width, Height, flags);
+                    // Win11 DWM layered child surface commit: brief 1px width cycle using saved targetW/targetH prevents creep
+                    SetWindowPos(Handle, HWND_TOP, clientX, clientY, targetW + 1, targetH, flags);
+                    SetWindowPos(Handle, HWND_TOP, clientX, clientY, targetW, targetH, flags);
                     ApplyLayeredColorKey();
                     Invalidate();
                     Update();
                 }
                 else
                 {
-                    SetWindowPos(Handle, HWND_TOP, clientX, clientY, Width, Height, flags);
+                    SetWindowPos(Handle, HWND_TOP, clientX, clientY, targetW, targetH, flags);
                 }
             }
             catch { }
