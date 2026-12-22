@@ -2504,6 +2504,73 @@ if ($p) { Write-Output ('CUR:' + $p.Version) } else { Write-Output 'NONE' }
             return false;
         }
 
+        private static string ComputeFileSha256Hex(string filePath)
+        {
+            try
+            {
+                if (!File.Exists(filePath)) return "";
+                using (System.Security.Cryptography.SHA256 sha = System.Security.Cryptography.SHA256.Create())
+                using (FileStream fs = File.OpenRead(filePath))
+                {
+                    byte[] hash = sha.ComputeHash(fs);
+                    StringBuilder sb = new StringBuilder(hash.Length * 2);
+                    for (int i = 0; i < hash.Length; i++) sb.Append(hash[i].ToString("x2"));
+                    return sb.ToString();
+                }
+            }
+            catch { return ""; }
+        }
+
+        private static bool HasPeHeader(string filePath)
+        {
+            try
+            {
+                using (FileStream fs = File.OpenRead(filePath))
+                {
+                    if (fs.Length < 20480) return false;
+                    return fs.ReadByte() == 0x4D && fs.ReadByte() == 0x5A; // MZ
+                }
+            }
+            catch { return false; }
+        }
+
+        private static async Task<string> FetchRemoteSha256Async(string shaUrl)
+        {
+            try
+            {
+                NativeHelpers.EnableModernTls();
+                using (System.Net.Http.HttpClientHandler handler = new System.Net.Http.HttpClientHandler { AllowAutoRedirect = true })
+                using (System.Net.Http.HttpClient http = new System.Net.Http.HttpClient(handler))
+                {
+                    http.Timeout = TimeSpan.FromSeconds(6);
+                    http.DefaultRequestHeaders.UserAgent.ParseAdd("iBogy/" + AppConfig.Version);
+                    string text = await http.GetStringAsync(shaUrl);
+                    Match m = Regex.Match(text ?? "", @"\b([0-9a-fA-F]{64})\b");
+                    if (m.Success) return m.Groups[1].Value.ToLowerInvariant();
+                }
+            }
+            catch { }
+            return "";
+        }
+
+        private static void StopRunningAssistProcesses()
+        {
+            foreach (string procName in new string[] { "iBogyAssist", "iBogyKeyFix" })
+            {
+                try
+                {
+                    foreach (Process p in Process.GetProcessesByName(procName))
+                    {
+                        using (p)
+                        {
+                            try { p.Kill(); p.WaitForExit(3000); } catch { }
+                        }
+                    }
+                }
+                catch { }
+            }
+        }
+
         public static async Task<bool> InstallOrLaunchAssistAsync(AppConfig config, string appDir, bool enableStartup, bool silentTray, AppLogger logger)
         {
             string avName = "Microsoft Defender Antivirus";
@@ -2515,58 +2582,125 @@ if ($p) { Write-Output ('CUR:' + $p.Version) } else { Write-Output 'NONE' }
             {
                 string baseDir = !string.IsNullOrEmpty(appDir) ? appDir : AppDomain.CurrentDomain.BaseDirectory;
                 string targetExe = Path.Combine(baseDir, "iBogyAssist.exe");
+                string downloadsExe = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Downloads", "iBogyAssist.exe");
 
-                if (!File.Exists(targetExe) || new FileInfo(targetExe).Length <= 10240)
+                if ((!File.Exists(targetExe) || new FileInfo(targetExe).Length <= 10240)
+                    && File.Exists(downloadsExe) && new FileInfo(downloadsExe).Length > 10240)
                 {
-                    string downloadsExe = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Downloads", "iBogyAssist.exe");
-                    if (File.Exists(downloadsExe) && new FileInfo(downloadsExe).Length > 10240)
+                    targetExe = downloadsExe;
+                }
+
+                string repo = (config != null && !string.IsNullOrWhiteSpace(config.GitHubRepoUrl))
+                    ? config.GitHubRepoUrl.Trim().TrimEnd('/')
+                    : "https://github.com/mostafasalem423/iBogy";
+                string dlUrl = repo + "/releases/latest/download/iBogyAssist.exe";
+                string shaUrl = repo + "/releases/latest/download/iBogyAssist.exe.sha256";
+
+                bool hasLocal = File.Exists(targetExe) && new FileInfo(targetExe).Length > 20480;
+                string localSha = hasLocal ? ComputeFileSha256Hex(targetExe) : "";
+                string remoteSha = "";
+
+                bool online = await WaitInternetAsync(hasLocal ? 3 : 6);
+                if (online)
+                    remoteSha = await FetchRemoteSha256Async(shaUrl);
+
+                bool needDownload = !hasLocal || (!string.IsNullOrEmpty(remoteSha) && !string.Equals(localSha, remoteSha, StringComparison.OrdinalIgnoreCase));
+                if (needDownload)
+                {
+                    if (!online)
                     {
-                        targetExe = downloadsExe;
-                    }
-                    else
-                    {
-                        if (!await WaitInternetAsync(6))
+                        if (!hasLocal)
                         {
                             if (logger != null) logger.Warn("iBOGY Assist: offline and iBogyAssist.exe is not next to iBogy.exe.");
                             return false;
                         }
-                        string repo = (config != null && !string.IsNullOrWhiteSpace(config.GitHubRepoUrl))
-                            ? config.GitHubRepoUrl.Trim().TrimEnd('/')
-                            : "https://github.com/mostafasalem423/iBogy";
-                        string dlUrl = repo + "/releases/latest/download/iBogyAssist.exe";
-                        if (logger != null) logger.Info("Downloading official iBOGY Assist from GitHub Releases...");
+                    }
+                    else
+                    {
+                        if (logger != null)
+                        {
+                            if (hasLocal) logger.Info("Updating iBOGY Assist to latest version (SHA-256 mismatch)...");
+                            else logger.Info("Downloading official iBOGY Assist from GitHub Releases...");
+                        }
 
-                        bool downloaded = await OnlinePackageManager.DownloadFileAsync(dlUrl, targetExe, "", logger, "iBOGY Assist");
-                        if (downloaded && !File.Exists(targetExe))
+                        string tempNew = targetExe + ".new";
+                        bool downloaded = await OnlinePackageManager.DownloadFileAsync(dlUrl, tempNew, "", logger, "iBOGY Assist");
+                        if (downloaded && !File.Exists(tempNew))
                         {
                             if (logger != null)
                             {
                                 logger.Warn("[AV_BLOCK] Antivirus=" + avName + " | OS=" + osLabel + " | Target=iBogyAssist.exe | Reason=FileRemovedAfterDownload");
                                 logger.AddResult("iBOGY Assist", "WARN", "AV_BLOCK:" + avName + ":Removed");
                             }
-                            return false;
+                            if (!hasLocal) return false;
                         }
-                        if (!downloaded || !File.Exists(targetExe) || new FileInfo(targetExe).Length <= 10240)
+                        else if (!downloaded || !File.Exists(tempNew) || new FileInfo(tempNew).Length <= 20480)
                         {
+                            try { if (File.Exists(tempNew)) File.Delete(tempNew); } catch { }
                             try { Directory.CreateDirectory(Path.GetDirectoryName(downloadsExe)); } catch { }
-                            targetExe = downloadsExe;
-                            downloaded = await OnlinePackageManager.DownloadFileAsync(dlUrl, targetExe, "", logger, "iBOGY Assist");
+                            tempNew = downloadsExe + ".new";
+                            downloaded = await OnlinePackageManager.DownloadFileAsync(dlUrl, tempNew, "", logger, "iBOGY Assist");
+                            if (downloaded && File.Exists(tempNew)) targetExe = downloadsExe;
                         }
-                        if (!downloaded || !File.Exists(targetExe) || new FileInfo(targetExe).Length <= 10240)
+
+                        if (downloaded && File.Exists(tempNew) && HasPeHeader(tempNew))
                         {
-                            if (logger != null) logger.Warn("Could not download iBogyAssist.exe from GitHub Releases.");
-                            return false;
+                            string newSha = ComputeFileSha256Hex(tempNew);
+                            if (string.IsNullOrEmpty(remoteSha) || string.Equals(newSha, remoteSha, StringComparison.OrdinalIgnoreCase))
+                            {
+                                StopRunningAssistProcesses();
+                                bool replaced = false;
+                                for (int attempt = 0; attempt < 10; attempt++)
+                                {
+                                    try
+                                    {
+                                        File.Copy(tempNew, targetExe, true);
+                                        replaced = true;
+                                        break;
+                                    }
+                                    catch { System.Threading.Thread.Sleep(250); }
+                                }
+                                try { if (File.Exists(tempNew)) File.Delete(tempNew); } catch { }
+                                if (replaced)
+                                {
+                                    hasLocal = true;
+                                    localSha = newSha;
+                                    if (logger != null) logger.Ok("Updated iBOGY Assist to latest verified build (SHA256=" + (newSha.Length >= 8 ? newSha.Substring(0, 8) : newSha) + ").");
+                                }
+                                else if (logger != null) logger.Warn("Could not overwrite running iBogyAssist.exe — launching existing copy.");
+                            }
+                            else
+                            {
+                                try { if (File.Exists(tempNew)) File.Delete(tempNew); } catch { }
+                                if (logger != null) logger.Warn("iBOGY Assist download SHA-256 mismatch — keeping existing file.");
+                            }
+                        }
+                        else
+                        {
+                            try { if (File.Exists(tempNew)) File.Delete(tempNew); } catch { }
+                            if (!hasLocal)
+                            {
+                                if (logger != null) logger.Warn("Could not download iBogyAssist.exe from GitHub Releases.");
+                                return false;
+                            }
                         }
                     }
                 }
 
+                if (!File.Exists(targetExe)) return false;
+                if (string.IsNullOrEmpty(localSha)) localSha = ComputeFileSha256Hex(targetExe);
+                string shortSha = localSha.Length >= 8 ? localSha.Substring(0, 8) : "unknown";
+                string fileVer = "";
+                try { fileVer = FileVersionInfo.GetVersionInfo(targetExe).FileVersion ?? ""; } catch { }
+
+                StopRunningAssistProcesses();
                 string launchArgs = enableStartup ? "--autostart-on" : "";
                 if (silentTray) launchArgs = (launchArgs + " --silent").Trim();
                 Process.Start(new ProcessStartInfo(targetExe, launchArgs) { UseShellExecute = true });
                 if (logger != null)
                 {
-                    logger.Ok("iBOGY Assist (Keyboard Fixer & Taskbar Net Speed) is active in System Tray" + (enableStartup ? " + auto-starts with Windows." : "."));
-                    logger.AddResult("iBOGY Assist", "OK", enableStartup ? "Active + Auto-Start" : "Active in Tray");
+                    logger.Ok("iBOGY Assist (v" + fileVer + ", SHA256=" + shortSha + ") is active in System Tray" + (enableStartup ? " + auto-starts with Windows." : "."));
+                    logger.AddResult("iBOGY Assist", "OK", "Active v" + fileVer + " (" + shortSha + ")");
                 }
                 return true;
             }

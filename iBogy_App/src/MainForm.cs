@@ -1845,8 +1845,8 @@ namespace iBogy
                 if (ok)
                 {
                     ShowMsg(
-                        "iBOGY Assist (v4.1) is now active in your System Tray!\r\n\r\n- Select any mistyped Arabic/English text and press Ctrl + ~ (next to 1) to convert it instantly.\r\n- View live Internet speed right on your taskbar (left or right side).\r\n- Right-click the tray icon anytime for Settings, Updates, or Report a Problem.",
-                        "تم تشغيل أداة iBOGY Assist (v4.1) جنب الساعة بنجاح!\r\n\r\n• ظلّل أي نص مكتوب بلغة معكوسة واضغط Ctrl + ذ (جنب رقم 1) لتحويله فوراً.\r\n• شاهد سرعة الإنترنت مباشرة في شريط المهام.\r\n• اضغط كليك يمين على الأيقونة جنب الساعة في أي وقت لفتح الإعدادات أو التحديث أو الإبلاغ عن مشكلة.",
+                        "iBOGY Assist (v" + AppConfig.Version + ") is now active in your System Tray!\r\n\r\n- Select any mistyped Arabic/English text and press Ctrl + ~ (next to 1) to convert it instantly.\r\n- View live Internet speed right on your taskbar (left or right side).\r\n- Right-click the tray icon anytime for Settings, Updates, or Report a Problem.",
+                        "تم تشغيل أداة iBOGY Assist (v" + AppConfig.Version + ") جنب الساعة بنجاح!\r\n\r\n• ظلّل أي نص مكتوب بلغة معكوسة واضغط Ctrl + ذ (جنب رقم 1) لتحويله فوراً.\r\n• شاهد سرعة الإنترنت مباشرة في شريط المهام.\r\n• اضغط كليك يمين على الأيقونة جنب الساعة في أي وقت لفتح الإعدادات أو التحديث أو الإبلاغ عن مشكلة.",
                         "iBOGY Assist Active", "iBOGY Assist جاهز", MessageBoxButtons.OK, MessageBoxIcon.Information);
                 }
             };

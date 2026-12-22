@@ -1,4 +1,4 @@
-// iBOGY Assist — Everyday Keyboard Fixer & Taskbar Net Speed Monitor (iBogyAssist.exe) — v4.1
+// iBOGY Assist — Everyday Keyboard Fixer & Taskbar Net Speed Monitor (iBogyAssist.exe) — v4.1.1
 // GNU General Public License v3.0 (GPL-3.0)
 // Copyright (C) 2026 Mostafa Salem (BOGY)
 
@@ -14,6 +14,7 @@ using System.Net.Http;
 using System.Net.NetworkInformation;
 using System.Reflection;
 using System.Runtime.InteropServices;
+using System.Security.Cryptography;
 using System.Text;
 using System.Text.RegularExpressions;
 using System.Threading;
@@ -30,9 +31,9 @@ using Microsoft.Win32;
 [assembly: AssemblyCopyright("Copyright (C) 2026 Mostafa Salem (BOGY) - GPL-3.0")]
 [assembly: AssemblyTrademark("iBOGY")]
 [assembly: ComVisible(false)]
-[assembly: AssemblyVersion("4.1.0.0")]
-[assembly: AssemblyFileVersion("4.1.0.0")]
-[assembly: AssemblyInformationalVersion("4.1")]
+[assembly: AssemblyVersion("4.1.1.0")]
+[assembly: AssemblyFileVersion("4.1.1.0")]
+[assembly: AssemblyInformationalVersion("4.1.1")]
 
 namespace iBogyAssist
 {
@@ -57,7 +58,7 @@ namespace iBogyAssist
 
     internal static class AssistSettings
     {
-        public const string Version = "4.1";
+        public const string Version = "4.1.1";
         public const string GitHubRepoUrl = "https://github.com/mostafasalem423/iBogy";
         public const string LogUploadUrl = "https://script.google.com/macros/s/AKfycbxQ2iq3-HJEpDz8C3zEyPkQostZsDqOCvLciK6_LJRDAT9TxTQGOHvsJ23cXqFjI4O5/exec";
         public const string LogUploadToken = "iBogy-Beta-2026";
@@ -474,6 +475,155 @@ namespace iBogyAssist
                     string body = await resp.Content.ReadAsStringAsync();
                     return resp.IsSuccessStatusCode && body != null && body.IndexOf("\"ok\":true", StringComparison.OrdinalIgnoreCase) >= 0;
                 }
+            }
+        }
+
+        public class AssistUpdateInfo
+        {
+            public bool Success = false;
+            public bool UpdateAvailable = false;
+            public string LatestTag = "";
+            public string RemoteSha256 = "";
+            public string DownloadUrl = "";
+            public string ReleasePageUrl = AssistSettings.GitHubRepoUrl + "/releases/latest";
+        }
+
+        public static string ComputeFileSha256(string filePath)
+        {
+            try
+            {
+                if (!File.Exists(filePath)) return "";
+                using (SHA256 sha = SHA256.Create())
+                using (FileStream fs = File.OpenRead(filePath))
+                {
+                    byte[] hash = sha.ComputeHash(fs);
+                    StringBuilder sb = new StringBuilder(hash.Length * 2);
+                    for (int i = 0; i < hash.Length; i++) sb.Append(hash[i].ToString("x2"));
+                    return sb.ToString();
+                }
+            }
+            catch { return ""; }
+        }
+
+        public static bool HasPeHeader(string filePath)
+        {
+            try
+            {
+                using (FileStream fs = File.OpenRead(filePath))
+                {
+                    if (fs.Length < 20480) return false;
+                    return fs.ReadByte() == 0x4D && fs.ReadByte() == 0x5A;
+                }
+            }
+            catch { return false; }
+        }
+
+        private static string TryProbeLatestTagViaRedirect()
+        {
+            try
+            {
+                EnableModernTls();
+                HttpWebRequest req = (HttpWebRequest)WebRequest.Create(AssistSettings.GitHubRepoUrl + "/releases/latest");
+                req.Method = "GET";
+                req.AllowAutoRedirect = false;
+                req.Timeout = 10000;
+                req.ReadWriteTimeout = 10000;
+                req.UserAgent = "iBogyAssist/" + AssistSettings.Version;
+                using (HttpWebResponse resp = (HttpWebResponse)req.GetResponse())
+                {
+                    string loc = resp.Headers["Location"];
+                    if (string.IsNullOrWhiteSpace(loc) && resp.ResponseUri != null) loc = resp.ResponseUri.AbsoluteUri;
+                    if (!string.IsNullOrWhiteSpace(loc))
+                    {
+                        Match m = Regex.Match(loc, @"/releases/tag/([^/?#]+)", RegexOptions.IgnoreCase);
+                        if (m.Success) return Uri.UnescapeDataString(m.Groups[1].Value.Trim());
+                    }
+                }
+            }
+            catch { }
+            return "";
+        }
+
+        public static async Task<AssistUpdateInfo> CheckUpdateStatusAsync()
+        {
+            AssistUpdateInfo info = new AssistUpdateInfo();
+            EnableModernTls();
+
+            string latestTag = await Task.Run(() => TryProbeLatestTagViaRedirect());
+            if (string.IsNullOrWhiteSpace(latestTag))
+            {
+                try { latestTag = await FetchLatestReleaseVersionAsync(); } catch { }
+            }
+
+            string remoteSha = "";
+            string shaUrl = AssistSettings.GitHubRepoUrl + "/releases/latest/download/iBogyAssist.exe.sha256";
+            try
+            {
+                using (HttpClientHandler handler = new HttpClientHandler { AllowAutoRedirect = true })
+                using (HttpClient http = new HttpClient(handler))
+                {
+                    http.Timeout = TimeSpan.FromSeconds(8);
+                    http.DefaultRequestHeaders.UserAgent.ParseAdd("iBogyAssist/" + AssistSettings.Version);
+                    string txt = await http.GetStringAsync(shaUrl);
+                    Match m = Regex.Match(txt ?? "", @"\b([0-9a-fA-F]{64})\b");
+                    if (m.Success) remoteSha = m.Groups[1].Value.ToLowerInvariant();
+                }
+            }
+            catch { }
+
+            if (string.IsNullOrWhiteSpace(latestTag) && string.IsNullOrWhiteSpace(remoteSha))
+                return info;
+
+            string localSha = ComputeFileSha256(Application.ExecutablePath);
+            bool newerVer = !string.IsNullOrWhiteSpace(latestTag) && IsVersionNewer(latestTag, AssistSettings.Version);
+            bool newerSha = !string.IsNullOrWhiteSpace(remoteSha) && !string.IsNullOrWhiteSpace(localSha)
+                && !string.Equals(remoteSha, localSha, StringComparison.OrdinalIgnoreCase);
+
+            info.Success = true;
+            info.LatestTag = string.IsNullOrWhiteSpace(latestTag) ? ("v" + AssistSettings.Version) : latestTag;
+            info.RemoteSha256 = remoteSha;
+            info.DownloadUrl = AssistSettings.GitHubRepoUrl + "/releases/latest/download/iBogyAssist.exe";
+            info.ReleasePageUrl = AssistSettings.GitHubRepoUrl + "/releases/latest";
+            info.UpdateAvailable = newerVer || newerSha;
+            return info;
+        }
+
+        public static async Task<bool> DownloadVerifiedUpdateAsync(string downloadUrl, string expectedSha256, string destPath)
+        {
+            EnableModernTls();
+            try
+            {
+                using (HttpClientHandler handler = new HttpClientHandler { AllowAutoRedirect = true })
+                using (HttpClient http = new HttpClient(handler))
+                {
+                    http.Timeout = TimeSpan.FromSeconds(45);
+                    http.DefaultRequestHeaders.UserAgent.ParseAdd("iBogyAssist/" + AssistSettings.Version);
+                    byte[] data = await http.GetByteArrayAsync(downloadUrl);
+                    if (data == null || data.Length < 20480) return false;
+                    File.WriteAllBytes(destPath, data);
+                }
+
+                if (!HasPeHeader(destPath))
+                {
+                    try { File.Delete(destPath); } catch { }
+                    return false;
+                }
+
+                if (!string.IsNullOrWhiteSpace(expectedSha256))
+                {
+                    string actual = ComputeFileSha256(destPath);
+                    if (!string.Equals(actual, expectedSha256, StringComparison.OrdinalIgnoreCase))
+                    {
+                        try { File.Delete(destPath); } catch { }
+                        return false;
+                    }
+                }
+                return true;
+            }
+            catch
+            {
+                try { if (File.Exists(destPath)) File.Delete(destPath); } catch { }
+                return false;
             }
         }
 
@@ -1497,9 +1647,13 @@ namespace iBogyAssist
         private readonly TextBox _txtTest;
         private readonly TaskbarNetSpeedForm _netForm;
 
-        private bool _allowShow, _exiting = false, _enabled = true, _busy = false, _hotkeyOk = false, _syncingUi = false;
+        private bool _allowShow, _exiting = false, _enabled = true, _busy = false, _hotkeyOk = false, _syncingUi = false, _checkingUpdate = false;
         private uint _activeVk = VK_OEM_3;
         private string _shortcutLabel = "Ctrl + ~ (ذ)";
+        private string _notifiedUpdateKey = "";
+        private AssistDiagnostics.AssistUpdateInfo _pendingUpdate = null;
+        private readonly System.Windows.Forms.Timer _updateStartupTimer;
+        private readonly System.Windows.Forms.Timer _updatePeriodicTimer;
         private readonly bool _silentStart;
 
         public AssistTrayWindow(bool silentStart, bool isFirstRun)
@@ -1559,7 +1713,7 @@ namespace iBogyAssist
 
             _btnUpdate = MakeBtn("", 320, 20, 84, 34, AssistTheme.SlateBtn);
             _btnUpdate.Font = new Font("Segoe UI Semibold", 8.8f);
-            _btnUpdate.Click += async (s, e) => await CheckForUpdatesAsync();
+            _btnUpdate.Click += async (s, e) => await CheckForUpdatesAsync(false);
 
             _btnLang = MakeBtn("العربية", 412, 20, 88, 34, AssistTheme.Teal);
             _btnLang.Font = new Font("Segoe UI Semibold", 9.2f, FontStyle.Bold);
@@ -1792,7 +1946,7 @@ namespace iBogyAssist
             _miNetMon = new ToolStripMenuItem("", null, (s, e) => { AssistSettings.ShowNetMonitor = !AssistSettings.ShowNetMonitor; AssistSettings.Save(); if (_netForm != null) _netForm.SetMonitorActive(AssistSettings.ShowNetMonitor); SyncCheckStates(); }) { Checked = AssistSettings.ShowNetMonitor };
             _miNetLeft = new ToolStripMenuItem("", null, (s, e) => { AssistSettings.NetMonitorLeft = !AssistSettings.NetMonitorLeft; AssistSettings.Save(); if (_netForm != null) _netForm.RepositionOnTaskbar(); SyncCheckStates(); }) { Checked = AssistSettings.NetMonitorLeft };
             _miStartup = new ToolStripMenuItem("", null, (s, e) => { SetStartupEnabled(!IsStartupEnabled()); SyncCheckStates(); }) { Checked = IsStartupEnabled() };
-            _miUpdate = new ToolStripMenuItem("", null, async (s, e) => await CheckForUpdatesAsync());
+            _miUpdate = new ToolStripMenuItem("", null, async (s, e) => await CheckForUpdatesAsync(false));
             _miReport = new ToolStripMenuItem("", null, (s, e) => OpenReportDialog("USER_REPORT", ""));
             _miLang = new ToolStripMenuItem("", null, (s, e) => ToggleLanguage());
             _miExit = new ToolStripMenuItem("", null, (s, e) => ExitCleanly());
@@ -1815,9 +1969,27 @@ namespace iBogyAssist
 
             _tray = new NotifyIcon { Icon = appIcon, ContextMenuStrip = _menu, Visible = true };
             _tray.DoubleClick += (s, e) => ShowStatusWindow();
+            _tray.BalloonTipClicked += async (s, e) =>
+            {
+                if (_pendingUpdate != null && _pendingUpdate.UpdateAvailable)
+                    await CheckForUpdatesAsync(false);
+            };
 
             _netForm = new TaskbarNetSpeedForm(_menu, ShowStatusWindow);
             if (AssistSettings.ShowNetMonitor) _netForm.SetMonitorActive(true);
+
+            // Auto-check updates 12s after startup + every 4 hours quietly in the background
+            _updateStartupTimer = new System.Windows.Forms.Timer { Interval = 12000 };
+            _updateStartupTimer.Tick += async (s, e) =>
+            {
+                _updateStartupTimer.Stop();
+                await CheckForUpdatesAsync(true);
+            };
+            _updateStartupTimer.Start();
+
+            _updatePeriodicTimer = new System.Windows.Forms.Timer { Interval = 4 * 60 * 60 * 1000 };
+            _updatePeriodicTimer.Tick += async (s, e) => await CheckForUpdatesAsync(true);
+            _updatePeriodicTimer.Start();
 
             ApplyLanguage();
 
@@ -1831,6 +2003,8 @@ namespace iBogyAssist
             };
             FormClosed += (s, e) =>
             {
+                try { _updateStartupTimer.Stop(); _updateStartupTimer.Dispose(); } catch { }
+                try { _updatePeriodicTimer.Stop(); _updatePeriodicTimer.Dispose(); } catch { }
                 try { UnregisterHotKey(Handle, HOTKEY_ID); } catch { }
                 try { _netForm.Close(); _netForm.Dispose(); } catch { }
                 _tray.Visible = false;
@@ -1885,38 +2059,112 @@ namespace iBogyAssist
                 dlg.ShowDialog(Visible ? (IWin32Window)this : null);
         }
 
-        private async Task CheckForUpdatesAsync()
+        private void RefreshUpdateButtonUi()
         {
             bool ar = AssistSettings.ArabicUi;
-            _btnUpdate.Enabled = false;
+            if (_pendingUpdate != null && _pendingUpdate.UpdateAvailable)
+            {
+                _btnUpdate.BackColor = AssistTheme.Orange;
+                _btnUpdate.Text = ar ? "تحديث!" : "Update!";
+                _miUpdate.Text = ar ? ("يتوفر تحديث جديد (" + _pendingUpdate.LatestTag + ")...") : ("Update Available (" + _pendingUpdate.LatestTag + ")...");
+            }
+            else
+            {
+                _btnUpdate.BackColor = AssistTheme.SlateBtn;
+                _btnUpdate.Text = ar ? "تحديث" : "Update";
+                _miUpdate.Text = ar ? "التحقق من التحديثات..." : "Check for Updates...";
+            }
+        }
+
+        private async Task CheckForUpdatesAsync(bool silent)
+        {
+            if (_checkingUpdate) return;
+            _checkingUpdate = true;
+            bool ar = AssistSettings.ArabicUi;
+            if (!silent) _btnUpdate.Enabled = false;
             try
             {
-                string latest = await AssistDiagnostics.FetchLatestReleaseVersionAsync();
-                if (string.IsNullOrWhiteSpace(latest))
+                AssistDiagnostics.AssistUpdateInfo info = await AssistDiagnostics.CheckUpdateStatusAsync();
+                if (!info.Success)
                 {
-                    MessageBox.Show(ar ? "تعذّر التحقق من التحديثات الآن." : "Could not check for updates right now.", "iBOGY Assist", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                    if (!silent)
+                        MessageBox.Show(ar ? "تعذّر التحقق من التحديثات الآن. تأكد من الإنترنت." : "Could not check for updates right now. Please check your internet connection.", "iBOGY Assist", MessageBoxButtons.OK, MessageBoxIcon.Information);
                     return;
                 }
-                if (AssistDiagnostics.IsVersionNewer(latest, AssistSettings.Version))
+
+                if (info.UpdateAvailable)
                 {
+                    _pendingUpdate = info;
+                    RefreshUpdateButtonUi();
+                    string key = info.LatestTag + "|" + info.RemoteSha256;
+
+                    if (silent)
+                    {
+                        if (!string.Equals(_notifiedUpdateKey, key, StringComparison.OrdinalIgnoreCase))
+                        {
+                            _notifiedUpdateKey = key;
+                            _tray.ShowBalloonTip(6000, "iBOGY Assist",
+                                ar ? ("يتوفر تحديث جديد (" + info.LatestTag + ") — اضغط هنا للتثبيت الآن.") : ("New update available (" + info.LatestTag + ") — click here to install now."),
+                                ToolTipIcon.Info);
+                        }
+                        return;
+                    }
+
                     DialogResult dr = MessageBox.Show(
-                        ar ? ("يتوفر إصدار جديد: " + latest + "\r\nهل تريد فتح صفحة التحميل على GitHub؟") : ("A new version is available: " + latest + "\r\nOpen the GitHub Releases page?"),
-                        "iBOGY Assist", MessageBoxButtons.YesNo, MessageBoxIcon.Information);
+                        ar
+                            ? ("يتوفر إصدار جديد من iBOGY Assist (" + info.LatestTag + ").\r\nهل تريد تحميله وتثبيته الآن تلقائياً؟")
+                            : ("A new iBOGY Assist update is available (" + info.LatestTag + ").\r\nDownload and install it automatically now?"),
+                        "iBOGY Assist Update", MessageBoxButtons.YesNo, MessageBoxIcon.Information);
+
                     if (dr == DialogResult.Yes)
-                        Process.Start(new ProcessStartInfo(AssistSettings.GitHubRepoUrl + "/releases/latest") { UseShellExecute = true });
+                    {
+                        string curExe = Application.ExecutablePath;
+                        string dir = Path.GetDirectoryName(curExe) ?? Environment.CurrentDirectory;
+                        string tempUpdateExe = Path.Combine(dir, "iBogyAssist_update.exe");
+                        bool ok = await AssistDiagnostics.DownloadVerifiedUpdateAsync(info.DownloadUrl, info.RemoteSha256, tempUpdateExe);
+                        if (!ok)
+                        {
+                            DialogResult openWeb = MessageBox.Show(
+                                ar ? "تعذّر التحميل التلقائي. هل تريد فتح صفحة التحديث على GitHub؟" : "Automatic download failed. Open the GitHub Releases page instead?",
+                                "iBOGY Assist", MessageBoxButtons.YesNo, MessageBoxIcon.Warning);
+                            if (openWeb == DialogResult.Yes)
+                                Process.Start(new ProcessStartInfo(info.ReleasePageUrl) { UseShellExecute = true });
+                            return;
+                        }
+
+                        int myPid = Process.GetCurrentProcess().Id;
+                        string args = "--apply-update \"" + curExe + "\" --wait-pid " + myPid + (Visible ? "" : " --silent");
+                        _exiting = true;
+                        try { UnregisterHotKey(Handle, HOTKEY_ID); } catch { }
+                        try { _netForm.Close(); _netForm.Dispose(); } catch { }
+                        _tray.Visible = false;
+                        AssistProgram.ReleaseSingleInstanceMutex();
+                        Process.Start(new ProcessStartInfo(tempUpdateExe, args) { UseShellExecute = true });
+                        Application.Exit();
+                    }
                 }
                 else
                 {
-                    MessageBox.Show(
-                        ar ? ("أنت تستخدم أحدث إصدار بالفعل (v" + AssistSettings.Version + ").") : ("You are already on the latest version (v" + AssistSettings.Version + ")."),
-                        "iBOGY Assist", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                    _pendingUpdate = null;
+                    RefreshUpdateButtonUi();
+                    if (!silent)
+                    {
+                        MessageBox.Show(
+                            ar ? ("أنت تستخدم أحدث إصدار بالفعل (v" + AssistSettings.Version + ").") : ("You are already on the latest version (v" + AssistSettings.Version + ")."),
+                            "iBOGY Assist", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                    }
                 }
             }
             catch
             {
-                MessageBox.Show(ar ? "تعذّر الاتصال بـ GitHub. تأكد من الإنترنت." : "Could not reach GitHub. Please check your internet connection.", "iBOGY Assist", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                if (!silent)
+                    MessageBox.Show(ar ? "تعذّر الاتصال بـ GitHub. تأكد من الإنترنت." : "Could not reach GitHub. Please check your internet connection.", "iBOGY Assist", MessageBoxButtons.OK, MessageBoxIcon.Warning);
             }
-            finally { if (!IsDisposed) _btnUpdate.Enabled = true; }
+            finally
+            {
+                _checkingUpdate = false;
+                if (!silent && !IsDisposed) _btnUpdate.Enabled = true;
+            }
         }
 
         private bool PickCustomNetColor()
@@ -2084,6 +2332,7 @@ namespace iBogyAssist
                 _lblUnit.TextAlign = ContentAlignment.MiddleRight;
             }
             UpdateStatusUi();
+            RefreshUpdateButtonUi();
         }
 
         protected override void SetVisibleCore(bool value)
@@ -2200,6 +2449,7 @@ namespace iBogyAssist
             }
 
             UpdateStatusUi();
+            RefreshUpdateButtonUi();
             if (!silent && ok)
             {
                 _tray.ShowBalloonTip(3000, "iBOGY Assist v" + AssistSettings.Version,
@@ -2433,35 +2683,126 @@ namespace iBogyAssist
 
     internal static class AssistProgram
     {
+        private static Mutex _singleMutex;
+        private static bool _ownsMutex = false;
+
+        public static void ReleaseSingleInstanceMutex()
+        {
+            try
+            {
+                if (_singleMutex != null)
+                {
+                    if (_ownsMutex) { try { _singleMutex.ReleaseMutex(); } catch { } _ownsMutex = false; }
+                    try { _singleMutex.Dispose(); } catch { }
+                    _singleMutex = null;
+                }
+            }
+            catch { }
+        }
+
+        private static void WaitForPidExit(int pid)
+        {
+            if (pid <= 0) return;
+            try
+            {
+                using (Process p = Process.GetProcessById(pid))
+                    if (!p.HasExited) p.WaitForExit(8000);
+            }
+            catch { }
+        }
+
+        private static void CleanupTempExe(string tempPath)
+        {
+            if (string.IsNullOrWhiteSpace(tempPath)) return;
+            try
+            {
+                string fullOld = Path.GetFullPath(tempPath.Trim().Trim('"'));
+                string fullCur = Path.GetFullPath(Application.ExecutablePath);
+                if (string.Equals(fullOld, fullCur, StringComparison.OrdinalIgnoreCase)) return;
+                string fn = Path.GetFileName(fullOld) ?? "";
+                if (!fn.StartsWith("iBogyAssist", StringComparison.OrdinalIgnoreCase) || !fn.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)) return;
+                for (int i = 0; i < 12; i++)
+                {
+                    if (!File.Exists(fullOld)) break;
+                    try { File.Delete(fullOld); break; } catch { Thread.Sleep(250); }
+                }
+            }
+            catch { }
+        }
+
         [STAThread]
         private static int Main(string[] args)
         {
             bool silent = false, enableAutostart = false, selfTest = false;
+            string applyTarget = "", cleanupTemp = "";
+            int waitPid = 0;
             if (args != null)
             {
-                foreach (string a in args)
+                for (int i = 0; i < args.Length; i++)
                 {
+                    string a = args[i] ?? "";
                     if (string.Equals(a, "--silent", StringComparison.OrdinalIgnoreCase)) silent = true;
                     else if (string.Equals(a, "--autostart-on", StringComparison.OrdinalIgnoreCase)) enableAutostart = true;
                     else if (string.Equals(a, "--autostart-off", StringComparison.OrdinalIgnoreCase)) { AssistTrayWindow.SetStartupEnabled(false); return 0; }
                     else if (string.Equals(a, "--self-test", StringComparison.OrdinalIgnoreCase)) selfTest = true;
+                    else if (string.Equals(a, "--apply-update", StringComparison.OrdinalIgnoreCase) && i + 1 < args.Length) applyTarget = args[++i];
+                    else if (string.Equals(a, "--cleanup-temp", StringComparison.OrdinalIgnoreCase) && i + 1 < args.Length) cleanupTemp = args[++i];
+                    else if (string.Equals(a, "--wait-pid", StringComparison.OrdinalIgnoreCase) && i + 1 < args.Length) { int wp; if (int.TryParse(args[++i], out wp)) waitPid = wp; }
                 }
             }
             if (selfTest) return RunSelfTests();
+
+            // Pure-C# self-updater helper mode (replaces target EXE & relaunches cleanly without batch scripts)
+            if (!string.IsNullOrWhiteSpace(applyTarget))
+            {
+                WaitForPidExit(waitPid);
+                string srcExe = Application.ExecutablePath;
+                bool copied = false;
+                for (int attempt = 0; attempt < 12; attempt++)
+                {
+                    try
+                    {
+                        File.Copy(srcExe, applyTarget, true);
+                        copied = true;
+                        break;
+                    }
+                    catch { Thread.Sleep(250); }
+                }
+                if (copied)
+                {
+                    string nextArgs = "--cleanup-temp \"" + srcExe + "\"" + (silent ? " --silent" : "");
+                    try { Process.Start(new ProcessStartInfo(applyTarget, nextArgs) { UseShellExecute = true }); } catch { }
+                    return 0;
+                }
+                return 1;
+            }
+
+            if (!string.IsNullOrWhiteSpace(cleanupTemp))
+                CleanupTempExe(cleanupTemp);
 
             bool isFirstRun;
             AssistSettings.Load(out isFirstRun);
             if (enableAutostart) AssistTrayWindow.SetStartupEnabled(true);
 
-            bool createdNew;
-            using (Mutex mtx = new Mutex(true, @"Local\iBogyAssist_SingleInstance_v41", out createdNew))
+            bool createdNew = false;
+            int tries = !string.IsNullOrWhiteSpace(cleanupTemp) ? 16 : 1;
+            for (int t = 0; t < tries; t++)
             {
-                if (!createdNew)
-                {
-                    if (!silent) AssistTrayWindow.BroadcastShowExisting();
-                    return 0;
-                }
+                bool isNew = false;
+                Mutex m = new Mutex(true, @"Local\iBogyAssist_SingleInstance_v41", out isNew);
+                if (isNew) { _singleMutex = m; _ownsMutex = true; createdNew = true; break; }
+                try { m.Dispose(); } catch { }
+                if (t + 1 < tries) Thread.Sleep(250);
+            }
 
+            if (!createdNew)
+            {
+                if (!silent) AssistTrayWindow.BroadcastShowExisting();
+                return 0;
+            }
+
+            try
+            {
                 Application.EnableVisualStyles();
                 Application.SetCompatibleTextRenderingDefault(false);
                 Application.SetUnhandledExceptionMode(UnhandledExceptionMode.CatchException);
@@ -2493,6 +2834,10 @@ namespace iBogyAssist
 
                 Application.Run(new AssistTrayWindow(silent, isFirstRun));
                 return 0;
+            }
+            finally
+            {
+                ReleaseSingleInstanceMutex();
             }
         }
 
