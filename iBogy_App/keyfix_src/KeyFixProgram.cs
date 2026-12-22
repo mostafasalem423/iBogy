@@ -419,7 +419,10 @@ namespace iBogyKeyFix
         private static extern IntPtr SetParent(IntPtr hWndChild, IntPtr hWndNewParent);
 
         [DllImport("user32.dll")]
-        private static extern IntPtr GetParent(IntPtr hWnd);
+        private static extern IntPtr GetAncestor(IntPtr hwnd, uint gaFlags);
+
+        [DllImport("user32.dll")]
+        private static extern bool IsWindowVisible(IntPtr hWnd);
 
         [DllImport("user32.dll", SetLastError = true)]
         private static extern bool SetWindowPos(IntPtr hWnd, IntPtr hWndInsertAfter, int X, int Y, int cx, int cy, uint uFlags);
@@ -439,6 +442,7 @@ namespace iBogyKeyFix
         private const uint SWP_NOACTIVATE = 0x0010;
         private const uint SWP_SHOWWINDOW = 0x0040;
         private const uint LWA_COLORKEY = 0x00000001;
+        private const uint GA_PARENT = 1;
         private static readonly IntPtr HWND_TOP = IntPtr.Zero;
 
         private readonly ContextMenuStrip _menu;
@@ -460,6 +464,10 @@ namespace iBogyKeyFix
         private ulong _sessionRecv = 0;
         private string _activeAdapter = "Network";
         private int _repositionCounter = 0;
+        private int _lastClientX = int.MinValue;
+        private int _lastClientY = int.MinValue;
+        private string _cachedTipText = "";
+        private string _lastTipText = "";
 
         public TaskbarNetSpeedForm(ContextMenuStrip menu, Action onOpenSettings)
         {
@@ -491,6 +499,14 @@ namespace iBogyKeyFix
             };
 
             _tip = new ToolTip { AutoPopDelay = 8000, InitialDelay = 250 };
+            MouseEnter += (s, e) =>
+            {
+                if (!string.IsNullOrEmpty(_cachedTipText) && _cachedTipText != _lastTipText)
+                {
+                    _lastTipText = _cachedTipText;
+                    _tip.SetToolTip(this, _cachedTipText);
+                }
+            };
 
             _timer = new System.Windows.Forms.Timer { Interval = 1000 };
             _timer.Tick += (s, e) => UpdateSample();
@@ -519,7 +535,7 @@ namespace iBogyKeyFix
         {
             base.OnHandleCreated(e);
             ApplyLayeredColorKey();
-            AttachAndPositionOnTaskbar();
+            AttachAndPositionOnTaskbar(true);
         }
 
         protected override void OnPaint(PaintEventArgs e)
@@ -568,7 +584,7 @@ namespace iBogyKeyFix
             {
                 ApplyThemeColor();
                 if (!IsHandleCreated) CreateHandle();
-                AttachAndPositionOnTaskbar();
+                AttachAndPositionOnTaskbar(true);
                 Show();
                 Invalidate();
                 _sw.Restart();
@@ -597,18 +613,21 @@ namespace iBogyKeyFix
 
         public void RepositionOnTaskbar()
         {
-            AttachAndPositionOnTaskbar();
+            AttachAndPositionOnTaskbar(true);
         }
 
-        private void AttachAndPositionOnTaskbar()
+        private void AttachAndPositionOnTaskbar(bool force)
         {
             try
             {
                 if (!IsHandleCreated) return;
+                if (!force && _menu != null && _menu.Visible) return;
+
                 IntPtr trayWnd = FindWindow("Shell_TrayWnd", null);
                 if (trayWnd == IntPtr.Zero) return;
 
-                if (GetParent(Handle) != trayWnd)
+                bool alreadyAttached = (GetAncestor(Handle, GA_PARENT) == trayWnd);
+                if (!alreadyAttached)
                 {
                     SetParent(Handle, trayWnd);
                     ApplyLayeredColorKey();
@@ -636,6 +655,11 @@ namespace iBogyKeyFix
                         clientX = barW - Width - 180;
                 }
 
+                if (!force && alreadyAttached && clientX == _lastClientX && clientY == _lastClientY && IsWindowVisible(Handle))
+                    return;
+
+                _lastClientX = clientX;
+                _lastClientY = clientY;
                 uint flags = SWP_NOACTIVATE | (KeyFixSettings.ShowNetMonitor ? SWP_SHOWWINDOW : 0u);
                 SetWindowPos(Handle, HWND_TOP, clientX, clientY, Width, Height, flags);
             }
@@ -669,13 +693,12 @@ namespace iBogyKeyFix
                         Invalidate();
                     }
 
-                    string tipText = string.Format(
+                    _cachedTipText = string.Format(
                         CultureInfo.InvariantCulture,
                         "iBOGY Net Speed\r\nAdapter: {0}\r\nTotal ↑: {1:N1} MB  |  ↓: {2:N1} MB\r\nDouble-click for settings",
                         adapter,
                         _sessionSent / 1048576.0,
                         _sessionRecv / 1048576.0);
-                    _tip.SetToolTip(this, tipText);
                 }
 
                 _prevSent = sent;
@@ -688,7 +711,7 @@ namespace iBogyKeyFix
                 {
                     _repositionCounter = 0;
                     ApplyThemeColor();
-                    AttachAndPositionOnTaskbar();
+                    AttachAndPositionOnTaskbar(false);
                 }
             }
             catch { }
@@ -898,6 +921,7 @@ namespace iBogyKeyFix
             {
                 Location = new Point(6, 0), Size = new Size(346, 40),
                 TextAlign = ContentAlignment.MiddleCenter,
+                UseCompatibleTextRendering = true,
                 Font = new Font("Segoe UI Semibold", 9.8f, FontStyle.Bold),
                 ForeColor = Color.White, Text = "Initializing..."
             };
@@ -1329,6 +1353,28 @@ namespace iBogyKeyFix
             {
                 IntPtr fgWnd = GetForegroundWindow();
                 if (fgWnd == IntPtr.Zero) return;
+
+                // Handle our own Live Test box directly to avoid UI-thread clipboard deadlock
+                if (IsHandleCreated && fgWnd == Handle)
+                {
+                    if (_txtTest != null && _txtTest.SelectionLength > 0)
+                    {
+                        string sel = _txtTest.SelectedText;
+                        if (!string.IsNullOrEmpty(sel))
+                        {
+                            bool toArLocal;
+                            string convLocal = Arabic101Converter.ConvertSmart(sel, out toArLocal);
+                            if (!string.Equals(convLocal, sel, StringComparison.Ordinal))
+                            {
+                                int start = _txtTest.SelectionStart;
+                                _txtTest.SelectedText = convLocal;
+                                _txtTest.Select(start, convLocal.Length);
+                            }
+                            if (KeyFixSettings.AutoSwitchLang) SwitchWindowInputLanguage(Handle, toArLocal);
+                        }
+                    }
+                    return;
+                }
 
                 int[] watchKeys = new int[] { (int)_activeVk, VK_LCONTROL, VK_RCONTROL, VK_LSHIFT, VK_RSHIFT, VK_LMENU, VK_RMENU };
                 for (int w = 0; w < 30; w++)
