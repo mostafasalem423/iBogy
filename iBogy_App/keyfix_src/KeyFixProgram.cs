@@ -1,4 +1,4 @@
-// iBOGY Smart Keyboard Fixer (iBogyKeyFix.exe) — v4.0.1
+// iBOGY Smart Keyboard Fixer & Taskbar Net Speed Monitor (iBogyKeyFix.exe) — v4.1
 // GNU General Public License v3.0 (GPL-3.0)
 // Copyright (C) 2026 Mostafa Salem (BOGY)
 
@@ -7,6 +7,7 @@ using System.Collections.Generic;
 using System.Drawing;
 using System.Globalization;
 using System.IO;
+using System.Net.NetworkInformation;
 using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Text;
@@ -14,20 +15,142 @@ using System.Threading;
 using System.Windows.Forms;
 using Microsoft.Win32;
 
-[assembly: AssemblyTitle("iBOGY KeyFix - Smart Arabic/English Keyboard Text Converter")]
-[assembly: AssemblyDescription("Lightweight tray utility to convert mistyped Arabic (101) / English (US) selected text via Ctrl + ~ (Ctrl + ذ) - by BOGY")]
+[assembly: AssemblyTitle("iBOGY KeyFix - Smart Keyboard Fixer & Net Speed Monitor")]
+[assembly: AssemblyDescription("Lightweight tray utility: Arabic (101) / English keyboard converter (Ctrl + ~) + transparent taskbar Internet speed monitor - by BOGY")]
 [assembly: AssemblyConfiguration("Release")]
 [assembly: AssemblyCompany("Mostafa Salem (BOGY)")]
 [assembly: AssemblyProduct("iBOGY KeyFix")]
 [assembly: AssemblyCopyright("Copyright (C) 2026 Mostafa Salem (BOGY) - GPL-3.0")]
 [assembly: AssemblyTrademark("iBOGY")]
 [assembly: ComVisible(false)]
-[assembly: AssemblyVersion("4.0.1.0")]
-[assembly: AssemblyFileVersion("4.0.1.0")]
-[assembly: AssemblyInformationalVersion("4.0.1")]
+[assembly: AssemblyVersion("4.1.0.0")]
+[assembly: AssemblyFileVersion("4.1.0.0")]
+[assembly: AssemblyInformationalVersion("4.1")]
 
 namespace iBogyKeyFix
 {
+    public static class KeyFixSettings
+    {
+        public static bool ShowNetMonitor = true;
+        public static bool NetMonitorLeft = false;
+        public static bool AutoUnit = false; // Default: Fixed as KB/s (matching user's TrafficMonitor settings)
+        public static bool AutoSwitchLang = true;
+        public static int HotkeyIndex = 0;
+
+        public static string IniPath
+        {
+            get
+            {
+                try
+                {
+                    string dir = Path.GetDirectoryName(Application.ExecutablePath);
+                    if (!string.IsNullOrEmpty(dir)) return Path.Combine(dir, "iBogyKeyFix.ini");
+                }
+                catch { }
+                return "iBogyKeyFix.ini";
+            }
+        }
+
+        public static bool DetectWin11CenteredTaskbar()
+        {
+            try
+            {
+                if (Environment.OSVersion.Version.Build < 22000) return false;
+                using (RegistryKey k = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced", false))
+                {
+                    if (k == null) return true; // Win11 default is centered
+                    object v = k.GetValue("TaskbarAl", 1);
+                    return Convert.ToInt32(v) != 0; // 0 = Left-aligned, 1 = Centered
+                }
+            }
+            catch { return false; }
+        }
+
+        public static bool IsLightTaskbar()
+        {
+            try
+            {
+                using (RegistryKey k = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize", false))
+                {
+                    if (k == null) return false;
+                    object v = k.GetValue("SystemUsesLightTheme", 0);
+                    return Convert.ToInt32(v) == 1;
+                }
+            }
+            catch { return false; }
+        }
+
+        public static void Load(out bool isFirstRun)
+        {
+            isFirstRun = !File.Exists(IniPath);
+            if (isFirstRun)
+            {
+                ShowNetMonitor = true;
+                NetMonitorLeft = DetectWin11CenteredTaskbar();
+                AutoUnit = false;
+                AutoSwitchLang = true;
+                HotkeyIndex = 0;
+                return;
+            }
+
+            try
+            {
+                foreach (string line in File.ReadAllLines(IniPath, Encoding.UTF8))
+                {
+                    int eq = line.IndexOf('=');
+                    if (eq <= 0) continue;
+                    string key = line.Substring(0, eq).Trim();
+                    string val = line.Substring(eq + 1).Trim();
+                    if (key == "ShowNetMonitor") ShowNetMonitor = (val == "1");
+                    else if (key == "NetMonitorLeft") NetMonitorLeft = (val == "1");
+                    else if (key == "AutoUnit") AutoUnit = (val == "1");
+                    else if (key == "AutoSwitchLang") AutoSwitchLang = (val == "1");
+                    else if (key == "HotkeyIndex") { int h; if (int.TryParse(val, out h)) HotkeyIndex = h; }
+                }
+            }
+            catch { }
+        }
+
+        public static void Save()
+        {
+            try
+            {
+                StringBuilder sb = new StringBuilder();
+                sb.AppendLine("FirstRunInitialized=1");
+                sb.AppendLine("ShowNetMonitor=" + (ShowNetMonitor ? "1" : "0"));
+                sb.AppendLine("NetMonitorLeft=" + (NetMonitorLeft ? "1" : "0"));
+                sb.AppendLine("AutoUnit=" + (AutoUnit ? "1" : "0"));
+                sb.AppendLine("AutoSwitchLang=" + (AutoSwitchLang ? "1" : "0"));
+                sb.AppendLine("HotkeyIndex=" + HotkeyIndex);
+                File.WriteAllText(IniPath, sb.ToString(), new UTF8Encoding(false));
+            }
+            catch { }
+        }
+    }
+
+    public static class SpeedFormatter
+    {
+        // Matches user's exact TrafficMonitor defaults: Byte unit (B), Fixed KB/s, 4-char right-aligned width, space before unit
+        public static string FormatSpeed(double bytesPerSec, bool autoUnit)
+        {
+            if (bytesPerSec < 0) bytesPerSec = 0;
+            double kb = bytesPerSec / 1024.0;
+            if (!autoUnit || kb < 1024.0)
+            {
+                long val = (long)Math.Round(kb);
+                string num = val.ToString(CultureInfo.InvariantCulture);
+                if (num.Length < 4) num = num.PadLeft(4, ' ');
+                return num + " KB/s";
+            }
+            double mb = kb / 1024.0;
+            string mbStr = mb >= 100.0
+                ? mb.ToString("0", CultureInfo.InvariantCulture)
+                : (mb >= 10.0 ? mb.ToString("0.0", CultureInfo.InvariantCulture) : mb.ToString("0.00", CultureInfo.InvariantCulture));
+            if (mbStr.Length < 4) mbStr = mbStr.PadLeft(4, ' ');
+            return mbStr + " MB/s";
+        }
+    }
+
     public static class Arabic101Converter
     {
         private static readonly Dictionary<char, string> EnToAr = new Dictionary<char, string>();
@@ -37,7 +160,6 @@ namespace iBogyKeyFix
 
         static Arabic101Converter()
         {
-            // Standard unshifted US QWERTY -> Arabic (101)
             EnToAr['`'] = "ذ";
             EnToAr['q'] = "ض"; EnToAr['w'] = "ص"; EnToAr['e'] = "ث"; EnToAr['r'] = "ق";
             EnToAr['t'] = "ف"; EnToAr['y'] = "غ"; EnToAr['u'] = "ع"; EnToAr['i'] = "ه";
@@ -51,7 +173,6 @@ namespace iBogyKeyFix
             EnToAr['b'] = "لا"; EnToAr['n'] = "ى"; EnToAr['m'] = "ة";
             EnToAr[','] = "و"; EnToAr['.'] = "ز"; EnToAr['/'] = "ظ";
 
-            // Shifted Hamza / Alef ligature keys on Arabic (101) — valid at any position in a word
             EnShiftHamzaToAr['H'] = "أ";
             EnShiftHamzaToAr['Y'] = "إ";
             EnShiftHamzaToAr['N'] = "آ";
@@ -59,7 +180,6 @@ namespace iBogyKeyFix
             EnShiftHamzaToAr['T'] = "لإ";
             EnShiftHamzaToAr['B'] = "لآ";
 
-            // Shifted punctuation & mid-word diacritics on Arabic (101)
             EnShiftSymbolToAr['~'] = "ّ";
             EnShiftSymbolToAr['?'] = "؟";
             EnShiftSymbolToAr['<'] = ",";
@@ -84,7 +204,6 @@ namespace iBogyKeyFix
             EnShiftSymbolToAr['S'] = "ٍ";
             EnShiftSymbolToAr['X'] = "ْ";
 
-            // Reverse single-char Arabic (101) -> US QWERTY
             ArToEn['ذ'] = '`';
             ArToEn['ض'] = 'q'; ArToEn['ص'] = 'w'; ArToEn['ث'] = 'e'; ArToEn['ق'] = 'r';
             ArToEn['ف'] = 't'; ArToEn['غ'] = 'y'; ArToEn['ع'] = 'u'; ArToEn['ه'] = 'i';
@@ -98,7 +217,6 @@ namespace iBogyKeyFix
             ArToEn['ى'] = 'n'; ArToEn['ة'] = 'm'; ArToEn['و'] = ','; ArToEn['ز'] = '.';
             ArToEn['ظ'] = '/';
 
-            // Shifted Arabic -> US QWERTY
             ArToEn['أ'] = 'H'; ArToEn['إ'] = 'Y'; ArToEn['آ'] = 'N';
             ArToEn['؟'] = '?'; ArToEn['،'] = 'K'; ArToEn['؛'] = 'P'; ArToEn['ـ'] = 'J';
             ArToEn['َ'] = 'Q'; ArToEn['ً'] = 'W'; ArToEn['ُ'] = 'E'; ArToEn['ٌ'] = 'R';
@@ -121,12 +239,11 @@ namespace iBogyKeyFix
                     enCount++;
             }
 
-            // Also detect pure punctuation mistypes like ";" / "'" / "," / "[" / "]" when no letters exist
             if (arCount == 0 && enCount == 0)
             {
                 for (int i = 0; i < input.Length; i++)
                 {
-                    if (EnToAr.ContainsKey(input[i])) { enCount++; }
+                    if (EnToAr.ContainsKey(input[i])) enCount++;
                 }
             }
 
@@ -143,7 +260,6 @@ namespace iBogyKeyFix
         {
             if (string.IsNullOrEmpty(input)) return input;
 
-            // Detect accidental CAPS LOCK (>60% of Latin letters are uppercase when length >= 2 letters)
             int upper = 0, totalLetters = 0;
             for (int i = 0; i < input.Length; i++)
             {
@@ -159,73 +275,33 @@ namespace iBogyKeyFix
             for (int i = 0; i < input.Length; i++)
             {
                 char c = input[i];
-                if (char.IsWhiteSpace(c))
-                {
-                    sb.Append(c);
-                    atWordStart = true;
-                    continue;
-                }
+                if (char.IsWhiteSpace(c)) { sb.Append(c); atWordStart = true; continue; }
 
                 if (capsLock && c >= 'A' && c <= 'Z')
                 {
-                    char low = char.ToLowerInvariant(c);
                     string mapped;
-                    if (EnToAr.TryGetValue(low, out mapped))
-                    {
-                        sb.Append(mapped);
-                        atWordStart = false;
-                        continue;
-                    }
+                    if (EnToAr.TryGetValue(char.ToLowerInvariant(c), out mapped)) { sb.Append(mapped); atWordStart = false; continue; }
                 }
 
-                // Intentional Shift+Hamza keys (أ إ آ لأ لإ لآ) work anywhere in the word
                 string hamza;
-                if (!capsLock && EnShiftHamzaToAr.TryGetValue(c, out hamza))
-                {
-                    sb.Append(hamza);
-                    atWordStart = false;
-                    continue;
-                }
+                if (!capsLock && EnShiftHamzaToAr.TryGetValue(c, out hamza)) { sb.Append(hamza); atWordStart = false; continue; }
 
-                // Habitual capital first letter in sentence (e.g. "Wfhp hgodv" -> "صباح الخير")
                 if (!capsLock && atWordStart && c >= 'A' && c <= 'Z')
                 {
-                    char low = char.ToLowerInvariant(c);
                     string mappedLow;
-                    if (EnToAr.TryGetValue(low, out mappedLow))
-                    {
-                        sb.Append(mappedLow);
-                        atWordStart = false;
-                        continue;
-                    }
+                    if (EnToAr.TryGetValue(char.ToLowerInvariant(c), out mappedLow)) { sb.Append(mappedLow); atWordStart = false; continue; }
                 }
 
                 string sym;
-                if (!capsLock && EnShiftSymbolToAr.TryGetValue(c, out sym))
-                {
-                    sb.Append(sym);
-                    atWordStart = false;
-                    continue;
-                }
+                if (!capsLock && EnShiftSymbolToAr.TryGetValue(c, out sym)) { sb.Append(sym); atWordStart = false; continue; }
 
                 string std;
-                if (EnToAr.TryGetValue(c, out std))
-                {
-                    sb.Append(std);
-                    atWordStart = false;
-                    continue;
-                }
+                if (EnToAr.TryGetValue(c, out std)) { sb.Append(std); atWordStart = false; continue; }
 
-                // Fallback for remaining uppercase letters mid-word
                 if (c >= 'A' && c <= 'Z')
                 {
                     string fb;
-                    if (EnToAr.TryGetValue(char.ToLowerInvariant(c), out fb))
-                    {
-                        sb.Append(fb);
-                        atWordStart = false;
-                        continue;
-                    }
+                    if (EnToAr.TryGetValue(char.ToLowerInvariant(c), out fb)) { sb.Append(fb); atWordStart = false; continue; }
                 }
 
                 sb.Append(c);
@@ -242,7 +318,6 @@ namespace iBogyKeyFix
             for (int i = 0; i < input.Length; i++)
             {
                 char c = input[i];
-                // Check 2-character Arabic (101) single-keystroke digraphs first: لا -> b, لآ -> B, لأ -> G, لإ -> T
                 if (c == 'ل' && i + 1 < input.Length)
                 {
                     char next = input[i + 1];
@@ -253,15 +328,253 @@ namespace iBogyKeyFix
                 }
 
                 char en;
-                if (ArToEn.TryGetValue(c, out en))
-                {
-                    sb.Append(en);
-                    continue;
-                }
-
+                if (ArToEn.TryGetValue(c, out en)) { sb.Append(en); continue; }
                 sb.Append(c);
             }
             return sb.ToString();
+        }
+    }
+
+    internal sealed class TaskbarNetSpeedForm : Form
+    {
+        [StructLayout(LayoutKind.Sequential)]
+        private struct RECT { public int Left, Top, Right, Bottom; }
+
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+        private static extern IntPtr FindWindow(string lpClassName, string lpWindowName);
+
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+        private static extern IntPtr FindWindowEx(IntPtr hwndParent, IntPtr hwndChildAfter, string lpszClass, string lpszWindow);
+
+        [DllImport("user32.dll")]
+        private static extern bool GetWindowRect(IntPtr hwnd, out RECT lpRect);
+
+        private const int WS_EX_TOOLWINDOW = 0x00000080;
+        private const int WS_EX_NOACTIVATE = 0x08000000;
+        private static readonly Color ChromaKey = Color.FromArgb(1, 2, 3);
+
+        private readonly Label _lblUp;
+        private readonly Label _lblDown;
+        private readonly ToolTip _tip;
+        private readonly System.Windows.Forms.Timer _timer;
+        private readonly Action _onOpenSettings;
+
+        private long _prevSent = -1;
+        private long _prevRecv = -1;
+        private long _sessionSent = 0;
+        private long _sessionRecv = 0;
+        private string _activeAdapter = "Network";
+        private DateTime _lastTick = DateTime.UtcNow;
+        private int _repositionCounter = 0;
+
+        public TaskbarNetSpeedForm(ContextMenuStrip menu, Action onOpenSettings)
+        {
+            _onOpenSettings = onOpenSettings;
+
+            FormBorderStyle = FormBorderStyle.None;
+            ShowInTaskbar = false;
+            TopMost = true;
+            StartPosition = FormStartPosition.Manual;
+            BackColor = ChromaKey;
+            TransparencyKey = ChromaKey;
+            Size = new Size(92, 34);
+            DoubleBuffered = true;
+            ContextMenuStrip = menu;
+
+            Font fnt = new Font("Segoe UI", 9.0f, FontStyle.Regular);
+            Color textColor = KeyFixSettings.IsLightTaskbar() ? Color.FromArgb(24, 24, 24) : Color.White;
+
+            _lblUp = new Label
+            {
+                Location = new Point(2, 1),
+                Size = new Size(88, 16),
+                Font = fnt,
+                ForeColor = textColor,
+                BackColor = ChromaKey,
+                TextAlign = ContentAlignment.MiddleLeft,
+                Text = "↑    0 KB/s"
+            };
+            _lblDown = new Label
+            {
+                Location = new Point(2, 17),
+                Size = new Size(88, 16),
+                Font = fnt,
+                ForeColor = textColor,
+                BackColor = ChromaKey,
+                TextAlign = ContentAlignment.MiddleLeft,
+                Text = "↓    0 KB/s"
+            };
+            Controls.Add(_lblUp);
+            Controls.Add(_lblDown);
+
+            EventHandler dbl = (s, e) => { if (_onOpenSettings != null) _onOpenSettings(); };
+            DoubleClick += dbl;
+            _lblUp.DoubleClick += dbl;
+            _lblDown.DoubleClick += dbl;
+            _lblUp.ContextMenuStrip = menu;
+            _lblDown.ContextMenuStrip = menu;
+
+            _tip = new ToolTip { AutoPopDelay = 8000, InitialDelay = 250 };
+
+            _timer = new System.Windows.Forms.Timer { Interval = 1000 };
+            _timer.Tick += (s, e) => UpdateSample();
+
+            RepositionOnTaskbar();
+            SampleCounters(out _prevSent, out _prevRecv, out _activeAdapter);
+            _lastTick = DateTime.UtcNow;
+            _timer.Start();
+        }
+
+        protected override CreateParams CreateParams
+        {
+            get
+            {
+                CreateParams cp = base.CreateParams;
+                cp.ExStyle |= WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE;
+                return cp;
+            }
+        }
+
+        protected override bool ShowWithoutActivation { get { return true; } }
+
+        public void SetMonitorActive(bool active)
+        {
+            if (active)
+            {
+                ApplyThemeColor();
+                RepositionOnTaskbar();
+                Show();
+                _timer.Start();
+            }
+            else
+            {
+                _timer.Stop();
+                Hide();
+            }
+        }
+
+        public void ApplyThemeColor()
+        {
+            Color textColor = KeyFixSettings.IsLightTaskbar() ? Color.FromArgb(24, 24, 24) : Color.White;
+            _lblUp.ForeColor = textColor;
+            _lblDown.ForeColor = textColor;
+        }
+
+        public void RepositionOnTaskbar()
+        {
+            try
+            {
+                IntPtr trayWnd = FindWindow("Shell_TrayWnd", null);
+                if (trayWnd == IntPtr.Zero) return;
+                RECT trayRc;
+                if (!GetWindowRect(trayWnd, out trayRc)) return;
+
+                int barH = Math.Max(28, trayRc.Bottom - trayRc.Top);
+                int y = trayRc.Top + Math.Max(0, (barH - Height) / 2);
+                int x;
+
+                if (KeyFixSettings.NetMonitorLeft)
+                {
+                    x = trayRc.Left + 12;
+                }
+                else
+                {
+                    IntPtr notifyWnd = FindWindowEx(trayWnd, IntPtr.Zero, "TrayNotifyWnd", null);
+                    RECT notifyRc;
+                    if (notifyWnd != IntPtr.Zero && GetWindowRect(notifyWnd, out notifyRc) && notifyRc.Left > trayRc.Left + 120)
+                        x = notifyRc.Left - Width - 8;
+                    else
+                        x = trayRc.Right - Width - 180;
+                }
+
+                if (Location.X != x || Location.Y != y)
+                    Location = new Point(x, y);
+            }
+            catch { }
+        }
+
+        private void UpdateSample()
+        {
+            try
+            {
+                long sent, recv;
+                string adapter;
+                SampleCounters(out sent, out recv, out adapter);
+                DateTime now = DateTime.UtcNow;
+                double dt = (now - _lastTick).TotalSeconds;
+                if (dt < 0.2) dt = 1.0;
+                _lastTick = now;
+
+                if (_prevSent >= 0 && _prevRecv >= 0)
+                {
+                    long ds = Math.Max(0, sent - _prevSent);
+                    long dr = Math.Max(0, recv - _prevRecv);
+                    _sessionSent += ds;
+                    _sessionRecv += dr;
+
+                    _lblUp.Text = "↑ " + SpeedFormatter.FormatSpeed(ds / dt, KeyFixSettings.AutoUnit);
+                    _lblDown.Text = "↓ " + SpeedFormatter.FormatSpeed(dr / dt, KeyFixSettings.AutoUnit);
+
+                    string tipText = string.Format(
+                        CultureInfo.InvariantCulture,
+                        "iBOGY Net Speed\r\nAdapter: {0}\r\nTotal ↑ {1:N1} MB  |  ↓ {2:N1} MB\r\nDouble-click for settings",
+                        adapter,
+                        _sessionSent / 1048576.0,
+                        _sessionRecv / 1048576.0);
+                    _tip.SetToolTip(_lblUp, tipText);
+                    _tip.SetToolTip(_lblDown, tipText);
+                }
+
+                _prevSent = sent;
+                _prevRecv = recv;
+                _activeAdapter = adapter;
+
+                _repositionCounter++;
+                if (_repositionCounter >= 5)
+                {
+                    _repositionCounter = 0;
+                    ApplyThemeColor();
+                    RepositionOnTaskbar();
+                }
+            }
+            catch { }
+        }
+
+        private static void SampleCounters(out long totalSent, out long totalRecv, out string adapterName)
+        {
+            totalSent = 0;
+            totalRecv = 0;
+            adapterName = "Disconnected";
+            long bestTraffic = -1;
+            try
+            {
+                foreach (NetworkInterface ni in NetworkInterface.GetAllNetworkInterfaces())
+                {
+                    if (ni.OperationalStatus != OperationalStatus.Up) continue;
+                    if (ni.NetworkInterfaceType == NetworkInterfaceType.Loopback || ni.NetworkInterfaceType == NetworkInterfaceType.Tunnel) continue;
+                    IPv4InterfaceStatistics stats = ni.GetIPv4Statistics();
+                    long s = stats.BytesSent;
+                    long r = stats.BytesReceived;
+                    totalSent += s;
+                    totalRecv += r;
+                    if ((s + r) > bestTraffic)
+                    {
+                        bestTraffic = s + r;
+                        adapterName = ni.Name;
+                    }
+                }
+            }
+            catch { }
+        }
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing)
+            {
+                try { _timer.Stop(); _timer.Dispose(); } catch { }
+                try { _tip.Dispose(); } catch { }
+            }
+            base.Dispose(disposing);
         }
     }
 
@@ -273,8 +586,8 @@ namespace iBogyKeyFix
         private const uint MOD_CONTROL = 0x0002;
         private const uint MOD_SHIFT = 0x0004;
         private const uint MOD_NOREPEAT = 0x4000;
-        private const uint VK_OEM_3 = 0xC0;   // ` / ~ / ذ key
-        private const uint VK_PAUSE = 0x13;   // Pause / Break
+        private const uint VK_OEM_3 = 0xC0;
+        private const uint VK_PAUSE = 0x13;
         private const int HOTKEY_ID = 0x4247;
         private const string RunRegKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
         private const string RunValueName = "iBogyKeyFix";
@@ -283,283 +596,146 @@ namespace iBogyKeyFix
 
         [DllImport("user32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
         internal static extern uint RegisterWindowMessage(string lpString);
-
         [DllImport("user32.dll", SetLastError = true)]
         private static extern bool RegisterHotKey(IntPtr hWnd, int id, uint fsModifiers, uint vk);
-
         [DllImport("user32.dll", SetLastError = true)]
         private static extern bool UnregisterHotKey(IntPtr hWnd, int id);
-
         [DllImport("user32.dll")]
         private static extern uint GetClipboardSequenceNumber();
-
         [DllImport("user32.dll")]
         private static extern short GetAsyncKeyState(int vKey);
-
         [DllImport("user32.dll")]
         private static extern IntPtr GetForegroundWindow();
-
         [DllImport("user32.dll")]
         internal static extern bool PostMessage(IntPtr hWnd, uint Msg, IntPtr wParam, IntPtr lParam);
-
         [DllImport("user32.dll")]
         private static extern int GetKeyboardLayoutList(int nBuff, [Out] IntPtr[] lpList);
-
         [DllImport("user32.dll")]
         private static extern uint MapVirtualKey(uint uCode, uint uMapType);
-
         [DllImport("user32.dll", SetLastError = true)]
         private static extern uint SendInput(uint nInputs, INPUT[] pInputs, int cbSize);
 
-        [StructLayout(LayoutKind.Sequential)]
-        private struct INPUT
-        {
-            public uint type;
-            public INPUTUNION U;
-        }
-
-        [StructLayout(LayoutKind.Explicit)]
-        private struct INPUTUNION
-        {
-            [FieldOffset(0)] public MOUSEINPUT mi;
-            [FieldOffset(0)] public KEYBDINPUT ki;
-        }
-
-        [StructLayout(LayoutKind.Sequential)]
-        private struct MOUSEINPUT
-        {
-            public int dx, dy;
-            public uint mouseData, dwFlags, time;
-            public IntPtr dwExtraInfo;
-        }
-
-        [StructLayout(LayoutKind.Sequential)]
-        private struct KEYBDINPUT
-        {
-            public ushort wVk;
-            public ushort wScan;
-            public uint dwFlags;
-            public uint time;
-            public IntPtr dwExtraInfo;
-        }
+        [StructLayout(LayoutKind.Sequential)] private struct INPUT { public uint type; public INPUTUNION U; }
+        [StructLayout(LayoutKind.Explicit)] private struct INPUTUNION { [FieldOffset(0)] public MOUSEINPUT mi; [FieldOffset(0)] public KEYBDINPUT ki; }
+        [StructLayout(LayoutKind.Sequential)] private struct MOUSEINPUT { public int dx, dy; public uint mouseData, dwFlags, time; public IntPtr dwExtraInfo; }
+        [StructLayout(LayoutKind.Sequential)] private struct KEYBDINPUT { public ushort wVk, wScan; public uint dwFlags, time; public IntPtr dwExtraInfo; }
 
         private const uint INPUT_KEYBOARD = 1;
         private const uint KEYEVENTF_KEYUP = 0x0002;
-        private const ushort VK_LCONTROL = 0xA2;
-        private const ushort VK_RCONTROL = 0xA3;
-        private const ushort VK_LSHIFT = 0xA0;
-        private const ushort VK_RSHIFT = 0xA1;
-        private const ushort VK_LMENU = 0xA4;
-        private const ushort VK_RMENU = 0xA5;
-        private const ushort VK_C = 0x43;
-        private const ushort VK_V = 0x56;
+        private const ushort VK_LCONTROL = 0xA2, VK_RCONTROL = 0xA3, VK_LSHIFT = 0xA0, VK_RSHIFT = 0xA1, VK_LMENU = 0xA4, VK_RMENU = 0xA5, VK_C = 0x43, VK_V = 0x56;
 
         private readonly NotifyIcon _tray;
-        private readonly ToolStripMenuItem _miToggle;
-        private readonly ToolStripMenuItem _miAutoLang;
-        private readonly ToolStripMenuItem _miStartup;
+        private readonly ToolStripMenuItem _miToggle, _miAutoLang, _miStartup, _miNetMon, _miNetLeft;
         private readonly Panel _statusBanner;
         private readonly Label _lblStatus;
-        private readonly ComboBox _cmbHotkey;
-        private readonly CheckBox _chkEnabled;
-        private readonly CheckBox _chkAutoLang;
-        private readonly CheckBox _chkStartup;
+        private readonly ComboBox _cmbHotkey, _cmbUnit;
+        private readonly CheckBox _chkEnabled, _chkAutoLang, _chkStartup, _chkNetMon, _chkNetLeft;
         private readonly TextBox _txtTest;
+        private readonly TaskbarNetSpeedForm _netForm;
 
-        private bool _allowShow;
-        private bool _exiting = false;
-        private bool _enabled = true;
-        private bool _autoSwitchLang = true;
-        private bool _busy = false;
-        private bool _hotkeyOk = false;
-        private bool _syncingUi = false;
-        private int _hotkeyIndex = 0;
+        private bool _allowShow, _exiting = false, _enabled = true, _busy = false, _hotkeyOk = false, _syncingUi = false;
         private uint _activeVk = VK_OEM_3;
         private string _shortcutLabel = "Ctrl + ذ (~)";
-        private readonly bool _arUi;
-        private readonly bool _silentStart;
+        private readonly bool _arUi, _silentStart;
 
-        public KeyFixTrayWindow(bool silentStart)
+        public KeyFixTrayWindow(bool silentStart, bool isFirstRun)
         {
             _silentStart = silentStart;
             _allowShow = !silentStart;
             _arUi = CultureInfo.CurrentUICulture.TwoLetterISOLanguageName.Equals("ar", StringComparison.OrdinalIgnoreCase);
+
+            if (isFirstRun)
+            {
+                // Recommended default (like Discord): auto-start silently on Windows boot; user can disable anytime!
+                SetStartupEnabled(true);
+                KeyFixSettings.Save();
+            }
 
             Icon appIcon = null;
             try { appIcon = Icon.ExtractAssociatedIcon(Application.ExecutablePath); } catch { }
             if (appIcon == null) appIcon = SystemIcons.Application;
             Icon = appIcon;
 
-            // --- Sleek Dark-Mode Status & Live Test Window ---
-            Text = "iBOGY KeyFix v4.0.1 — Smart Keyboard Fixer";
-            ClientSize = new Size(480, 358);
+            Text = "iBOGY KeyFix v4.1 — Smart Keyboard Fixer & Net Speed";
+            ClientSize = new Size(496, 468);
             FormBorderStyle = FormBorderStyle.FixedSingle;
             MaximizeBox = false;
             StartPosition = FormStartPosition.CenterScreen;
             BackColor = Color.FromArgb(18, 20, 26);
             ForeColor = Color.FromArgb(240, 242, 247);
-            Font = new Font("Segoe UI", 9.2f);
+            Font = new Font("Segoe UI", 9.0f);
             ShowInTaskbar = !silentStart;
 
-            Panel topAccent = new Panel { Location = new Point(0, 0), Size = new Size(480, 4), BackColor = Color.FromArgb(255, 102, 0) };
-            Controls.Add(topAccent);
+            Controls.Add(new Panel { Location = new Point(0, 0), Size = new Size(496, 4), BackColor = Color.FromArgb(255, 102, 0) });
 
-            _statusBanner = new Panel { Location = new Point(16, 16), Size = new Size(448, 46), BackColor = Color.FromArgb(24, 92, 54) };
+            _statusBanner = new Panel { Location = new Point(16, 16), Size = new Size(464, 44), BackColor = Color.FromArgb(24, 92, 54) };
             _lblStatus = new Label
             {
-                Location = new Point(10, 0),
-                Size = new Size(428, 46),
+                Location = new Point(8, 0), Size = new Size(448, 44),
                 TextAlign = ContentAlignment.MiddleCenter,
-                Font = new Font("Segoe UI Semibold", 10.2f, FontStyle.Bold),
-                ForeColor = Color.White,
-                Text = "Initializing hotkey..."
+                Font = new Font("Segoe UI Semibold", 10.0f, FontStyle.Bold),
+                ForeColor = Color.White, Text = "Initializing hotkey..."
             };
             _statusBanner.Controls.Add(_lblStatus);
             Controls.Add(_statusBanner);
 
-            Label lblShortcut = new Label
-            {
-                Location = new Point(16, 74),
-                Size = new Size(210, 26),
-                TextAlign = ContentAlignment.MiddleLeft,
-                ForeColor = Color.FromArgb(190, 196, 210),
-                Text = "الاختصار / Hotkey:"
-            };
-            Controls.Add(lblShortcut);
-
-            _cmbHotkey = new ComboBox
-            {
-                Location = new Point(226, 73),
-                Size = new Size(238, 28),
-                DropDownStyle = ComboBoxStyle.DropDownList,
-                BackColor = Color.FromArgb(30, 34, 44),
-                ForeColor = Color.White,
-                Font = new Font("Segoe UI Semibold", 9.5f)
-            };
-            _cmbHotkey.Items.AddRange(new object[]
-            {
-                "Ctrl + ذ (~)",
-                "Ctrl + Shift + ذ (~)",
-                "Alt + ذ (~)",
-                "Pause / Break"
-            });
-            _cmbHotkey.SelectedIndex = 0;
+            Controls.Add(new Label { Location = new Point(16, 70), Size = new Size(200, 26), TextAlign = ContentAlignment.MiddleLeft, ForeColor = Color.FromArgb(190, 196, 210), Text = "الاختصار / Hotkey:" });
+            _cmbHotkey = new ComboBox { Location = new Point(226, 69), Size = new Size(254, 28), DropDownStyle = ComboBoxStyle.DropDownList, BackColor = Color.FromArgb(30, 34, 44), ForeColor = Color.White, Font = new Font("Segoe UI Semibold", 9.2f) };
+            _cmbHotkey.Items.AddRange(new object[] { "Ctrl + ذ (~)", "Ctrl + Shift + ذ (~)", "Alt + ذ (~)", "Pause / Break" });
+            _cmbHotkey.SelectedIndex = Math.Max(0, Math.Min(3, KeyFixSettings.HotkeyIndex));
             _cmbHotkey.SelectedIndexChanged += (s, e) =>
             {
                 if (_syncingUi) return;
-                _hotkeyIndex = _cmbHotkey.SelectedIndex;
-                if (_enabled && IsHandleCreated)
-                    RegisterGlobalShortcut(true, false);
+                KeyFixSettings.HotkeyIndex = _cmbHotkey.SelectedIndex;
+                KeyFixSettings.Save();
+                if (_enabled && IsHandleCreated) RegisterGlobalShortcut(true, false);
             };
             Controls.Add(_cmbHotkey);
 
-            Label lblTestTitle = new Label
-            {
-                Location = new Point(16, 112),
-                Size = new Size(448, 22),
-                ForeColor = Color.FromArgb(255, 136, 51),
-                Font = new Font("Segoe UI Semibold", 9.2f, FontStyle.Bold),
-                Text = "جرّب هنا فوراً / Live Test Here (Select & press hotkey):"
-            };
-            Controls.Add(lblTestTitle);
-
-            _txtTest = new TextBox
-            {
-                Location = new Point(16, 136),
-                Size = new Size(448, 34),
-                Font = new Font("Segoe UI", 12.0f, FontStyle.Bold),
-                BackColor = Color.FromArgb(28, 32, 42),
-                ForeColor = Color.White,
-                BorderStyle = BorderStyle.FixedSingle,
-                Text = "hgsghl ugd;l"
-            };
+            Controls.Add(new Label { Location = new Point(16, 106), Size = new Size(464, 20), ForeColor = Color.FromArgb(255, 136, 51), Font = new Font("Segoe UI Semibold", 9.0f, FontStyle.Bold), Text = "جرّب هنا فوراً / Live Test Here (Select && press hotkey):" });
+            _txtTest = new TextBox { Location = new Point(16, 128), Size = new Size(464, 34), Font = new Font("Segoe UI", 12.0f, FontStyle.Bold), BackColor = Color.FromArgb(28, 32, 42), ForeColor = Color.White, BorderStyle = BorderStyle.FixedSingle, Text = "hgsghl ugd;l" };
             Controls.Add(_txtTest);
+            Controls.Add(new Label { Location = new Point(16, 164), Size = new Size(464, 24), RightToLeft = RightToLeft.Yes, TextAlign = ContentAlignment.MiddleLeft, ForeColor = Color.FromArgb(160, 168, 184), Font = new Font("Segoe UI", 8.4f), Text = "ظلّل النص فوق واضغط Ctrl + ذ لتحويله — يشتغل في أي برنامج (كروم، واتساب، وورد، نوت باد)." });
 
-            Label lblHint = new Label
-            {
-                Location = new Point(16, 174),
-                Size = new Size(448, 34),
-                RightToLeft = RightToLeft.Yes,
-                TextAlign = ContentAlignment.TopLeft,
-                ForeColor = Color.FromArgb(160, 168, 184),
-                Font = new Font("Segoe UI", 8.6f),
-                Text = "ظلّل النص فوق واضغط Ctrl + ذ لتحويله فوراً — يشتغل في أي برنامج (واتساب، متصفح، وورد، نوت باد، إلخ)."
-            };
-            Controls.Add(lblHint);
-
-            _chkEnabled = new CheckBox
-            {
-                Location = new Point(18, 214),
-                Size = new Size(444, 24),
-                Checked = true,
-                ForeColor = Color.FromArgb(230, 234, 242),
-                Text = "مفعّل الآن  |  Enabled"
-            };
-            _chkEnabled.CheckedChanged += (s, e) =>
-            {
-                if (_syncingUi) return;
-                SetEnabledState(_chkEnabled.Checked);
-            };
+            _chkEnabled = new CheckBox { Location = new Point(18, 198), Size = new Size(460, 24), Checked = true, ForeColor = Color.FromArgb(230, 234, 242), Text = "تفعيل مصحح الكيبورد  |  Enable Keyboard Fixer" };
+            _chkEnabled.CheckedChanged += (s, e) => { if (!_syncingUi) SetEnabledState(_chkEnabled.Checked); };
             Controls.Add(_chkEnabled);
 
-            _chkAutoLang = new CheckBox
-            {
-                Location = new Point(18, 240),
-                Size = new Size(444, 24),
-                Checked = true,
-                ForeColor = Color.FromArgb(230, 234, 242),
-                Text = "تبديل لغة الكيبورد تلقائياً  |  Auto-switch keyboard language"
-            };
-            _chkAutoLang.CheckedChanged += (s, e) =>
-            {
-                if (_syncingUi) return;
-                _autoSwitchLang = _chkAutoLang.Checked;
-                _miAutoLang.Checked = _autoSwitchLang;
-            };
+            _chkAutoLang = new CheckBox { Location = new Point(18, 224), Size = new Size(460, 24), Checked = KeyFixSettings.AutoSwitchLang, ForeColor = Color.FromArgb(230, 234, 242), Text = "تبديل لغة الكيبورد تلقائياً  |  Auto-switch keyboard language" };
+            _chkAutoLang.CheckedChanged += (s, e) => { if (!_syncingUi) { KeyFixSettings.AutoSwitchLang = _chkAutoLang.Checked; KeyFixSettings.Save(); SyncCheckStates(); } };
             Controls.Add(_chkAutoLang);
 
-            _chkStartup = new CheckBox
-            {
-                Location = new Point(18, 266),
-                Size = new Size(444, 24),
-                Checked = IsStartupEnabled(),
-                ForeColor = Color.FromArgb(230, 234, 242),
-                Text = "التشغيل تلقائياً مع الويندوز  |  Start with Windows"
-            };
-            _chkStartup.CheckedChanged += (s, e) =>
-            {
-                if (_syncingUi) return;
-                SetStartupEnabled(_chkStartup.Checked);
-                SyncCheckStates();
-            };
+            _chkStartup = new CheckBox { Location = new Point(18, 250), Size = new Size(460, 24), Checked = IsStartupEnabled(), ForeColor = Color.FromArgb(230, 234, 242), Text = "التشغيل تلقائياً مع الويندوز (موصى به)  |  Start with Windows (Recommended)" };
+            _chkStartup.CheckedChanged += (s, e) => { if (!_syncingUi) { SetStartupEnabled(_chkStartup.Checked); SyncCheckStates(); } };
             Controls.Add(_chkStartup);
 
-            Button btnHide = new Button
-            {
-                Location = new Point(16, 304),
-                Size = new Size(276, 38),
-                FlatStyle = FlatStyle.Flat,
-                BackColor = Color.FromArgb(255, 102, 0),
-                ForeColor = Color.White,
-                Font = new Font("Segoe UI Semibold", 9.4f, FontStyle.Bold),
-                Cursor = Cursors.Hand,
-                Text = "تصغير جنب الساعة  |  Hide to Tray"
-            };
+            // --- Taskbar Net Speed Monitor Section ---
+            Controls.Add(new Panel { Location = new Point(16, 282), Size = new Size(464, 1), BackColor = Color.FromArgb(52, 58, 74) });
+            Controls.Add(new Label { Location = new Point(16, 290), Size = new Size(464, 20), ForeColor = Color.FromArgb(255, 136, 51), Font = new Font("Segoe UI Semibold", 9.0f, FontStyle.Bold), Text = "عداد سرعة الإنترنت في شريط المهام  |  Taskbar Net Speed Monitor (Speed Only)" });
+
+            _chkNetMon = new CheckBox { Location = new Point(18, 314), Size = new Size(460, 24), Checked = KeyFixSettings.ShowNetMonitor, ForeColor = Color.FromArgb(230, 234, 242), Text = "إظهار سرعة الإنترنت في شريط المهام (شفاف بدون حرارة/معالج)" };
+            _chkNetMon.CheckedChanged += (s, e) => { if (!_syncingUi) { KeyFixSettings.ShowNetMonitor = _chkNetMon.Checked; KeyFixSettings.Save(); if (_netForm != null) _netForm.SetMonitorActive(_chkNetMon.Checked); SyncCheckStates(); } };
+            Controls.Add(_chkNetMon);
+
+            _chkNetLeft = new CheckBox { Location = new Point(18, 340), Size = new Size(460, 24), Checked = KeyFixSettings.NetMonitorLeft, ForeColor = Color.FromArgb(230, 234, 242), Text = "الوضع على يسار شريط المهام (مناسب لويندوز 11 في المنتصف)" };
+            _chkNetLeft.CheckedChanged += (s, e) => { if (!_syncingUi) { KeyFixSettings.NetMonitorLeft = _chkNetLeft.Checked; KeyFixSettings.Save(); if (_netForm != null) _netForm.RepositionOnTaskbar(); SyncCheckStates(); } };
+            Controls.Add(_chkNetLeft);
+
+            Controls.Add(new Label { Location = new Point(18, 370), Size = new Size(190, 24), TextAlign = ContentAlignment.MiddleLeft, ForeColor = Color.FromArgb(190, 196, 210), Text = "وحدة السرعة / Unit:" });
+            _cmbUnit = new ComboBox { Location = new Point(226, 368), Size = new Size(254, 26), DropDownStyle = ComboBoxStyle.DropDownList, BackColor = Color.FromArgb(30, 34, 44), ForeColor = Color.White };
+            _cmbUnit.Items.AddRange(new object[] { "Fixed as KB/s (افتراضي)", "Auto (KB/s - MB/s)" });
+            _cmbUnit.SelectedIndex = KeyFixSettings.AutoUnit ? 1 : 0;
+            _cmbUnit.SelectedIndexChanged += (s, e) => { if (!_syncingUi) { KeyFixSettings.AutoUnit = (_cmbUnit.SelectedIndex == 1); KeyFixSettings.Save(); } };
+            Controls.Add(_cmbUnit);
+
+            Controls.Add(new Label { Location = new Point(16, 400), Size = new Size(464, 18), TextAlign = ContentAlignment.MiddleCenter, ForeColor = Color.FromArgb(118, 198, 148), Font = new Font("Segoe UI", 8.1f), Text = "يعمل في الخلفية بصمت بدون سحب موارد  •  ~0% CPU idle  /  ~23 MB RAM" });
+
+            Button btnHide = new Button { Location = new Point(16, 422), Size = new Size(288, 36), FlatStyle = FlatStyle.Flat, BackColor = Color.FromArgb(255, 102, 0), ForeColor = Color.White, Font = new Font("Segoe UI Semibold", 9.2f, FontStyle.Bold), Cursor = Cursors.Hand, Text = "تصغير جنب الساعة  |  Hide to Tray" };
             btnHide.FlatAppearance.BorderSize = 0;
             btnHide.Click += (s, e) => HideToTray(true);
             Controls.Add(btnHide);
 
-            Button btnExit = new Button
-            {
-                Location = new Point(304, 304),
-                Size = new Size(160, 38),
-                FlatStyle = FlatStyle.Flat,
-                BackColor = Color.FromArgb(62, 68, 82),
-                ForeColor = Color.White,
-                Font = new Font("Segoe UI Semibold", 9.2f),
-                Cursor = Cursors.Hand,
-                Text = "إغلاق نهائي  |  Exit"
-            };
+            Button btnExit = new Button { Location = new Point(316, 422), Size = new Size(164, 36), FlatStyle = FlatStyle.Flat, BackColor = Color.FromArgb(62, 68, 82), ForeColor = Color.White, Font = new Font("Segoe UI Semibold", 9.0f), Cursor = Cursors.Hand, Text = "إغلاق نهائي  |  Exit" };
             btnExit.FlatAppearance.BorderSize = 0;
             btnExit.Click += (s, e) => ExitCleanly();
             Controls.Add(btnExit);
@@ -567,62 +743,28 @@ namespace iBogyKeyFix
             // --- System Tray Menu ---
             ContextMenuStrip menu = new ContextMenuStrip();
             if (_arUi) menu.RightToLeft = RightToLeft.Yes;
-
-            ToolStripMenuItem header = new ToolStripMenuItem(_arUi
-                ? "iBOGY KeyFix v4.0.1 — مصحح الكيبورد الذكي"
-                : "iBOGY KeyFix v4.0.1 — Smart Keyboard Fixer")
-            {
-                Enabled = false,
-                Font = new Font("Segoe UI", 9f, FontStyle.Bold)
-            };
-            menu.Items.Add(header);
+            menu.Items.Add(new ToolStripMenuItem(_arUi ? "iBOGY KeyFix v4.1 — الكيبورد + عداد النت" : "iBOGY KeyFix v4.1 — KeyFix + Net Speed") { Enabled = false, Font = new Font("Segoe UI", 9f, FontStyle.Bold) });
             menu.Items.Add(new ToolStripSeparator());
-
-            ToolStripMenuItem miOpen = new ToolStripMenuItem(
-                _arUi ? "فتح نافذة الحالة والتجربة..." : "Open Status & Test Window...",
-                null,
-                (s, e) => ShowStatusWindow());
-
+            menu.Items.Add(new ToolStripMenuItem(_arUi ? "فتح نافذة الإعدادات والتجربة..." : "Open Settings & Test Window...", null, (s, e) => ShowStatusWindow()));
             _miToggle = new ToolStripMenuItem("", null, (s, e) => SetEnabledState(!_enabled)) { Checked = true };
-            _miAutoLang = new ToolStripMenuItem(
-                _arUi ? "تبديل لغة الكيبورد تلقائياً بعد التصحيح" : "Auto-switch keyboard language after fix",
-                null,
-                (s, e) =>
-                {
-                    _autoSwitchLang = !_autoSwitchLang;
-                    SyncCheckStates();
-                })
-            { Checked = true };
-
-            _miStartup = new ToolStripMenuItem(
-                _arUi ? "التشغيل تلقائياً مع بداية الويندوز" : "Start automatically with Windows",
-                null,
-                (s, e) =>
-                {
-                    SetStartupEnabled(!IsStartupEnabled());
-                    SyncCheckStates();
-                })
-            { Checked = IsStartupEnabled() };
-
-            ToolStripMenuItem miExit = new ToolStripMenuItem(
-                _arUi ? "إغلاق الأداة (Exit)" : "Exit iBOGY KeyFix",
-                null,
-                (s, e) => ExitCleanly());
-
-            menu.Items.Add(miOpen);
+            _miAutoLang = new ToolStripMenuItem(_arUi ? "تبديل لغة الكيبورد تلقائياً" : "Auto-switch keyboard language", null, (s, e) => { KeyFixSettings.AutoSwitchLang = !KeyFixSettings.AutoSwitchLang; KeyFixSettings.Save(); SyncCheckStates(); }) { Checked = KeyFixSettings.AutoSwitchLang };
+            _miNetMon = new ToolStripMenuItem(_arUi ? "إظهار عداد سرعة الإنترنت" : "Show Taskbar Net Speed", null, (s, e) => { KeyFixSettings.ShowNetMonitor = !KeyFixSettings.ShowNetMonitor; KeyFixSettings.Save(); if (_netForm != null) _netForm.SetMonitorActive(KeyFixSettings.ShowNetMonitor); SyncCheckStates(); }) { Checked = KeyFixSettings.ShowNetMonitor };
+            _miNetLeft = new ToolStripMenuItem(_arUi ? "عداد السرعة على اليسار (Win11)" : "Net Speed on Left (Win11)", null, (s, e) => { KeyFixSettings.NetMonitorLeft = !KeyFixSettings.NetMonitorLeft; KeyFixSettings.Save(); if (_netForm != null) _netForm.RepositionOnTaskbar(); SyncCheckStates(); }) { Checked = KeyFixSettings.NetMonitorLeft };
+            _miStartup = new ToolStripMenuItem(_arUi ? "التشغيل مع الويندوز (موصى به)" : "Start with Windows (Recommended)", null, (s, e) => { SetStartupEnabled(!IsStartupEnabled()); SyncCheckStates(); }) { Checked = IsStartupEnabled() };
             menu.Items.Add(_miToggle);
             menu.Items.Add(_miAutoLang);
-            menu.Items.Add(_miStartup);
             menu.Items.Add(new ToolStripSeparator());
-            menu.Items.Add(miExit);
+            menu.Items.Add(_miNetMon);
+            menu.Items.Add(_miNetLeft);
+            menu.Items.Add(new ToolStripSeparator());
+            menu.Items.Add(_miStartup);
+            menu.Items.Add(new ToolStripMenuItem(_arUi ? "إغلاق الأداة (Exit)" : "Exit iBOGY KeyFix", null, (s, e) => ExitCleanly()));
 
-            _tray = new NotifyIcon
-            {
-                Icon = appIcon,
-                ContextMenuStrip = menu,
-                Visible = true
-            };
+            _tray = new NotifyIcon { Icon = appIcon, ContextMenuStrip = menu, Visible = true };
             _tray.DoubleClick += (s, e) => ShowStatusWindow();
+
+            _netForm = new TaskbarNetSpeedForm(menu, ShowStatusWindow);
+            if (KeyFixSettings.ShowNetMonitor) _netForm.Show();
 
             FormClosing += (s, e) =>
             {
@@ -632,10 +774,10 @@ namespace iBogyKeyFix
                     HideToTray(true);
                 }
             };
-
             FormClosed += (s, e) =>
             {
                 try { UnregisterHotKey(Handle, HOTKEY_ID); } catch { }
+                try { _netForm.Close(); _netForm.Dispose(); } catch { }
                 _tray.Visible = false;
                 _tray.Dispose();
             };
@@ -655,30 +797,22 @@ namespace iBogyKeyFix
         protected override void OnHandleCreated(EventArgs e)
         {
             base.OnHandleCreated(e);
-            // CRITICAL FIX: Register hotkey directly in OnHandleCreated so it ALWAYS works even in --silent tray mode!
             RegisterGlobalShortcut(_silentStart, true);
         }
 
         public static void BroadcastShowExisting()
         {
-            try
-            {
-                if (WM_SHOW_KEYFIX != 0)
-                    PostMessage(HWND_BROADCAST, WM_SHOW_KEYFIX, IntPtr.Zero, IntPtr.Zero);
-            }
-            catch { }
+            try { if (WM_SHOW_KEYFIX != 0) PostMessage(HWND_BROADCAST, WM_SHOW_KEYFIX, IntPtr.Zero, IntPtr.Zero); } catch { }
         }
 
         private void ShowStatusWindow()
         {
             _allowShow = true;
             ShowInTaskbar = true;
+            SyncCheckStates();
             if (!Visible) Show();
             if (WindowState == FormWindowState.Minimized) WindowState = FormWindowState.Normal;
-            Activate();
-            BringToFront();
-            TopMost = true;
-            TopMost = false;
+            Activate(); BringToFront(); TopMost = true; TopMost = false;
         }
 
         private void HideToTray(bool showBalloon)
@@ -688,12 +822,8 @@ namespace iBogyKeyFix
             Hide();
             if (showBalloon)
             {
-                _tray.ShowBalloonTip(
-                    2500,
-                    "iBOGY KeyFix v4.0.1",
-                    _arUi
-                        ? ("شغّال في الخلفية جنب الساعة — الاختصار: " + _shortcutLabel)
-                        : ("Running in System Tray — Hotkey: " + _shortcutLabel),
+                _tray.ShowBalloonTip(2500, "iBOGY KeyFix v4.1",
+                    _arUi ? ("شغّال في الخلفية بدون سحب موارد — " + _shortcutLabel) : ("Running silently in tray (~0% idle CPU) — " + _shortcutLabel),
                     ToolTipIcon.Info);
             }
         }
@@ -702,6 +832,7 @@ namespace iBogyKeyFix
         {
             _exiting = true;
             try { UnregisterHotKey(Handle, HOTKEY_ID); } catch { }
+            try { _netForm.Close(); _netForm.Dispose(); } catch { }
             _tray.Visible = false;
             Application.Exit();
         }
@@ -712,12 +843,11 @@ namespace iBogyKeyFix
             try
             {
                 bool st = IsStartupEnabled();
-                _chkEnabled.Checked = _enabled;
-                _miToggle.Checked = _enabled;
-                _chkAutoLang.Checked = _autoSwitchLang;
-                _miAutoLang.Checked = _autoSwitchLang;
-                _chkStartup.Checked = st;
-                _miStartup.Checked = st;
+                _chkEnabled.Checked = _enabled; _miToggle.Checked = _enabled;
+                _chkAutoLang.Checked = KeyFixSettings.AutoSwitchLang; _miAutoLang.Checked = KeyFixSettings.AutoSwitchLang;
+                _chkNetMon.Checked = KeyFixSettings.ShowNetMonitor; _miNetMon.Checked = KeyFixSettings.ShowNetMonitor;
+                _chkNetLeft.Checked = KeyFixSettings.NetMonitorLeft; _miNetLeft.Checked = KeyFixSettings.NetMonitorLeft;
+                _chkStartup.Checked = st; _miStartup.Checked = st;
             }
             finally { _syncingUi = false; }
         }
@@ -725,28 +855,19 @@ namespace iBogyKeyFix
         private void SetEnabledState(bool enable)
         {
             _enabled = enable;
-            if (_enabled)
-            {
-                RegisterGlobalShortcut(true, false);
-            }
-            else
-            {
-                try { UnregisterHotKey(Handle, HOTKEY_ID); } catch { }
-                _hotkeyOk = false;
-                UpdateStatusUi();
-            }
+            if (_enabled) RegisterGlobalShortcut(true, false);
+            else { try { UnregisterHotKey(Handle, HOTKEY_ID); } catch { } _hotkeyOk = false; UpdateStatusUi(); }
             SyncCheckStates();
         }
 
         private void RegisterGlobalShortcut(bool silent, bool allowFallback)
         {
             try { UnregisterHotKey(Handle, HOTKEY_ID); } catch { }
-
             uint[] mods = new uint[] { MOD_CONTROL, MOD_CONTROL | MOD_SHIFT, MOD_ALT, 0 };
             uint[] vks = new uint[] { VK_OEM_3, VK_OEM_3, VK_OEM_3, VK_PAUSE };
             string[] names = new string[] { "Ctrl + ذ (~)", "Ctrl + Shift + ذ (~)", "Alt + ذ (~)", "Pause / Break" };
 
-            int startIdx = (_hotkeyIndex >= 0 && _hotkeyIndex < mods.Length) ? _hotkeyIndex : 0;
+            int startIdx = (KeyFixSettings.HotkeyIndex >= 0 && KeyFixSettings.HotkeyIndex < mods.Length) ? KeyFixSettings.HotkeyIndex : 0;
             bool ok = RegisterHotKey(Handle, HOTKEY_ID, mods[startIdx] | MOD_NOREPEAT, vks[startIdx]);
             int chosen = startIdx;
 
@@ -755,71 +876,40 @@ namespace iBogyKeyFix
                 for (int i = 0; i < mods.Length; i++)
                 {
                     if (i == startIdx) continue;
-                    if (RegisterHotKey(Handle, HOTKEY_ID, mods[i] | MOD_NOREPEAT, vks[i]))
-                    {
-                        ok = true;
-                        chosen = i;
-                        break;
-                    }
+                    if (RegisterHotKey(Handle, HOTKEY_ID, mods[i] | MOD_NOREPEAT, vks[i])) { ok = true; chosen = i; break; }
                 }
             }
 
             _hotkeyOk = ok;
             if (ok)
             {
-                _hotkeyIndex = chosen;
+                KeyFixSettings.HotkeyIndex = chosen;
                 _activeVk = vks[chosen];
                 _shortcutLabel = names[chosen];
                 _syncingUi = true;
                 try { if (_cmbHotkey.SelectedIndex != chosen) _cmbHotkey.SelectedIndex = chosen; } finally { _syncingUi = false; }
             }
-            else
-            {
-                _shortcutLabel = names[startIdx] + " (In Use!)";
-            }
+            else _shortcutLabel = names[startIdx] + " (In Use!)";
 
             UpdateStatusUi();
-
             if (!silent && ok)
             {
-                _tray.ShowBalloonTip(
-                    3500,
-                    _arUi ? "مصحح الكيبورد iBOGY KeyFix جاهز!" : "iBOGY KeyFix is Active!",
-                    _arUi
-                        ? ("ظلّل أي كلام كتبته بلغتين معكوسين واضغط " + _shortcutLabel + " لتحويله فوراً.")
-                        : ("Select any mistyped Arabic/English text and press " + _shortcutLabel + " to convert it instantly."),
+                _tray.ShowBalloonTip(3000, "iBOGY KeyFix v4.1",
+                    _arUi ? ("ظلّل أي نص واضغط " + _shortcutLabel + " — يعمل بصمت (~0% معالج)") : ("Select any text and press " + _shortcutLabel + " (~0% idle CPU)"),
                     ToolTipIcon.Info);
             }
         }
 
         private void UpdateStatusUi()
         {
-            if (!_enabled)
-            {
-                _statusBanner.BackColor = Color.FromArgb(90, 94, 106);
-                _lblStatus.Text = "متوقف مؤقتاً  |  PAUSED";
-            }
-            else if (_hotkeyOk)
-            {
-                _statusBanner.BackColor = Color.FromArgb(24, 118, 68);
-                _lblStatus.Text = "شغّال الآن  |  ACTIVE — " + _shortcutLabel;
-            }
-            else
-            {
-                _statusBanner.BackColor = Color.FromArgb(172, 46, 46);
-                _lblStatus.Text = "الاختصار مشغول — اختر غيره بالأسفل  |  Hotkey Busy";
-            }
+            if (!_enabled) { _statusBanner.BackColor = Color.FromArgb(90, 94, 106); _lblStatus.Text = "متوقف مؤقتاً  |  PAUSED"; }
+            else if (_hotkeyOk) { _statusBanner.BackColor = Color.FromArgb(24, 118, 68); _lblStatus.Text = "شغّال الآن  |  ACTIVE — " + _shortcutLabel; }
+            else { _statusBanner.BackColor = Color.FromArgb(172, 46, 46); _lblStatus.Text = "الاختصار مشغول — اختر غيره بالأسفل  |  Hotkey Busy"; }
 
             _miToggle.Checked = _enabled;
-            _miToggle.Text = _arUi
-                ? (_enabled ? ("مفعّل الآن (" + _shortcutLabel + ")") : "متوقف مؤقتاً (اضغط للتفعيل)")
-                : (_enabled ? ("Enabled (" + _shortcutLabel + ")") : "Paused (Click to Enable)");
-
-            string tip = _arUi
-                ? ("iBOGY KeyFix — " + (_enabled && _hotkeyOk ? ("شغّال: " + _shortcutLabel) : "متوقف"))
-                : ("iBOGY KeyFix — " + (_enabled && _hotkeyOk ? ("Active: " + _shortcutLabel) : "Paused"));
-            if (tip.Length > 63) tip = tip.Substring(0, 63);
-            _tray.Text = tip;
+            _miToggle.Text = _arUi ? (_enabled ? ("مفعّل الآن (" + _shortcutLabel + ")") : "متوقف مؤقتاً") : (_enabled ? ("Enabled (" + _shortcutLabel + ")") : "Paused");
+            string tip = "iBOGY KeyFix v4.1 — " + (_enabled && _hotkeyOk ? _shortcutLabel : "Paused");
+            _tray.Text = tip.Length > 63 ? tip.Substring(0, 63) : tip;
         }
 
         public static bool IsStartupEnabled()
@@ -829,8 +919,7 @@ namespace iBogyKeyFix
                 using (RegistryKey k = Registry.CurrentUser.OpenSubKey(RunRegKey, false))
                 {
                     if (k == null) return false;
-                    string v = Convert.ToString(k.GetValue(RunValueName, "") ?? "");
-                    return !string.IsNullOrWhiteSpace(v);
+                    return !string.IsNullOrWhiteSpace(Convert.ToString(k.GetValue(RunValueName, "") ?? ""));
                 }
             }
             catch { return false; }
@@ -843,15 +932,8 @@ namespace iBogyKeyFix
                 using (RegistryKey k = Registry.CurrentUser.OpenSubKey(RunRegKey, true))
                 {
                     if (k == null) return;
-                    if (enable)
-                    {
-                        string exe = Application.ExecutablePath;
-                        k.SetValue(RunValueName, "\"" + exe + "\" --silent", RegistryValueKind.String);
-                    }
-                    else
-                    {
-                        k.DeleteValue(RunValueName, false);
-                    }
+                    if (enable) k.SetValue(RunValueName, "\"" + Application.ExecutablePath + "\" --silent", RegistryValueKind.String);
+                    else k.DeleteValue(RunValueName, false);
                 }
             }
             catch { }
@@ -859,17 +941,10 @@ namespace iBogyKeyFix
 
         protected override void WndProc(ref Message m)
         {
-            if (WM_SHOW_KEYFIX != 0 && (uint)m.Msg == WM_SHOW_KEYFIX)
-            {
-                ShowStatusWindow();
-                return;
-            }
+            if (WM_SHOW_KEYFIX != 0 && (uint)m.Msg == WM_SHOW_KEYFIX) { ShowStatusWindow(); return; }
             if (m.Msg == WM_HOTKEY && m.WParam.ToInt32() == HOTKEY_ID)
             {
-                if (_enabled && !_busy)
-                {
-                    BeginInvoke(new Action(ProcessSelectedTextSwap));
-                }
+                if (_enabled && !_busy) BeginInvoke(new Action(ProcessSelectedTextSwap));
                 return;
             }
             base.WndProc(ref m);
@@ -884,33 +959,20 @@ namespace iBogyKeyFix
                 IntPtr fgWnd = GetForegroundWindow();
                 if (fgWnd == IntPtr.Zero) return;
 
-                // Wait up to 450ms for physical trigger + modifier keys to be released
                 int[] watchKeys = new int[] { (int)_activeVk, VK_LCONTROL, VK_RCONTROL, VK_LSHIFT, VK_RSHIFT, VK_LMENU, VK_RMENU };
                 for (int w = 0; w < 30; w++)
                 {
                     bool anyDown = false;
-                    for (int k = 0; k < watchKeys.Length; k++)
-                    {
-                        if ((GetAsyncKeyState(watchKeys[k]) & 0x8000) != 0) { anyDown = true; break; }
-                    }
+                    for (int k = 0; k < watchKeys.Length; k++) if ((GetAsyncKeyState(watchKeys[k]) & 0x8000) != 0) { anyDown = true; break; }
                     if (!anyDown) break;
                     Thread.Sleep(15);
                 }
 
-                IDataObject backupData = null;
-                string backupText = null;
-                bool hadText = false;
+                IDataObject backupData = null; string backupText = null; bool hadText = false;
                 try
                 {
-                    if (Clipboard.ContainsText(TextDataFormat.UnicodeText))
-                    {
-                        hadText = true;
-                        backupText = Clipboard.GetText(TextDataFormat.UnicodeText);
-                    }
-                    else
-                    {
-                        backupData = Clipboard.GetDataObject();
-                    }
+                    if (Clipboard.ContainsText(TextDataFormat.UnicodeText)) { hadText = true; backupText = Clipboard.GetText(TextDataFormat.UnicodeText); }
+                    else backupData = Clipboard.GetDataObject();
                 }
                 catch { }
 
@@ -921,117 +983,53 @@ namespace iBogyKeyFix
                 for (int i = 0; i < 30; i++)
                 {
                     Thread.Sleep(15);
-                    if (GetClipboardSequenceNumber() != seqBefore)
-                    {
-                        copied = true;
-                        break;
-                    }
+                    if (GetClipboardSequenceNumber() != seqBefore) { copied = true; break; }
                 }
-
-                if (!copied)
-                {
-                    return;
-                }
+                if (!copied) return;
 
                 string selected = null;
-                try
-                {
-                    if (Clipboard.ContainsText(TextDataFormat.UnicodeText))
-                        selected = Clipboard.GetText(TextDataFormat.UnicodeText);
-                }
-                catch { }
-
-                if (string.IsNullOrEmpty(selected))
-                {
-                    RestoreClipboard(hadText, backupText, backupData);
-                    return;
-                }
+                try { if (Clipboard.ContainsText(TextDataFormat.UnicodeText)) selected = Clipboard.GetText(TextDataFormat.UnicodeText); } catch { }
+                if (string.IsNullOrEmpty(selected)) { RestoreClipboard(hadText, backupText, backupData); return; }
 
                 bool toArabic;
                 string converted = Arabic101Converter.ConvertSmart(selected, out toArabic);
-                if (string.Equals(converted, selected, StringComparison.Ordinal))
-                {
-                    RestoreClipboard(hadText, backupText, backupData);
-                    return;
-                }
+                if (string.Equals(converted, selected, StringComparison.Ordinal)) { RestoreClipboard(hadText, backupText, backupData); return; }
 
                 bool setOk = false;
                 for (int attempt = 0; attempt < 5; attempt++)
                 {
-                    try
-                    {
-                        Clipboard.SetText(converted, TextDataFormat.UnicodeText);
-                        setOk = true;
-                        break;
-                    }
+                    try { Clipboard.SetText(converted, TextDataFormat.UnicodeText); setOk = true; break; }
                     catch { Thread.Sleep(25); }
                 }
-
-                if (setOk)
-                {
-                    Thread.Sleep(20);
-                    SendCtrlKey(VK_V);
-                    Thread.Sleep(220);
-                }
+                if (setOk) { Thread.Sleep(20); SendCtrlKey(VK_V); Thread.Sleep(220); }
 
                 RestoreClipboard(hadText, backupText, backupData);
-
-                if (_autoSwitchLang && fgWnd != IntPtr.Zero)
-                {
-                    SwitchWindowInputLanguage(fgWnd, toArabic);
-                }
+                if (KeyFixSettings.AutoSwitchLang && fgWnd != IntPtr.Zero) SwitchWindowInputLanguage(fgWnd, toArabic);
             }
             catch { }
-            finally
-            {
-                _busy = false;
-            }
+            finally { _busy = false; }
         }
 
         private static void RestoreClipboard(bool hadText, string backupText, IDataObject backupData)
         {
             try
             {
-                if (hadText && backupText != null)
-                {
-                    Clipboard.SetText(backupText, TextDataFormat.UnicodeText);
-                }
-                else if (backupData != null)
-                {
-                    Clipboard.SetDataObject(backupData, true);
-                }
-                else
-                {
-                    Clipboard.Clear();
-                }
+                if (hadText && backupText != null) Clipboard.SetText(backupText, TextDataFormat.UnicodeText);
+                else if (backupData != null) Clipboard.SetDataObject(backupData, true);
+                else Clipboard.Clear();
             }
             catch { }
         }
 
         private static void SendCtrlKey(ushort vkLetter)
         {
-            // First release any lingering modifier keys cleanly so apps never see Ctrl+Shift+C / Ctrl+Alt+V
             List<INPUT> rel = new List<INPUT>(6);
             ushort[] mods = new ushort[] { VK_LCONTROL, VK_RCONTROL, VK_LSHIFT, VK_RSHIFT, VK_LMENU, VK_RMENU };
-            for (int i = 0; i < mods.Length; i++)
-            {
-                if ((GetAsyncKeyState(mods[i]) & 0x8000) != 0)
-                    rel.Add(MakeKey(mods[i], true));
-            }
-            if (rel.Count > 0)
-            {
-                INPUT[] relArr = rel.ToArray();
-                SendInput((uint)relArr.Length, relArr, Marshal.SizeOf(typeof(INPUT)));
-                Thread.Sleep(25);
-            }
-
-            // Staged timing for universal compatibility (Chrome, Edge, WhatsApp, Telegram, Word, Notepad, VS Code)
-            SendSingleKey(VK_LCONTROL, false);
-            Thread.Sleep(20);
-            SendSingleKey(vkLetter, false);
-            Thread.Sleep(20);
-            SendSingleKey(vkLetter, true);
-            Thread.Sleep(20);
+            for (int i = 0; i < mods.Length; i++) if ((GetAsyncKeyState(mods[i]) & 0x8000) != 0) rel.Add(MakeKey(mods[i], true));
+            if (rel.Count > 0) { INPUT[] ra = rel.ToArray(); SendInput((uint)ra.Length, ra, Marshal.SizeOf(typeof(INPUT))); Thread.Sleep(25); }
+            SendSingleKey(VK_LCONTROL, false); Thread.Sleep(20);
+            SendSingleKey(vkLetter, false); Thread.Sleep(20);
+            SendSingleKey(vkLetter, true); Thread.Sleep(20);
             SendSingleKey(VK_LCONTROL, true);
         }
 
@@ -1048,8 +1046,6 @@ namespace iBogyKeyFix
             inp.U.ki.wVk = vk;
             inp.U.ki.wScan = (ushort)MapVirtualKey(vk, 0);
             inp.U.ki.dwFlags = keyUp ? KEYEVENTF_KEYUP : 0;
-            inp.U.ki.time = 0;
-            inp.U.ki.dwExtraInfo = IntPtr.Zero;
             return inp;
         }
 
@@ -1062,15 +1058,11 @@ namespace iBogyKeyFix
                 IntPtr target = IntPtr.Zero;
                 for (int i = 0; i < count; i++)
                 {
-                    int langId = (int)(hkls[i].ToInt64() & 0xFFFF);
-                    int primaryLang = langId & 0x3FF; // 0x01 = Arabic, 0x09 = English
-                    if (wantArabic && primaryLang == 0x01) { target = hkls[i]; break; }
-                    if (!wantArabic && primaryLang == 0x09) { target = hkls[i]; break; }
+                    int primary = (int)(hkls[i].ToInt64() & 0xFFFF) & 0x3FF;
+                    if (wantArabic && primary == 0x01) { target = hkls[i]; break; }
+                    if (!wantArabic && primary == 0x09) { target = hkls[i]; break; }
                 }
-                if (target != IntPtr.Zero)
-                {
-                    PostMessage(fgWnd, WM_INPUTLANGCHANGEREQUEST, IntPtr.Zero, target);
-                }
+                if (target != IntPtr.Zero) PostMessage(fgWnd, WM_INPUTLANGCHANGEREQUEST, IntPtr.Zero, target);
             }
             catch { }
         }
@@ -1081,10 +1073,7 @@ namespace iBogyKeyFix
         [STAThread]
         private static int Main(string[] args)
         {
-            bool silent = false;
-            bool enableAutostart = false;
-            bool selfTest = false;
-
+            bool silent = false, enableAutostart = false, selfTest = false;
             if (args != null)
             {
                 foreach (string a in args)
@@ -1095,32 +1084,23 @@ namespace iBogyKeyFix
                     else if (string.Equals(a, "--self-test", StringComparison.OrdinalIgnoreCase)) selfTest = true;
                 }
             }
+            if (selfTest) return RunSelfTests();
 
-            if (selfTest)
-            {
-                return RunSelfTests();
-            }
-
-            if (enableAutostart)
-            {
-                KeyFixTrayWindow.SetStartupEnabled(true);
-            }
+            bool isFirstRun;
+            KeyFixSettings.Load(out isFirstRun);
+            if (enableAutostart) KeyFixTrayWindow.SetStartupEnabled(true);
 
             bool createdNew;
             using (Mutex mtx = new Mutex(true, @"Local\iBogyKeyFix_SingleInstance_v41", out createdNew))
             {
                 if (!createdNew)
                 {
-                    if (!silent)
-                    {
-                        KeyFixTrayWindow.BroadcastShowExisting();
-                    }
+                    if (!silent) KeyFixTrayWindow.BroadcastShowExisting();
                     return 0;
                 }
-
                 Application.EnableVisualStyles();
                 Application.SetCompatibleTextRenderingDefault(false);
-                Application.Run(new KeyFixTrayWindow(silent));
+                Application.Run(new KeyFixTrayWindow(silent, isFirstRun));
                 return 0;
             }
         }
@@ -1139,23 +1119,20 @@ namespace iBogyKeyFix
                 { "اثممخ صخقمي",  "hello world" },
                 { "لهفاعلا",      "github" }
             };
-
             int failed = 0;
             for (int i = 0; i < cases.GetLength(0); i++)
             {
                 bool toAr;
                 string actual = Arabic101Converter.ConvertSmart(cases[i, 0], out toAr);
-                string expected = cases[i, 1];
-                if (!string.Equals(actual, expected, StringComparison.Ordinal))
-                {
-                    Console.WriteLine("FAIL [" + i + "]: '" + cases[i, 0] + "' -> got '" + actual + "', expected '" + expected + "'");
-                    failed++;
-                }
-                else
-                {
-                    Console.WriteLine("PASS [" + i + "]: '" + cases[i, 0] + "' -> '" + actual + "'");
-                }
+                if (!string.Equals(actual, cases[i, 1], StringComparison.Ordinal)) { Console.WriteLine("FAIL [" + i + "]"); failed++; }
+                else Console.WriteLine("PASS [" + i + "]: '" + cases[i, 0] + "' -> '" + actual + "'");
             }
+            string s0 = SpeedFormatter.FormatSpeed(0, false);
+            string s1 = SpeedFormatter.FormatSpeed(1240 * 1024, false);
+            if (s0 != "   0 KB/s") { Console.WriteLine("FAIL [speed0]: '" + s0 + "'"); failed++; }
+            else Console.WriteLine("PASS [speed0]: '" + s0 + "'");
+            if (s1 != "1240 KB/s") { Console.WriteLine("FAIL [speed1]: '" + s1 + "'"); failed++; }
+            else Console.WriteLine("PASS [speed1]: '" + s1 + "'");
             return failed == 0 ? 0 : 1;
         }
     }

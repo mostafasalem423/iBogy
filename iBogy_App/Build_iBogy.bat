@@ -52,6 +52,8 @@ echo ========================================================
     "%~dp0src\ExclusionsDialog.cs" ^
     "%~dp0src\ActivationDialog.cs" ^
     "%~dp0src\PrivateVaultDialog.cs" ^
+    "%~dp0src\UpdateAppsDialog.cs" ^
+    "%~dp0src\StartupManagerDialog.cs" ^
     "%~dp0src\SafeRestartDialog.cs" ^
     "%~dp0src\UpdateDialog.cs" ^
     "%~dp0src\MobileDriversHealthDialog.cs" ^

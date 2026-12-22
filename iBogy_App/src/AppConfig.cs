@@ -9,7 +9,7 @@ namespace iBogy
     {
         public const string ProductName = "iBogy";
         public const string Brand = "by BOGY";
-        public const string Version = "4.0.1";
+        public const string Version = "4.1";
 
         // =========================================================================
         // EDIT THESE URLS BEFORE PUBLIC RELEASE (or override via iBogy.config.json)
@@ -97,7 +97,7 @@ namespace iBogy
         public bool EgyptSetup = true;
         public bool SetNonUnicode = true;
         public bool AddArabicKeyboard = false; // Optional: OFF by default (never flips Store/Snipping Tool UI to Arabic!)
-        public bool InstallKeyFix = false;     // Optional: Smart Keyboard Fixer (Ctrl + ~ / ذ) tray utility
+        public bool InstallKeyFix = true;      // Recommended default: Smart Keyboard Fixer (Ctrl + ~ / ذ) + Net Speed Monitor (~0% idle CPU)
         public bool RepairServices = false;
         public bool SystemTweaks = true;
         public bool ClassicStartLayout = false;// Optional: Restore A-Z Start Menu List & remove Category squares/ads

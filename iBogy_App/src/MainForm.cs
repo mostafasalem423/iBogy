@@ -921,7 +921,7 @@ namespace iBogy
             _tip.ToolTipTitle = ar ? "شرح الخيار" : "iBOGY Info";
 
             Text = ar
-                ? "مجموعة أدوات تظبيط الويندوز وصيانة الموبايل — الإصدار التجريبي"
+                ? string.Format("أداة iBOGY {0} — تظبيط الويندوز وصيانة الموبايل", AppConfig.Version)
                 : string.Format("iBOGY Optimizer & Mobile Tech Toolkit ({0}) - {1}", AppConfig.Version, AppConfig.Brand);
 
             // Header controls (clean top bar — zero tooltip clutter on obvious header buttons!)
@@ -1498,9 +1498,9 @@ namespace iBogy
             _chkArabicKb  = NewBilingualCheck(cardReg, "Add Arabic (Egypt 101) Keyboard Only (Optional)",     "إضافة كيبورد عربي (مصر 101) فقط بدون تغيير اللغة (اختياري)", 69, 0, false,
                 "Optional: adds Arabic (101) keyboard cleanly without removing existing languages and without switching Windows/Store apps to Arabic.",
                 "اختياري: يضيف كيبورد الكتابة العربي فقط بدون حذف أي لغة حالية وبدون تحويل لغة البرامج للعربي.", false);
-            _chkKeyFix    = NewBilingualCheck(cardReg, "Smart Keyboard Fixer (Select Text + Ctrl + ~)",       "مصحح الكيبورد الذكي (تظليل النص + Ctrl + ذ)",            91, 0, false,
-                "Lightweight tray tool (~75 KB): select any text accidentally typed in the wrong keyboard language and press Ctrl + ~ (Ctrl + ذ) to convert it instantly between Arabic (101) and English!",
-                "أداة خفيفة جداً جنب الساعة: لو كتبت كلام وإنت ناسي تغير لغة الكيبورد، ظلّل النص واضغط Ctrl + ذ لتحويله فوراً بين العربي والإنجليزي!", false);
+            _chkKeyFix    = NewBilingualCheck(cardReg, "KeyFix + Net Speed Monitor (Recommended, ~0% CPU)", "مصحح الكيبورد + عداد سرعة النت (موصى به، ~0% معالج)", 91, 0, true,
+                "Recommended: installs iBogyKeyFix (~0% idle CPU / ~23 MB RAM) with Windows Startup. Includes Ctrl + ~ Arabic/English converter AND transparent taskbar Internet speed monitor (Speed Only, Left/Right option for Win11)!",
+                "موصى به: يفعّل iBogyKeyFix تلقائياً مع الويندوز بصمت بدون سحب موارد (~0% معالج وقت الخمول). يجمع مصحح الكيبورد (Ctrl + ذ) وعداد سرعة الإنترنت الشفاف في شريط المهام!", false);
 
             _chkBetaUpload = NewBilingualCheck(cardReg, "Send Anonymous Error Report (Beta)", "إرسال تقرير الأخطاء فقط لتطوير البرنامج", 116, 0, true, GetBetaPrivacyText(false), GetBetaPrivacyText(true), true);
             _btnBetaInfo = new Button
@@ -1613,7 +1613,7 @@ namespace iBogy
             {
                 _skipWinUpdateOnRun = false;
                 _rbWUOn.Checked = true;
-                _chkEgypt.Checked = true; _chkSysLocale.Checked = true; _chkArabicKb.Checked = false;
+                _chkEgypt.Checked = true; _chkSysLocale.Checked = true; _chkArabicKb.Checked = false; _chkKeyFix.Checked = true;
                 _chkSvcFix.Checked = _profile.IsLTSC; _chkRepair.Checked = false; _chkClean.Checked = true;
                 _chkIPv6.Checked = true; _chkNet.Checked = true; _chkTweaks.Checked = true;
                 _chkClassicStart.Checked = false; _chkOldVolMixer.Checked = false; _chkRenameC.Checked = false;
@@ -1638,7 +1638,7 @@ namespace iBogy
             {
                 _skipWinUpdateOnRun = false;
                 _rbWUOn.Checked = true;
-                _chkEgypt.Checked = true; _chkSysLocale.Checked = true; _chkArabicKb.Checked = false;
+                _chkEgypt.Checked = true; _chkSysLocale.Checked = true; _chkArabicKb.Checked = false; _chkKeyFix.Checked = true;
                 _chkSvcFix.Checked = true; _chkRepair.Checked = false; _chkClean.Checked = true;
                 _chkIPv6.Checked = true; _chkNet.Checked = true; _chkTweaks.Checked = true;
                 _chkClassicStart.Checked = false; _chkOldVolMixer.Checked = false; _chkRenameC.Checked = false;
@@ -1718,11 +1718,28 @@ namespace iBogy
             Button btnManStartList = NewBilingualButton(cardRep, "Restore Classic Start Menu List", "ترتيب قائمة ابدأ (قائمة حروف بلا إعلانات)", 14, 234, 308, 38, cTeal, 8.4f, false,
                 "Switches Windows 11 Start Menu from grouped Category squares into a clean A-Z alphabetical list (Pinned + All Apps) and removes Microsoft ads/suggestions immediately without rebooting.",
                 "يحوّل قائمة ابدأ في ويندوز 11 من المربعات لقائمة برامج بالحروف A-Z (المثبّتة + قائمة الكل) ويزيل إعلانات واقتراحات مايكروسوفت فوراً بدون ريستارت.");
+            Button btnManUpdateApps = NewBilingualButton(cardRep, "Update Installed Apps (Selective)...", "تحديث البرامج المثبتة (اختيار يدوي)...", 14, 282, 308, 38, Color.FromArgb(44, 128, 72), 8.4f, false,
+                "Checks installed winget apps and lets you choose exactly which ones to update — with a crack/activation warning so IDM, Spotify, WinRAR, or patched apps stay untouched unless you check them!",
+                "يفحص التحديثات المتاحة للبرامج المثبتة ويخليك تختار بنفسك ما تريد تحديثه فقط، مع تحذير واضح لحماية البرامج المفعّلة بكراك أو باتش!");
+            Button btnManStartup = NewBilingualButton(cardRep, "Startup Apps Manager...", "إدارة برامج بداية التشغيل...", 14, 330, 308, 38, Color.FromArgb(72, 82, 108), 8.5f, false,
+                "Full transparent control over ALL Windows startup apps (including iBogyKeyFix itself) using Windows' safe, reversible StartupApproved toggle.",
+                "تحكم كامل في كل برامج بداية التشغيل (بما فيها iBogyKeyFix نفسه) بطريقة آمنة وقابلة للإرجاع في أي وقت.");
 
             NewBilingualMutedLabel(cardRep,
                 "All repair actions preserve your personal files, photos, browsers, and Default Apps (like WinRAR).",
                 "جميع أدوات الإصلاح تحافظ بالكامل على ملفاتك الشخصية وصورك وبرامجك الافتراضية (مثل WinRAR).",
-                14, 294, 308, 54, 7.8f);
+                14, 376, 308, 40, 7.6f);
+
+            btnManUpdateApps.Click += (s, e) =>
+            {
+                using (UpdateAppsDialog udlg = new UpdateAppsDialog(_appDir, _logger, Icon, _darkMode, _arabicMode))
+                    udlg.ShowDialog(this);
+            };
+            btnManStartup.Click += (s, e) =>
+            {
+                using (StartupManagerDialog sdlg = new StartupManagerDialog(_logger, Icon, _darkMode, _arabicMode))
+                    sdlg.ShowDialog(this);
+            };
 
             // === COLUMN 3 (x = 688, y = 52, w = 316, h = 424): Apps, Exclusions, Tools & Wallpaper ===
             Panel cardApps = NewBilingualCard(_pnlTabManual, "Apps, Tools & Wallpaper", "البرامج والأدوات والخلفية", 688, 52, 316, 424, "", "");

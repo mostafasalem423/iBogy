@@ -2653,6 +2653,33 @@ if ($p) { Write-Output ('CUR:' + $p.Version) } else { Write-Output 'NONE' }
             return RunWingetSdkInstallsAsync(localDir, driveInstallersFolderUrl, sp, false, logger);
         }
 
+        private static async Task<bool> InstallVcRedistAioFromGitHubAsync(AppLogger logger)
+        {
+            string url = "https://github.com/abbodi1406/vcredist/releases/latest/download/VisualCppRedist_AIO_x86_x64.exe";
+            string tmpExe = Path.Combine(Path.GetTempPath(), "iBogy_VisualCppRedist_AIO.exe");
+            try
+            {
+                if (logger != null) logger.Info("Downloading latest Visual C++ AIO (2005-2022 + VSTO) directly from abbodi1406/vcredist on GitHub...");
+                if (await OnlinePackageManager.DownloadFileAsync(url, tmpExe, "", logger, "Visual C++ AIO (GitHub Latest)"))
+                {
+                    ProcResult r = await NativeHelpers.RunProcessAsync(tmpExe, "/ai /gm2", 600, logger, "Installing Visual C++ AIO (2005-2022 x86/x64)", false);
+                    if (r.ExitCode == 0 || r.ExitCode == 3010)
+                    {
+                        if (logger != null)
+                        {
+                            logger.Ok("Visual C++ AIO (abbodi1406/vcredist latest) installed all runtimes cleanly.");
+                            logger.AddResult("Visual C++ 2005-2022 AIO (GitHub)", "OK", "abbodi1406/vcredist latest");
+                        }
+                        return true;
+                    }
+                    if (logger != null) logger.Warn("Visual C++ AIO exited with code " + r.ExitCode + " — falling back to individual winget packages.");
+                }
+            }
+            catch (Exception ex) { if (logger != null) logger.Warn("Visual C++ AIO GitHub download note: " + ex.Message); }
+            finally { try { File.Delete(tmpExe); } catch { } }
+            return false;
+        }
+
         public static async Task RunWingetSdkInstallsAsync(string localDir, string driveInstallersFolderUrl, SystemProfile sp, bool includeDevTools, AppLogger logger)
         {
             OnlinePackageManager.ClearCaches();
@@ -2684,14 +2711,35 @@ if ($p) { Write-Output ('CUR:' + $p.Version) } else { Write-Output 'NONE' }
             // Tuple: DisplayName, WingetIds, Arch, ForceInstall (Normal Mode = FALSE so already-installed packages skip cleanly; Virus Rescue uses Force=TRUE!)
             List<Tuple<string, List<string>, string, bool>> pkgs = new List<Tuple<string, List<string>, string, bool>>();
 
-            // Core everyday app & game support runtimes (Visual C++ 2005..2022, .NET Desktop 5..10, DirectX, WebView2 — Normal mode, no unnecessary --force!)
-            string[] years = new string[] { "2005", "2008", "2010", "2012", "2013", "2015+" };
-            foreach (string yr in years)
+            // Fast All-in-One Visual C++ 2005-2022 + VSTO via official open-source abbodi1406/vcredist GitHub Releases (auto-updates forever!)
+            bool needAnyVc = false;
+            string[] checkVcYears = new string[] { "2005", "2008", "2010", "2012", "2013", "2015+" };
+            foreach (string yr in checkVcYears)
             {
-                string disp = yr == "2015+" ? "2015-2022" : yr;
-                pkgs.Add(Tuple.Create("Visual C++ " + disp + " x86", new List<string> { "Microsoft.VCRedist." + yr + ".x86" }, "", false));
-                if (sp.Is64BitOS)
-                    pkgs.Add(Tuple.Create("Visual C++ " + disp + " x64", new List<string> { "Microsoft.VCRedist." + yr + ".x64" }, "", false));
+                if (!IsCommonRuntimeAlreadyInstalledFast("Microsoft.VCRedist." + yr + ".x86", "")
+                    || (sp.Is64BitOS && !IsCommonRuntimeAlreadyInstalledFast("Microsoft.VCRedist." + yr + ".x64", "")))
+                {
+                    needAnyVc = true;
+                    break;
+                }
+            }
+            bool vcAioDone = false;
+            if (needAnyVc)
+            {
+                vcAioDone = await InstallVcRedistAioFromGitHubAsync(logger);
+            }
+
+            // Core everyday app & game support runtimes (Visual C++ 2005..2022, .NET Desktop 5..10, DirectX, WebView2 — Normal mode, no unnecessary --force!)
+            if (!vcAioDone)
+            {
+                string[] years = new string[] { "2005", "2008", "2010", "2012", "2013", "2015+" };
+                foreach (string yr in years)
+                {
+                    string disp = yr == "2015+" ? "2015-2022" : yr;
+                    pkgs.Add(Tuple.Create("Visual C++ " + disp + " x86", new List<string> { "Microsoft.VCRedist." + yr + ".x86" }, "", false));
+                    if (sp.Is64BitOS)
+                        pkgs.Add(Tuple.Create("Visual C++ " + disp + " x64", new List<string> { "Microsoft.VCRedist." + yr + ".x64" }, "", false));
+                }
             }
             pkgs.Add(Tuple.Create(".NET Desktop Runtime 5", new List<string> { "Microsoft.DotNet.DesktopRuntime.5" }, "", false));
             pkgs.Add(Tuple.Create(".NET Desktop Runtime 6", new List<string> { "Microsoft.DotNet.DesktopRuntime.6" }, "", false));
