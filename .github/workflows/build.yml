@@ -20,18 +20,18 @@ jobs:
       - name: Checkout source
         uses: actions/checkout@v4
 
-      - name: Build iBogy.exe and iBogyKeyFix.exe
+      - name: Build iBogy.exe and iBogyAssist.exe
         shell: cmd
         run: iBogy_App\Build_iBogy.bat
 
-      - name: Run iBogyKeyFix self-test
+      - name: Run iBogyAssist self-test
         shell: cmd
-        run: iBogyKeyFix.exe --self-test
+        run: iBogyAssist.exe --self-test
 
       - name: Generate SHA-256 checksums
         shell: pwsh
         run: |
-          foreach ($exe in @('iBogy.exe', 'iBogyKeyFix.exe')) {
+          foreach ($exe in @('iBogy.exe', 'iBogyAssist.exe')) {
             $hash = (Get-FileHash -Algorithm SHA256 $exe).Hash.ToLower()
             $size = (Get-Item $exe).Length
             [System.IO.File]::WriteAllText("$exe.sha256", "$hash  $exe`n", [System.Text.UTF8Encoding]::new($false))
@@ -47,6 +47,6 @@ jobs:
           path: |
             iBogy.exe
             iBogy.exe.sha256
-            iBogyKeyFix.exe
-            iBogyKeyFix.exe.sha256
+            iBogyAssist.exe
+            iBogyAssist.exe.sha256
             iBogy_App/iBogy_Emergency_Repair.bat
