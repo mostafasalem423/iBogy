@@ -1,4 +1,4 @@
-// iBOGY Assist — Everyday Keyboard Fixer & Taskbar System/Net Monitor (iBogyAssist.exe) — v4.1.6
+// iBOGY Assist — Everyday Keyboard Fixer & Taskbar System/Net Monitor (iBogyAssist.exe) — v4.2.0
 // GNU General Public License v3.0 (GPL-3.0)
 // Copyright (C) 2026 Mostafa Salem (BOGY)
 
@@ -31,9 +31,9 @@ using Microsoft.Win32;
 [assembly: AssemblyCopyright("Copyright (C) 2026 Mostafa Salem (BOGY) - GPL-3.0")]
 [assembly: AssemblyTrademark("iBOGY")]
 [assembly: ComVisible(false)]
-[assembly: AssemblyVersion("4.1.6.0")]
-[assembly: AssemblyFileVersion("4.1.6.0")]
-[assembly: AssemblyInformationalVersion("4.1.6")]
+[assembly: AssemblyVersion("4.2.0.0")]
+[assembly: AssemblyFileVersion("4.2.0.0")]
+[assembly: AssemblyInformationalVersion("4.2.0")]
 
 namespace iBogyAssist
 {
@@ -58,7 +58,7 @@ namespace iBogyAssist
 
     internal static class AssistSettings
     {
-        public const string Version = "4.1.6";
+        public const string Version = "4.2.0";
         public const string GitHubRepoUrl = "https://github.com/mostafasalem423/iBogy";
         public const string LogUploadUrl = "https://script.google.com/macros/s/AKfycbxQ2iq3-HJEpDz8C3zEyPkQostZsDqOCvLciK6_LJRDAT9TxTQGOHvsJ23cXqFjI4O5/exec";
         public const string LogUploadToken = "iBogy-Beta-2026";
@@ -74,6 +74,7 @@ namespace iBogyAssist
         public static bool HwShowGpuUsage = false;
         public static bool HwShowGpuTemp = false;
         public static bool NetMonitorLeft = false;
+        public static bool NetPillTheme = false;
         public static bool AutoUnit = false;
         public static bool AutoSwitchLang = true;
         public static bool ArabicUi = false; // Default: English (matches iBOGY)
@@ -185,6 +186,7 @@ namespace iBogyAssist
             if (mode == "black") return Color.FromArgb(20, 20, 20);
             if (mode == "orange") return Color.FromArgb(255, 118, 20);
             if (mode == "custom") return Color.FromArgb(255, NetCustomColor.R, NetCustomColor.G, NetCustomColor.B);
+            if (NetPillTheme) return Color.FromArgb(248, 250, 255);
             Color accent;
             if (TryReadAccentTaskbarColor(out accent))
             {
@@ -237,6 +239,7 @@ namespace iBogyAssist
                 HwShowGpuUsage = false;
                 HwShowGpuTemp = false;
                 NetMonitorLeft = DetectWin11CenteredTaskbar();
+                NetPillTheme = false;
                 AutoUnit = false;
                 AutoSwitchLang = true;
                 ArabicUi = false;
@@ -266,6 +269,7 @@ namespace iBogyAssist
                     else if (key == "HwShowGpuUsage") HwShowGpuUsage = (val == "1");
                     else if (key == "HwShowGpuTemp") HwShowGpuTemp = (val == "1");
                     else if (key == "NetMonitorLeft") NetMonitorLeft = (val == "1");
+                    else if (key == "NetPillTheme") NetPillTheme = (val == "1");
                     else if (key == "AutoUnit") AutoUnit = (val == "1");
                     else if (key == "AutoSwitchLang") AutoSwitchLang = (val == "1");
                     else if (key == "Language") ArabicUi = val.Equals("ar", StringComparison.OrdinalIgnoreCase);
@@ -316,6 +320,7 @@ namespace iBogyAssist
                 sb.AppendLine("HwShowGpuUsage=" + (HwShowGpuUsage ? "1" : "0"));
                 sb.AppendLine("HwShowGpuTemp=" + (HwShowGpuTemp ? "1" : "0"));
                 sb.AppendLine("NetMonitorLeft=" + (NetMonitorLeft ? "1" : "0"));
+                sb.AppendLine("NetPillTheme=" + (NetPillTheme ? "1" : "0"));
                 sb.AppendLine("AutoUnit=" + (AutoUnit ? "1" : "0"));
                 sb.AppendLine("AutoSwitchLang=" + (AutoSwitchLang ? "1" : "0"));
                 sb.AppendLine("Language=" + (ArabicUi ? "ar" : "en"));
@@ -1830,6 +1835,10 @@ namespace iBogyAssist
         private static extern uint SetTextColor(IntPtr hdc, uint color);
         [DllImport("gdi32.dll")]
         private static extern IntPtr CreateSolidBrush(uint color);
+        [DllImport("gdi32.dll")]
+        private static extern IntPtr CreatePen(int fnPenStyle, int nWidth, uint crColor);
+        [DllImport("gdi32.dll")]
+        private static extern bool RoundRect(IntPtr hdc, int nLeftRect, int nTopRect, int nRightRect, int nBottomRect, int nWidth, int nHeight);
         [DllImport("gdi32.dll", CharSet = CharSet.Unicode)]
         private static extern bool GetTextExtentPoint32W(IntPtr hdc, string lpString, int c, out GDI_SIZE lpSize);
         [DllImport("gdi32.dll")]
@@ -1868,8 +1877,11 @@ namespace iBogyAssist
         {
             public string LabelTop, ValTop, SampleTop;
             public string LabelBot, ValBot, SampleBot;
+            public bool AlertTop, AlertBot;
             public int LabelW, ValueW, ColW;
         }
+
+        internal static readonly Color BrandAlertOrange = Color.FromArgb(255, 102, 0);
 
         private const int WS_EX_TOOLWINDOW = 0x00000080;
         private const int WS_EX_LAYERED = 0x00080000;
@@ -1919,6 +1931,7 @@ namespace iBogyAssist
         private int _lastH = int.MinValue;
         private int _lastNotifyLeft = int.MinValue;
         private int _themeTick = 0;
+        private int _disk100Streak = 0;
         private string _cachedTipText = "";
         private string _lastTipText = "";
 
@@ -1958,6 +1971,10 @@ namespace iBogyAssist
             {
                 if (e.Button == MouseButtons.Right && _menu != null)
                     _menu.Show(Cursor.Position);
+                else if (e.Button == MouseButtons.Middle)
+                {
+                    try { Process.Start(new ProcessStartInfo("taskmgr.exe") { UseShellExecute = true }); } catch { }
+                }
             };
             MouseDoubleClick += (s, e) =>
             {
@@ -2071,11 +2088,37 @@ namespace iBogyAssist
             {
                 RECT full = new RECT { Left = 0, Top = 0, Right = Width, Bottom = Height };
                 FillRect(memDc, ref full, bgBrush);
+
+                if (AssistSettings.NetPillTheme)
+                {
+                    bool lightPill = string.Equals((AssistSettings.NetColorMode ?? "").Trim(), "black", StringComparison.OrdinalIgnoreCase);
+                    Color pillFill = lightPill ? Color.FromArgb(238, 241, 247) : Color.FromArgb(24, 28, 38);
+                    Color pillBorder = lightPill ? Color.FromArgb(196, 204, 218) : Color.FromArgb(60, 68, 88);
+                    IntPtr hPillBr = CreateSolidBrush(ToColorRef(pillFill));
+                    IntPtr hPillPen = CreatePen(0, 1, ToColorRef(pillBorder));
+                    IntPtr oldBr = SelectObject(memDc, hPillBr);
+                    IntPtr oldPen = SelectObject(memDc, hPillPen);
+                    try
+                    {
+                        int r = TaskbarDpi(10);
+                        RoundRect(memDc, 0, 0, Width, Height, r, r);
+                    }
+                    finally
+                    {
+                        SelectObject(memDc, oldBr);
+                        SelectObject(memDc, oldPen);
+                        DeleteObject(hPillBr);
+                        DeleteObject(hPillPen);
+                    }
+                }
+
                 SetBkMode(memDc, TRANSPARENT);
-                SetTextColor(memDc, ToColorRef(_textColor));
+                uint normColRef = ToColorRef(_textColor);
+                uint alertColRef = ToColorRef(BrandAlertOrange);
+                SetTextColor(memDc, normColRef);
 
                 int halfH = Height / 2;
-                int x = TaskbarDpi(4);
+                int x = AssistSettings.NetPillTheme ? TaskbarDpi(8) : TaskbarDpi(4);
                 int gap = TaskbarDpi(8);
                 uint fl = DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX | DT_NOCLIP;
 
@@ -2086,24 +2129,31 @@ namespace iBogyAssist
                     {
                         RECT rLblMid = new RECT { Left = x, Top = 0, Right = x + c.LabelW + 2, Bottom = Height };
                         RECT rValMid = new RECT { Left = x + c.LabelW, Top = 0, Right = x + c.ColW + 4, Bottom = Height };
+                        SetTextColor(memDc, normColRef);
                         DrawTextW(memDc, c.LabelTop, c.LabelTop.Length, ref rLblMid, fl);
+                        SetTextColor(memDc, c.AlertTop ? alertColRef : normColRef);
                         DrawTextW(memDc, c.ValTop, c.ValTop.Length, ref rValMid, fl);
                     }
                     else
                     {
                         RECT rLblTop = new RECT { Left = x, Top = 0, Right = x + c.LabelW + 2, Bottom = halfH };
                         RECT rValTop = new RECT { Left = x + c.LabelW, Top = 0, Right = x + c.ColW + 4, Bottom = halfH };
+                        SetTextColor(memDc, normColRef);
                         DrawTextW(memDc, c.LabelTop, c.LabelTop.Length, ref rLblTop, fl);
+                        SetTextColor(memDc, c.AlertTop ? alertColRef : normColRef);
                         DrawTextW(memDc, c.ValTop, c.ValTop.Length, ref rValTop, fl);
 
                         RECT rLblBot = new RECT { Left = x, Top = halfH, Right = x + c.LabelW + 2, Bottom = Height };
                         RECT rValBot = new RECT { Left = x + c.LabelW, Top = halfH, Right = x + c.ColW + 4, Bottom = Height };
+                        SetTextColor(memDc, normColRef);
                         DrawTextW(memDc, c.LabelBot, c.LabelBot.Length, ref rLblBot, fl);
+                        SetTextColor(memDc, c.AlertBot ? alertColRef : normColRef);
                         DrawTextW(memDc, c.ValBot, c.ValBot.Length, ref rValBot, fl);
                     }
 
                     x += c.ColW + gap;
                 }
+                SetTextColor(memDc, normColRef);
 
                 BitBlt(screenDc, 0, 0, Width, Height, memDc, 0, 0, SRCCOPY);
             }
@@ -2160,22 +2210,36 @@ namespace iBogyAssist
             return fallback;
         }
 
+        private static bool IsTooClose(Color a, Color b, int minDist)
+        {
+            return (Math.Abs(a.R - b.R) + Math.Abs(a.G - b.G) + Math.Abs(a.B - b.B)) < minDist;
+        }
+
         private void UpdateThemeColors()
         {
             bool light = AssistSettings.IsLightTaskbar();
             Color chroma = SampleTaskbarSurfaceColor(light);
             Color text = AssistSettings.ResolveNetTextColor(light);
 
-            // Prevent color-key from accidentally knocking out text pixels
-            int diff = Math.Abs(chroma.R - text.R) + Math.Abs(chroma.G - text.G) + Math.Abs(chroma.B - text.B);
-            if (diff < 24)
+            // Prevent color-key from accidentally knocking out text, alert orange, or pill fill/border pixels
+            Color pillDarkFill = Color.FromArgb(24, 28, 38);
+            Color pillDarkBdr  = Color.FromArgb(60, 68, 88);
+            Color pillLightFill = Color.FromArgb(238, 241, 247);
+            Color pillLightBdr  = Color.FromArgb(196, 204, 218);
+
+            for (int tries = 0; tries < 6; tries++)
             {
-                int nb = (chroma.B > 128) ? chroma.B - 18 : chroma.B + 18;
-                chroma = Color.FromArgb(chroma.R, chroma.G, nb);
+                bool bad = (chroma.R == 0 && chroma.G == 0 && chroma.B == 0)
+                        || IsTooClose(chroma, text, 28)
+                        || IsTooClose(chroma, BrandAlertOrange, 28)
+                        || (AssistSettings.NetPillTheme && (IsTooClose(chroma, pillDarkFill, 20) || IsTooClose(chroma, pillDarkBdr, 20) || IsTooClose(chroma, pillLightFill, 20) || IsTooClose(chroma, pillLightBdr, 20)));
+                if (!bad) break;
+                int nr = chroma.R;
+                int ng = chroma.G;
+                int nb = (chroma.B > 128) ? Math.Max(12, chroma.B - 28) : Math.Min(244, chroma.B + 28);
+                if (nr == 0 && ng == 0) nr = 12;
+                chroma = Color.FromArgb(nr, ng, nb);
             }
-            // Avoid pure black chroma key on Win11 dark mode (known right-click bug in TrafficMonitor Win11)
-            if (chroma.R == 0 && chroma.G == 0 && chroma.B == 0)
-                chroma = Color.FromArgb(24, 24, 24);
 
             _chromaKey = chroma;
             _textColor = text;
@@ -2190,6 +2254,11 @@ namespace iBogyAssist
 
         internal static List<CellPair> BuildMetricColumns(HardwareSnapshot snap, bool customMode, bool showCpuPct, bool showCpuTmp, bool showGpuPct, bool showGpuTmp, bool showMemPct, bool showMemGb, bool showDiskPct, bool hasDiscreteGpu)
         {
+            return BuildMetricColumns(snap, customMode, showCpuPct, showCpuTmp, showGpuPct, showGpuTmp, showMemPct, showMemGb, showDiskPct, hasDiscreteGpu, false);
+        }
+
+        internal static List<CellPair> BuildMetricColumns(HardwareSnapshot snap, bool customMode, bool showCpuPct, bool showCpuTmp, bool showGpuPct, bool showGpuTmp, bool showMemPct, bool showMemGb, bool showDiskPct, bool hasDiscreteGpu, bool diskSustained100)
+        {
             List<CellPair> list = new List<CellPair>();
             string cpuPctStr = snap.CpuPercent + " %";
             string memPctStr = snap.MemPercent + " %";
@@ -2198,36 +2267,39 @@ namespace iBogyAssist
             string gpuPctStr = (snap.GpuPercent >= 0 ? snap.GpuPercent : 0) + " %";
             bool hasCpuT = snap.CpuTempC > 0;
             bool hasGpuT = snap.GpuTempC > 0;
+            bool cpuTempAlert = (snap.CpuTempC > 85);
+            bool gpuTempAlert = (snap.GpuTempC > 85);
+            bool diskAlert = (diskSustained100 && snap.DiskPercent >= 100);
 
             if (customMode)
             {
-                List<string[]> items = new List<string[]>(7);
-                if (showCpuPct) items.Add(new string[] { "CPU: ", cpuPctStr, "100 %" });
-                if (showCpuTmp) items.Add(new string[] { "CPU: ", hasCpuT ? (snap.CpuTempC + " °C") : "-- °C", "100 °C" });
-                if (showGpuPct) items.Add(new string[] { "GPU: ", gpuPctStr, "100 %" });
-                if (showGpuTmp) items.Add(new string[] { "GPU: ", hasGpuT ? (snap.GpuTempC + " °C") : "-- °C", "100 °C" });
-                if (showMemPct) items.Add(new string[] { "MEM: ", memPctStr, "100 %" });
-                if (showMemGb)  items.Add(new string[] { "RAM: ", memGbStr, "99.9 GB" });
-                if (showDiskPct) items.Add(new string[] { "DSK: ", diskPctStr, "100 %" });
+                List<Tuple<string, string, string, bool>> items = new List<Tuple<string, string, string, bool>>(7);
+                if (showCpuPct) items.Add(Tuple.Create("CPU: ", cpuPctStr, "100 %", false));
+                if (showCpuTmp) items.Add(Tuple.Create("CPU: ", hasCpuT ? (snap.CpuTempC + " °C") : "-- °C", "100 °C", cpuTempAlert));
+                if (showGpuPct) items.Add(Tuple.Create("GPU: ", gpuPctStr, "100 %", false));
+                if (showGpuTmp) items.Add(Tuple.Create("GPU: ", hasGpuT ? (snap.GpuTempC + " °C") : "-- °C", "100 °C", gpuTempAlert));
+                if (showMemPct) items.Add(Tuple.Create("MEM: ", memPctStr, "100 %", false));
+                if (showMemGb)  items.Add(Tuple.Create("RAM: ", memGbStr, "99.9 GB", false));
+                if (showDiskPct) items.Add(Tuple.Create("DSK: ", diskPctStr, "100 %", diskAlert));
 
                 for (int i = 0; i < items.Count; i += 2)
                 {
-                    string[] top = items[i];
+                    var top = items[i];
                     if (i + 1 < items.Count)
                     {
-                        string[] bot = items[i + 1];
+                        var bot = items[i + 1];
                         list.Add(new CellPair
                         {
-                            LabelTop = top[0], ValTop = top[1], SampleTop = top[2],
-                            LabelBot = bot[0], ValBot = bot[1], SampleBot = bot[2]
+                            LabelTop = top.Item1, ValTop = top.Item2, SampleTop = top.Item3, AlertTop = top.Item4,
+                            LabelBot = bot.Item1, ValBot = bot.Item2, SampleBot = bot.Item3, AlertBot = bot.Item4
                         });
                     }
                     else
                     {
                         list.Add(new CellPair
                         {
-                            LabelTop = top[0], ValTop = top[1], SampleTop = top[2],
-                            LabelBot = "", ValBot = "", SampleBot = ""
+                            LabelTop = top.Item1, ValTop = top.Item2, SampleTop = top.Item3, AlertTop = top.Item4,
+                            LabelBot = "", ValBot = "", SampleBot = "", AlertBot = false
                         });
                     }
                 }
@@ -2236,23 +2308,23 @@ namespace iBogyAssist
 
             if (hasDiscreteGpu && hasCpuT && hasGpuT)
             {
-                list.Add(new CellPair { LabelTop = "CPU: ", ValTop = cpuPctStr, SampleTop = "100 %", LabelBot = "CPU: ", ValBot = snap.CpuTempC + " °C", SampleBot = "100 °C" });
-                list.Add(new CellPair { LabelTop = "GPU: ", ValTop = gpuPctStr, SampleTop = "100 %", LabelBot = "GPU: ", ValBot = snap.GpuTempC + " °C", SampleBot = "100 °C" });
+                list.Add(new CellPair { LabelTop = "CPU: ", ValTop = cpuPctStr, SampleTop = "100 %", LabelBot = "CPU: ", ValBot = snap.CpuTempC + " °C", SampleBot = "100 °C", AlertBot = cpuTempAlert });
+                list.Add(new CellPair { LabelTop = "GPU: ", ValTop = gpuPctStr, SampleTop = "100 %", LabelBot = "GPU: ", ValBot = snap.GpuTempC + " °C", SampleBot = "100 °C", AlertBot = gpuTempAlert });
                 list.Add(new CellPair { LabelTop = "MEM: ", ValTop = memPctStr, SampleTop = "100 %", LabelBot = "RAM: ", ValBot = memGbStr, SampleBot = "99.9 GB" });
             }
             else if (hasDiscreteGpu)
             {
                 list.Add(new CellPair { LabelTop = "CPU: ", ValTop = cpuPctStr, SampleTop = "100 %", LabelBot = "MEM: ", ValBot = memPctStr, SampleBot = "100 %" });
                 if (hasGpuT)
-                    list.Add(new CellPair { LabelTop = "GPU: ", ValTop = gpuPctStr, SampleTop = "100 %", LabelBot = "GPU: ", ValBot = snap.GpuTempC + " °C", SampleBot = "100 °C" });
+                    list.Add(new CellPair { LabelTop = "GPU: ", ValTop = gpuPctStr, SampleTop = "100 %", LabelBot = "GPU: ", ValBot = snap.GpuTempC + " °C", SampleBot = "100 °C", AlertBot = gpuTempAlert });
                 else if (hasCpuT)
-                    list.Add(new CellPair { LabelTop = "GPU: ", ValTop = gpuPctStr, SampleTop = "100 %", LabelBot = "CPU: ", ValBot = snap.CpuTempC + " °C", SampleBot = "100 °C" });
+                    list.Add(new CellPair { LabelTop = "GPU: ", ValTop = gpuPctStr, SampleTop = "100 %", LabelBot = "CPU: ", ValBot = snap.CpuTempC + " °C", SampleBot = "100 °C", AlertBot = cpuTempAlert });
                 else
                     list.Add(new CellPair { LabelTop = "GPU: ", ValTop = gpuPctStr, SampleTop = "100 %", LabelBot = "RAM: ", ValBot = memGbStr, SampleBot = "99.9 GB" });
             }
             else if (hasCpuT)
             {
-                list.Add(new CellPair { LabelTop = "CPU: ", ValTop = cpuPctStr, SampleTop = "100 %", LabelBot = "CPU: ", ValBot = snap.CpuTempC + " °C", SampleBot = "100 °C" });
+                list.Add(new CellPair { LabelTop = "CPU: ", ValTop = cpuPctStr, SampleTop = "100 %", LabelBot = "CPU: ", ValBot = snap.CpuTempC + " °C", SampleBot = "100 °C", AlertBot = cpuTempAlert });
                 list.Add(new CellPair { LabelTop = "MEM: ", ValTop = memPctStr, SampleTop = "100 %", LabelBot = "RAM: ", ValBot = memGbStr, SampleBot = "99.9 GB" });
             }
             else
@@ -2288,7 +2360,8 @@ namespace iBogyAssist
                     AssistSettings.HwShowMemUsage,
                     AssistSettings.HwShowMemGb,
                     AssistSettings.HwShowDiskUsage,
-                    HardwareMonitorEngine.HasDiscreteGpu);
+                    HardwareMonitorEngine.HasDiscreteGpu,
+                    _disk100Streak >= 3);
                 _cols.AddRange(hwCols);
             }
         }
@@ -2314,7 +2387,7 @@ namespace iBogyAssist
                 IntPtr screenDc = GetDC(IntPtr.Zero);
                 IntPtr memDc = CreateCompatibleDC(screenDc);
                 IntPtr oldFont = SelectObject(memDc, _hFont);
-                int totalW = TaskbarDpi(4);
+                int totalW = AssistSettings.NetPillTheme ? TaskbarDpi(8) : TaskbarDpi(4);
                 int gap = TaskbarDpi(8);
                 int textH = 14;
                 try
@@ -2339,7 +2412,7 @@ namespace iBogyAssist
                     DeleteDC(memDc);
                     ReleaseDC(IntPtr.Zero, screenDc);
                 }
-                totalW += TaskbarDpi(4);
+                totalW += AssistSettings.NetPillTheme ? TaskbarDpi(8) : TaskbarDpi(4);
 
                 // Match TrafficMonitor exact height: DPI(32) at 9pt (leaves clean ~8px margin top/bottom on Win11 48px bar!)
                 double fontRatio = Math.Max(7.0, Math.Min(14.0, _appliedFontSize)) / 9.0;
@@ -2549,7 +2622,12 @@ namespace iBogyAssist
                 _sw.Restart();
 
                 if (AssistSettings.ShowHwMonitor)
+                {
                     _hwSnap = HardwareMonitorEngine.Sample();
+                    if (_hwSnap.DiskPercent >= 100) _disk100Streak = Math.Min(1000, _disk100Streak + 1);
+                    else _disk100Streak = 0;
+                }
+                else _disk100Streak = 0;
 
                 if (_hasPrev)
                 {
@@ -2576,7 +2654,7 @@ namespace iBogyAssist
                     }
                     _cachedTipText = string.Format(
                         CultureInfo.InvariantCulture,
-                        "iBOGY Assist — Monitor\r\nAdapter: {0}\r\nTotal ↑: {1:N1} MB  |  ↓: {2:N1} MB{3}\r\nDouble-click for settings",
+                        "iBOGY Assist — Monitor\r\nAdapter: {0}\r\nTotal ↑: {1:N1} MB  |  ↓: {2:N1} MB{3}\r\nMiddle-click: Task Manager  |  Double-click: Settings",
                         adapter, _sessionSent / 1048576.0, _sessionRecv / 1048576.0, hwTip);
                 }
 
@@ -2712,6 +2790,39 @@ namespace iBogyAssist
         private static extern short GetAsyncKeyState(int vKey);
         [DllImport("user32.dll")]
         private static extern IntPtr GetForegroundWindow();
+        [StructLayout(LayoutKind.Sequential)]
+        private struct RECT { public int Left, Top, Right, Bottom; }
+        [StructLayout(LayoutKind.Sequential)]
+        private struct GUITHREADINFO
+        {
+            public int cbSize;
+            public int flags;
+            public IntPtr hwndActive;
+            public IntPtr hwndFocus;
+            public IntPtr hwndCapture;
+            public IntPtr hwndMenuOwner;
+            public IntPtr hwndMoveSize;
+            public IntPtr hwndCaret;
+            public RECT rcCaret;
+        }
+        private delegate bool EnumWindowsProc(IntPtr hwnd, IntPtr lParam);
+
+        [DllImport("user32.dll")]
+        private static extern bool GetGUIThreadInfo(uint idThread, ref GUITHREADINFO lpgui);
+        [DllImport("user32.dll")]
+        private static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint pid);
+        [DllImport("user32.dll")]
+        private static extern IntPtr GetAncestor(IntPtr hwnd, uint gaFlags);
+        [DllImport("user32.dll")]
+        private static extern bool EnumChildWindows(IntPtr hWndParent, EnumWindowsProc lpEnumFunc, IntPtr lParam);
+        [DllImport("user32.dll")]
+        private static extern bool EnumWindows(EnumWindowsProc lpEnumFunc, IntPtr lParam);
+        [DllImport("user32.dll")]
+        private static extern bool GetWindowRect(IntPtr hWnd, out RECT lpRect);
+        [DllImport("user32.dll")]
+        private static extern bool IsWindowVisible(IntPtr hWnd);
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+        private static extern int GetClassName(IntPtr hWnd, StringBuilder lpClassName, int nMaxCount);
         [DllImport("user32.dll")]
         internal static extern bool PostMessage(IntPtr hWnd, uint Msg, IntPtr wParam, IntPtr lParam);
         [DllImport("user32.dll")]
@@ -2736,12 +2847,12 @@ namespace iBogyAssist
 
         private readonly NotifyIcon _tray;
         private readonly ContextMenuStrip _menu;
-        private readonly ToolStripMenuItem _miHeader, _miOpen, _miToggle, _miAutoLang, _miStartup, _miNetMon, _miHwMon, _miHwItemsMenu, _miHwAuto, _miHwCustom, _miHwCpuPct, _miHwCpuTmp, _miHwMemPct, _miHwMemGb, _miHwDiskPct, _miHwGpuPct, _miHwGpuTmp, _miNetLeft, _miTaskMgr, _miUpdate, _miReport, _miLang, _miExit;
+        private readonly ToolStripMenuItem _miHeader, _miOpen, _miToggle, _miAutoLang, _miStartup, _miNetMon, _miHwMon, _miHwItemsMenu, _miHwAuto, _miHwCustom, _miHwCpuPct, _miHwCpuTmp, _miHwMemPct, _miHwMemGb, _miHwDiskPct, _miHwGpuPct, _miHwGpuTmp, _miNetLeft, _miNetPill, _miTaskMgr, _miUpdate, _miReport, _miLang, _miExit;
         private readonly Panel _topAccent, _statusPill, _cardKb, _cardNet, _pnlHwItems, _cardSup, _pnlColorSwatch;
         private readonly Label _lblBrand, _lblStatus, _lblCardKbTitle, _lblHotkey, _lblTestHint, _lblCardNetTitle, _lblUnit, _lblColor, _lblFontSize, _lblCardSupTitle, _lblIdleNote;
         private readonly Button _btnUpdate, _btnLang, _btnTry, _btnReport, _btnHide, _btnExit;
         private readonly ComboBox _cmbHotkey, _cmbHwMode, _cmbUnit, _cmbColor, _cmbFontSize;
-        private readonly CheckBox _chkEnabled, _chkAutoLang, _chkStartup, _chkNetMon, _chkHwMon, _chkHwCpuPct, _chkHwCpuTmp, _chkHwMemPct, _chkHwMemGb, _chkHwDiskPct, _chkHwGpuPct, _chkHwGpuTmp, _chkNetLeft;
+        private readonly CheckBox _chkEnabled, _chkAutoLang, _chkStartup, _chkNetMon, _chkHwMon, _chkHwCpuPct, _chkHwCpuTmp, _chkHwMemPct, _chkHwMemGb, _chkHwDiskPct, _chkHwGpuPct, _chkHwGpuTmp, _chkNetLeft, _chkNetPill;
         private readonly TextBox _txtTest;
         private readonly TaskbarNetSpeedForm _netForm;
 
@@ -2763,7 +2874,7 @@ namespace iBogyAssist
         private void ApplyScaledBounds()
         {
             const int baseW = 520;
-            const int baseH = 696;
+            const int baseH = 722;
             Rectangle wa = Screen.FromPoint(Cursor.Position).WorkingArea;
             if (IsHandleCreated) wa = Screen.FromHandle(Handle).WorkingArea;
 
@@ -2799,7 +2910,7 @@ namespace iBogyAssist
             _chkEnabled.SetBounds(S(16), S(130), S(218), S(24));
             _chkAutoLang.SetBounds(S(240), S(130), S(224), S(24));
 
-            _cardNet.SetBounds(S(20), S(256), S(480), S(276));
+            _cardNet.SetBounds(S(20), S(256), S(480), S(302));
             _lblCardNetTitle.SetBounds(S(16), S(12), S(448), S(22));
             _chkNetMon.SetBounds(S(16), S(38), S(448), S(24));
             _chkHwMon.SetBounds(S(16), S(65), S(268), S(24));
@@ -2812,23 +2923,24 @@ namespace iBogyAssist
             _chkHwDiskPct.SetBounds(S(10), S(34), S(104), S(24));
             _chkHwGpuPct.SetBounds(S(118), S(34), S(106), S(24));
             _chkHwGpuTmp.SetBounds(S(228), S(34), S(106), S(24));
-            _chkNetLeft.SetBounds(S(16), S(170), S(448), S(24));
-            _lblUnit.SetBounds(S(16), S(202), S(176), S(24));
-            _cmbUnit.SetBounds(S(200), S(200), S(264), S(26));
-            _lblColor.SetBounds(S(16), S(236), S(74), S(24));
-            _cmbColor.SetBounds(S(92), S(234), S(184), S(26));
-            _pnlColorSwatch.SetBounds(S(282), S(235), S(24), S(24));
-            _lblFontSize.SetBounds(S(314), S(236), S(76), S(24));
-            _cmbFontSize.SetBounds(S(394), S(234), S(70), S(26));
+            _chkNetLeft.SetBounds(S(16), S(168), S(448), S(24));
+            _chkNetPill.SetBounds(S(16), S(194), S(448), S(24));
+            _lblUnit.SetBounds(S(16), S(226), S(176), S(24));
+            _cmbUnit.SetBounds(S(200), S(224), S(264), S(26));
+            _lblColor.SetBounds(S(16), S(260), S(74), S(24));
+            _cmbColor.SetBounds(S(92), S(258), S(184), S(26));
+            _pnlColorSwatch.SetBounds(S(282), S(259), S(24), S(24));
+            _lblFontSize.SetBounds(S(314), S(260), S(76), S(24));
+            _cmbFontSize.SetBounds(S(394), S(258), S(70), S(26));
 
-            _cardSup.SetBounds(S(20), S(544), S(480), S(82));
+            _cardSup.SetBounds(S(20), S(570), S(480), S(82));
             _lblCardSupTitle.SetBounds(S(16), S(10), S(448), S(20));
             _chkStartup.SetBounds(S(16), S(32), S(306), S(24));
             _btnReport.SetBounds(S(330), S(26), S(134), S(34));
             _lblIdleNote.SetBounds(S(16), S(56), S(306), S(18));
 
-            _btnHide.SetBounds(S(20), S(640), S(320), S(40));
-            _btnExit.SetBounds(S(352), S(640), S(148), S(40));
+            _btnHide.SetBounds(S(20), S(666), S(320), S(40));
+            _btnExit.SetBounds(S(352), S(666), S(148), S(40));
         }
 
         public AssistTrayWindow(bool silentStart, bool isFirstRun)
@@ -3011,6 +3123,10 @@ namespace iBogyAssist
             _chkNetLeft.CheckedChanged += (s, e) => { if (!_syncingUi) { AssistSettings.NetMonitorLeft = _chkNetLeft.Checked; AssistSettings.Save(); if (_netForm != null) _netForm.RepositionOnTaskbar(); SyncCheckStates(); } };
             _cardNet.Controls.Add(_chkNetLeft);
 
+            _chkNetPill = new CheckBox { UseMnemonic = false, Checked = AssistSettings.NetPillTheme, ForeColor = AssistTheme.Text, Font = new Font("Segoe UI", Fp(9.0f)) };
+            _chkNetPill.CheckedChanged += (s, e) => { if (!_syncingUi) { AssistSettings.NetPillTheme = _chkNetPill.Checked; AssistSettings.Save(); RefreshNetAppearanceUi(); SyncCheckStates(); } };
+            _cardNet.Controls.Add(_chkNetPill);
+
             _lblUnit = new Label { UseMnemonic = false, TextAlign = ContentAlignment.MiddleLeft, ForeColor = AssistTheme.Muted, Font = new Font("Segoe UI", Fp(9.0f)) };
             _cardNet.Controls.Add(_lblUnit);
 
@@ -3177,6 +3293,7 @@ namespace iBogyAssist
             _miHwItemsMenu.DropDownItems.Add(_miHwGpuPct);
             _miHwItemsMenu.DropDownItems.Add(_miHwGpuTmp);
             _miNetLeft = new ToolStripMenuItem("", null, (s, e) => { AssistSettings.NetMonitorLeft = !AssistSettings.NetMonitorLeft; AssistSettings.Save(); if (_netForm != null) _netForm.RepositionOnTaskbar(); SyncCheckStates(); }) { Checked = AssistSettings.NetMonitorLeft };
+            _miNetPill = new ToolStripMenuItem("", null, (s, e) => { AssistSettings.NetPillTheme = !AssistSettings.NetPillTheme; AssistSettings.Save(); RefreshNetAppearanceUi(); SyncCheckStates(); }) { Checked = AssistSettings.NetPillTheme };
             _miTaskMgr = new ToolStripMenuItem("", null, (s, e) => { try { Process.Start(new ProcessStartInfo("taskmgr.exe") { UseShellExecute = true }); } catch { } });
             _miStartup = new ToolStripMenuItem("", null, (s, e) => { SetStartupEnabled(!IsStartupEnabled()); SyncCheckStates(); }) { Checked = IsStartupEnabled() };
             _miUpdate = new ToolStripMenuItem("", null, async (s, e) => await CheckForUpdatesAsync(false));
@@ -3194,6 +3311,7 @@ namespace iBogyAssist
             _menu.Items.Add(_miHwMon);
             _menu.Items.Add(_miHwItemsMenu);
             _menu.Items.Add(_miNetLeft);
+            _menu.Items.Add(_miNetPill);
             _menu.Items.Add(_miTaskMgr);
             _menu.Items.Add(new ToolStripSeparator());
             _menu.Items.Add(_miStartup);
@@ -3370,6 +3488,8 @@ namespace iBogyAssist
                 _txtTest.Text = converted;
                 _txtTest.SelectAll();
             }
+            if (AssistSettings.AutoSwitchLang && IsHandleCreated)
+                SwitchWindowInputLanguage(Handle, toAr, _txtTest.Handle);
             _txtTest.Focus();
         }
 
@@ -3541,6 +3661,7 @@ namespace iBogyAssist
             _chkHwGpuPct.RightToLeft = rtl;
             _chkHwGpuTmp.RightToLeft = rtl;
             _chkNetLeft.RightToLeft = rtl;
+            _chkNetPill.RightToLeft = rtl;
             _lblUnit.RightToLeft = rtl;
             _lblColor.RightToLeft = rtl;
             _lblFontSize.RightToLeft = rtl;
@@ -3581,6 +3702,7 @@ namespace iBogyAssist
                 _chkHwGpuPct.Text = "كارت %";
                 _chkHwGpuTmp.Text = "حرارة GPU";
                 _chkNetLeft.Text = "الوضع على يسار شريط المهام (مناسب لويندوز 11)";
+                _chkNetPill.Text = "خلفية دائرية خفيفة لمراقب شريط المهام (اختياري)";
                 _lblUnit.Text = "وحدة السرعة:";
                 _lblColor.Text = "اللون:";
                 _lblFontSize.Text = "الحجم:";
@@ -3607,6 +3729,7 @@ namespace iBogyAssist
                 _miHwGpuPct.Text = "كارت الشاشة (GPU %)";
                 _miHwGpuTmp.Text = "حرارة الكارت (GPU °C)";
                 _miNetLeft.Text = "الوضع على يسار شريط المهام (ويندوز 11)";
+                _miNetPill.Text = "خلفية دائرية خفيفة (اختياري)";
                 _miTaskMgr.Text = "فتح مدير المهام (Task Manager)";
                 _miStartup.Text = "التشغيل مع الويندوز (موصى به)";
                 _miUpdate.Text = "التحقق من التحديثات...";
@@ -3635,6 +3758,7 @@ namespace iBogyAssist
                 _chkHwGpuPct.Text = "GPU %";
                 _chkHwGpuTmp.Text = "GPU °C";
                 _chkNetLeft.Text = "Place on left side of taskbar (Windows 11)";
+                _chkNetPill.Text = "Soft rounded background capsule (Optional)";
                 _lblUnit.Text = "Speed Unit:";
                 _lblColor.Text = "Color:";
                 _lblFontSize.Text = "Font Size:";
@@ -3661,6 +3785,7 @@ namespace iBogyAssist
                 _miHwGpuPct.Text = "GPU Usage (%)";
                 _miHwGpuTmp.Text = "GPU Temp (°C)";
                 _miNetLeft.Text = "Place on left side of taskbar (Win 11)";
+                _miNetPill.Text = "Soft background capsule (Optional)";
                 _miTaskMgr.Text = "Open Task Manager";
                 _miStartup.Text = "Start with Windows (Recommended)";
                 _miUpdate.Text = "Check for Updates...";
@@ -3810,6 +3935,7 @@ namespace iBogyAssist
                 _chkHwGpuTmp.Checked = gTmp; _miHwGpuTmp.Checked = gTmp;
 
                 _chkNetLeft.Checked = AssistSettings.NetMonitorLeft; _miNetLeft.Checked = AssistSettings.NetMonitorLeft;
+                _chkNetPill.Checked = AssistSettings.NetPillTheme; _miNetPill.Checked = AssistSettings.NetPillTheme;
                 _chkStartup.Checked = st; _miStartup.Checked = st;
             }
             finally { _syncingUi = false; }
@@ -3983,22 +4109,45 @@ namespace iBogyAssist
                 IntPtr fgWnd = GetForegroundWindow();
                 if (fgWnd == IntPtr.Zero) return;
 
+                // Capture real focused/active window (handles WebView2/WinUI3/UWP/Notepad!) BEFORE synthetic Ctrl+C/V
+                IntPtr initialFocusWnd = IntPtr.Zero;
+                IntPtr initialActiveWnd = IntPtr.Zero;
+                try
+                {
+                    GUITHREADINFO gtiPre = new GUITHREADINFO { cbSize = Marshal.SizeOf(typeof(GUITHREADINFO)) };
+                    if (GetGUIThreadInfo(0, ref gtiPre))
+                    {
+                        initialFocusWnd = gtiPre.hwndFocus;
+                        initialActiveWnd = gtiPre.hwndActive;
+                    }
+                }
+                catch { }
+
                 if (IsHandleCreated && fgWnd == Handle)
                 {
-                    if (_txtTest != null && _txtTest.SelectionLength > 0)
+                    if (_txtTest != null && !string.IsNullOrEmpty(_txtTest.Text))
                     {
-                        string sel = _txtTest.SelectedText;
+                        bool hasSel = _txtTest.SelectionLength > 0;
+                        string sel = hasSel ? _txtTest.SelectedText : _txtTest.Text;
                         if (!string.IsNullOrEmpty(sel))
                         {
                             bool toArLocal;
                             string convLocal = Arabic101Converter.ConvertSmart(sel, out toArLocal);
                             if (!string.Equals(convLocal, sel, StringComparison.Ordinal))
                             {
-                                int start = _txtTest.SelectionStart;
-                                _txtTest.SelectedText = convLocal;
-                                _txtTest.Select(start, convLocal.Length);
+                                if (hasSel)
+                                {
+                                    int start = _txtTest.SelectionStart;
+                                    _txtTest.SelectedText = convLocal;
+                                    _txtTest.Select(start, convLocal.Length);
+                                }
+                                else
+                                {
+                                    _txtTest.Text = convLocal;
+                                    _txtTest.SelectAll();
+                                }
                             }
-                            if (AssistSettings.AutoSwitchLang) SwitchWindowInputLanguage(Handle, toArLocal);
+                            if (AssistSettings.AutoSwitchLang) SwitchWindowInputLanguage(Handle, toArLocal, _txtTest.Handle);
                         }
                     }
                     return;
@@ -4049,7 +4198,8 @@ namespace iBogyAssist
                 if (setOk) { Thread.Sleep(20); SendCtrlKey(VK_V); Thread.Sleep(220); }
 
                 RestoreClipboard(hadText, backupText, backupData);
-                if (AssistSettings.AutoSwitchLang && fgWnd != IntPtr.Zero) SwitchWindowInputLanguage(fgWnd, toArabic);
+                if (AssistSettings.AutoSwitchLang && fgWnd != IntPtr.Zero)
+                    SwitchWindowInputLanguage(fgWnd, toArabic, initialFocusWnd != IntPtr.Zero ? initialFocusWnd : initialActiveWnd);
             }
             catch (Exception ex) { AssistDiagnostics.RecordEvent("Swap error: " + ex.Message); }
             finally { _busy = false; }
@@ -4094,7 +4244,17 @@ namespace iBogyAssist
             return inp;
         }
 
-        private static void SwitchWindowInputLanguage(IntPtr fgWnd, bool wantArabic)
+        private static void AddUniqueHwnd(List<IntPtr> list, IntPtr h)
+        {
+            if (h != IntPtr.Zero && !list.Contains(h)) list.Add(h);
+        }
+
+        internal static void SwitchWindowInputLanguage(IntPtr fgWnd, bool wantArabic)
+        {
+            SwitchWindowInputLanguage(fgWnd, wantArabic, IntPtr.Zero);
+        }
+
+        internal static void SwitchWindowInputLanguage(IntPtr fgWnd, bool wantArabic, IntPtr focusHint)
         {
             try
             {
@@ -4107,7 +4267,142 @@ namespace iBogyAssist
                     if (wantArabic && primary == 0x01) { target = hkls[i]; break; }
                     if (!wantArabic && primary == 0x09) { target = hkls[i]; break; }
                 }
-                if (target != IntPtr.Zero) PostMessage(fgWnd, WM_INPUTLANGCHANGEREQUEST, IntPtr.Zero, target);
+                if (target == IntPtr.Zero) return;
+
+                // Switch current process WinForms input language directly when acting on our own window
+                try
+                {
+                    uint myPid = (uint)Process.GetCurrentProcess().Id;
+                    uint chkPid = 0;
+                    if (fgWnd != IntPtr.Zero) GetWindowThreadProcessId(fgWnd, out chkPid);
+                    if (chkPid == myPid)
+                    {
+                        string wantIso = wantArabic ? "ar" : "en";
+                        foreach (InputLanguage il in InputLanguage.InstalledInputLanguages)
+                        {
+                            if (string.Equals(il.Culture.TwoLetterISOLanguageName, wantIso, StringComparison.OrdinalIgnoreCase))
+                            {
+                                InputLanguage.CurrentInputLanguage = il;
+                                break;
+                            }
+                        }
+                    }
+                }
+                catch { }
+
+                List<IntPtr> targets = new List<IntPtr>(12);
+                uint fgPid = 0;
+                uint fgTid = fgWnd != IntPtr.Zero ? GetWindowThreadProcessId(fgWnd, out fgPid) : 0;
+
+                // 1. Focus hint captured before Ctrl+C / Ctrl+V
+                if (focusHint != IntPtr.Zero)
+                {
+                    AddUniqueHwnd(targets, focusHint);
+                    AddUniqueHwnd(targets, GetAncestor(focusHint, 2)); // GA_ROOT
+                }
+
+                // 2. Live GUI thread focus & active windows (global)
+                try
+                {
+                    GUITHREADINFO gtiNow = new GUITHREADINFO { cbSize = Marshal.SizeOf(typeof(GUITHREADINFO)) };
+                    if (GetGUIThreadInfo(0, ref gtiNow))
+                    {
+                        AddUniqueHwnd(targets, gtiNow.hwndFocus);
+                        AddUniqueHwnd(targets, gtiNow.hwndActive);
+                        if (gtiNow.hwndFocus != IntPtr.Zero) AddUniqueHwnd(targets, GetAncestor(gtiNow.hwndFocus, 2));
+                    }
+                }
+                catch { }
+
+                // 3. Foreground window & its focused child control
+                if (fgWnd != IntPtr.Zero)
+                {
+                    AddUniqueHwnd(targets, fgWnd);
+                    try
+                    {
+                        GUITHREADINFO gtiFg = new GUITHREADINFO { cbSize = Marshal.SizeOf(typeof(GUITHREADINFO)) };
+                        if (fgTid != 0 && GetGUIThreadInfo(fgTid, ref gtiFg))
+                        {
+                            AddUniqueHwnd(targets, gtiFg.hwndFocus);
+                            AddUniqueHwnd(targets, gtiFg.hwndActive);
+                        }
+                    }
+                    catch { }
+
+                    // 4. Child windows belonging to different threads (UWP CoreWindow, Win11 Notepad RichEditD2DPT)
+                    try
+                    {
+                        EnumChildWindows(fgWnd, (ch, lp) =>
+                        {
+                            uint cPid = 0;
+                            uint cTid = GetWindowThreadProcessId(ch, out cPid);
+                            StringBuilder cls = new StringBuilder(64);
+                            GetClassName(ch, cls, cls.Capacity);
+                            string cn = cls.ToString();
+                            if ((fgTid != 0 && cTid != fgTid) ||
+                                cn.IndexOf("CoreWindow", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                                cn.IndexOf("RichEdit", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                                cn.IndexOf("Chrome_", StringComparison.OrdinalIgnoreCase) >= 0)
+                            {
+                                AddUniqueHwnd(targets, ch);
+                            }
+                            return true;
+                        }, IntPtr.Zero);
+                    }
+                    catch { }
+
+                    // 5. Out-of-process composition-bridged WebView2 / CoreWindow (e.g. WinUI 3 WhatsApp.Root -> msedgewebview2!)
+                    try
+                    {
+                        RECT fgRc;
+                        if (GetWindowRect(fgWnd, out fgRc))
+                        {
+                            int fgW = fgRc.Right - fgRc.Left;
+                            int fgH = fgRc.Bottom - fgRc.Top;
+                            long fgArea = (long)Math.Max(1, fgW) * Math.Max(1, fgH);
+                            if (fgW >= 200 && fgH >= 150)
+                            {
+                                EnumWindows((top, lp) =>
+                                {
+                                    if (top == fgWnd || !IsWindowVisible(top)) return true;
+                                    StringBuilder cls = new StringBuilder(64);
+                                    GetClassName(top, cls, cls.Capacity);
+                                    string cn = cls.ToString();
+                                    if (!cn.StartsWith("Chrome_WidgetWin_", StringComparison.OrdinalIgnoreCase) &&
+                                        cn.IndexOf("CoreWindow", StringComparison.OrdinalIgnoreCase) < 0)
+                                        return true;
+
+                                    RECT rc;
+                                    if (!GetWindowRect(top, out rc)) return true;
+                                    int w = rc.Right - rc.Left;
+                                    int h = rc.Bottom - rc.Top;
+                                    if (w < 120 || h < 100) return true;
+                                    int cx = rc.Left + w / 2;
+                                    int cy = rc.Top + h / 2;
+                                    long area = (long)w * h;
+                                    if (cx >= fgRc.Left && cx <= fgRc.Right && cy >= fgRc.Top && cy <= fgRc.Bottom && area * 10 >= fgArea)
+                                    {
+                                        AddUniqueHwnd(targets, top);
+                                        uint tPid = 0;
+                                        uint tTid = GetWindowThreadProcessId(top, out tPid);
+                                        try
+                                        {
+                                            GUITHREADINFO gtiT = new GUITHREADINFO { cbSize = Marshal.SizeOf(typeof(GUITHREADINFO)) };
+                                            if (tTid != 0 && GetGUIThreadInfo(tTid, ref gtiT))
+                                                AddUniqueHwnd(targets, gtiT.hwndFocus);
+                                        }
+                                        catch { }
+                                    }
+                                    return true;
+                                }, IntPtr.Zero);
+                            }
+                        }
+                    }
+                    catch { }
+                }
+
+                for (int i = 0; i < targets.Count; i++)
+                    PostMessage(targets[i], WM_INPUTLANGCHANGEREQUEST, IntPtr.Zero, target);
             }
             catch { }
         }
@@ -4356,6 +4651,20 @@ namespace iBogyAssist
             if (colsAuto.Count != 2)
             { Console.WriteLine("FAIL [hw_auto_igpu]"); failed++; }
             else Console.WriteLine("PASS [hw_auto_igpu]: 2 cols (CPU + MEM/RAM)");
+
+            // Brand-orange alert tests (>85 C CPU/GPU & sustained Disk 100%)
+            HardwareSnapshot hot = new HardwareSnapshot { CpuPercent = 92, CpuTempC = 86, MemPercent = 70, MemUsedGb = 11.1, DiskPercent = 100, GpuPercent = 98, GpuTempC = 91 };
+            var colsNoAlert = TaskbarNetSpeedForm.BuildMetricColumns(
+                new HardwareSnapshot { CpuTempC = 85, GpuTempC = 85, DiskPercent = 100 },
+                true, false, true, false, true, false, false, true, true, false);
+            if (colsNoAlert[0].AlertBot || colsNoAlert[1].AlertTop || colsNoAlert[1].AlertBot)
+            { Console.WriteLine("FAIL [alert_threshold]"); failed++; }
+            else Console.WriteLine("PASS [alert_threshold]: 85 C and transient 100% disk stay normal");
+
+            var colsAlert = TaskbarNetSpeedForm.BuildMetricColumns(hot, true, false, true, false, true, false, false, true, true, true);
+            if (!colsAlert[0].AlertTop || !colsAlert[0].AlertBot || !colsAlert[1].AlertTop)
+            { Console.WriteLine("FAIL [alert_active]"); failed++; }
+            else Console.WriteLine("PASS [alert_active]: >85 C CPU/GPU and sustained 100% disk highlight #FF6600");
 
             return failed == 0 ? 0 : 1;
         }

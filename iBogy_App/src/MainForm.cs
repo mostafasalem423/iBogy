@@ -102,7 +102,7 @@ namespace iBogy
         private CheckBox _chkEgypt, _chkSysLocale, _chkArabicKb, _chkKeyFix;
         private CheckBox _chkSvcFix, _chkRepair, _chkClean, _chkIPv6, _chkNet, _chkTweaks, _chkClassicStart, _chkOldVolMixer, _chkRenameC;
         private CheckBox _chkDebloat;
-        private CheckBox _chkInstall, _chkOnline, _chkWinget, _chkDevTools, _chkBetaUpload;
+        private CheckBox _chkInstall, _chkOnline, _chkWinget, _chkOemDrivers, _chkDevTools, _chkBetaUpload;
         private string _autoLocalDir;
         private int _cachedDrvFileCount = -1;
         private int _cachedLocalPkgCount = -1;
@@ -1554,15 +1554,18 @@ namespace iBogy
             Panel cardInst = NewBilingualCard(_pnlOpt, "Essential Programs & Support Files", "البرامج الأساسية وملفات التشغيل", 518, 264, 486, 174,
                 "Installs everyday programs (Google Chrome, WinRAR, 7-Zip, VLC Player, IDM, UltraViewer, MySQL ODBC) PLUS all official Microsoft support files (Visual C++ 2005-2022, .NET 5-10 x64/x86, DirectX, VSTO, MSXML 4 & 6, WebView2) online or automatically from a local USB 'Installers' folder.",
                 "يثبّت البرامج الأساسية (Chrome و WinRAR و 7-Zip و VLC و IDM و UltraViewer و MySQL) مع جميع حزم مايكروسوفت الرسمية (Visual C++ و .NET و DirectX و MSXML) أونلاين أو تلقائياً من فولدر Installers لو موجود على فلاشة جنب البرنامج.");
-            _chkInstall  = NewBilingualCheck(cardInst, "Install Essential Apps & Program Support Files", "تثبيت البرامج الأساسية وملفات تشغيل البرامج",      28, 0,  true, "", "", false);
-            _chkWinget   = NewBilingualCheck(cardInst, "Download Official Versions from Makers",         "التحميل المباشر من المواقع الرسمية للشركات",       54, 16, true, "", "", false);
-            _chkOnline   = NewBilingualCheck(cardInst, "Install Phone Video Playback Support",           "تثبيت داعم تشغيل فيديوهات الموبايل الحديثة",       80, 16, true,
+            _chkInstall    = NewBilingualCheck(cardInst, "Install Essential Apps & Program Support Files", "تثبيت البرامج الأساسية وملفات تشغيل البرامج",      25, 0,  true, "", "", false);
+            _chkWinget     = NewBilingualCheck(cardInst, "Download Official Versions from Makers",         "التحميل المباشر من المواقع الرسمية للشركات",       48, 16, true, "", "", false);
+            _chkOnline     = NewBilingualCheck(cardInst, "Install Phone Video Playback Support",           "تثبيت داعم تشغيل فيديوهات الموبايل الحديثة",       71, 16, true,
                 "Allows Windows to play high-quality videos recorded on iPhones and modern Android phones.",
                 "يجعل الويندوز يشغّل الفيديوهات عالية الجودة المصوّرة بالموبايلات الحديثة والآيفون بدون مشاكل.", false);
-            _chkDevTools = NewBilingualCheck(cardInst, "Developer Tools (.NET SDK 10/11, Git, Python, Java, Node)", "أدوات المبرمجين (Git، بايثون، جافا، نود، .NET 10/11)", 106, 16, false,
+            _chkOemDrivers = NewBilingualCheck(cardInst, "Open Official PC Drivers Site (After Chrome)",   "فتح موقع تعريفات الجهاز الرسمي (بعد Chrome)",      94, 16, true,
+                "After Google Chrome finishes installing, reads your PC/Laptop Service Tag, Serial Number, or Motherboard Model, copies it to clipboard, and opens your manufacturer's official drivers page in Chrome.",
+                "بعد انتهاء تثبيت Google Chrome، يقرأ البرنامج تلقائياً الـ Service Tag أو السيريال أو موديل الماذربورد/اللابتوب وينسخه ويفتح موقع التعريفات الرسمي لشركة جهازك مباشرة داخل Chrome.", false);
+            _chkDevTools   = NewBilingualCheck(cardInst, "Developer Tools (.NET SDK 10/11, Git, Python, Java, Node)", "أدوات المبرمجين (Git، بايثون، جافا، نود، .NET 10/11)", 117, 16, false,
                 "Optional (~700 MB download): installs programming tools (.NET SDK 10 & 11, Git, GitHub CLI, Python, Java JDK, Node.js LTS & ADB). Leave unchecked for regular home or office PCs!",
                 "اختياري: يثبّت أدوات البرمجة والتطوير (.NET SDK 10 و 11 و Git و GitHub CLI وبايثون وجافا ونود و ADB). اتركه غير مفعّل لأجهزة البيت أو المكتب العادية!", false);
-            _lblDetected = NewLabel(cardInst, "", 12, 138, new Font("Segoe UI", 7.8f), cOrange, false, 462, 22);
+            _lblDetected = NewLabel(cardInst, "", 12, 144, new Font("Segoe UI", 7.8f), cOrange, false, 462, 20);
             _chkInstall.CheckedChanged += (s, e) =>
             {
                 _chkOnline.Enabled = _chkInstall.Checked;
@@ -1603,7 +1606,7 @@ namespace iBogy
                 _chkIPv6.Checked = true; _chkNet.Checked = true; _chkTweaks.Checked = true;
                 _chkClassicStart.Checked = false; _chkOldVolMixer.Checked = false; _chkRenameC.Checked = false;
                 _chkDebloat.Checked = true;
-                _chkInstall.Checked = true; _chkOnline.Checked = true; _chkWinget.Checked = true; _chkDevTools.Checked = false;
+                _chkInstall.Checked = true; _chkOnline.Checked = true; _chkWinget.Checked = true; _chkOemDrivers.Checked = true; _chkDevTools.Checked = false;
                 _logger.SetStatus(T("Full Setup selected - click START NOW.", "تم اختيار وضع الإعداد الكامل — اضغط ابدأ التنفيذ الآن."));
                 _logger.Info("Preset selected: Full Setup.");
             };
@@ -1615,7 +1618,7 @@ namespace iBogy
                 _chkClean.Checked = false; _chkIPv6.Checked = false; _chkNet.Checked = false;
                 _chkTweaks.Checked = false; _chkClassicStart.Checked = false; _chkOldVolMixer.Checked = false;
                 _chkRenameC.Checked = false; _chkDebloat.Checked = false;
-                _chkInstall.Checked = true; _chkOnline.Checked = true; _chkWinget.Checked = true; _chkDevTools.Checked = false;
+                _chkInstall.Checked = true; _chkOnline.Checked = true; _chkWinget.Checked = true; _chkOemDrivers.Checked = false; _chkDevTools.Checked = false;
                 _logger.SetStatus(T("Apps Only selected (Windows Update untouched) - click START NOW.", "تم اختيار وضع البرامج فقط (بدون تغيير تحديثات الويندوز) — اضغط ابدأ التنفيذ الآن."));
                 _logger.Info("Preset selected: Apps Only.");
             };
@@ -1628,7 +1631,7 @@ namespace iBogy
                 _chkIPv6.Checked = true; _chkNet.Checked = true; _chkTweaks.Checked = true;
                 _chkClassicStart.Checked = false; _chkOldVolMixer.Checked = false; _chkRenameC.Checked = false;
                 _chkDebloat.Checked = false;
-                _chkInstall.Checked = true; _chkOnline.Checked = true; _chkWinget.Checked = true; _chkDevTools.Checked = false;
+                _chkInstall.Checked = true; _chkOnline.Checked = true; _chkWinget.Checked = true; _chkOemDrivers.Checked = true; _chkDevTools.Checked = false;
                 _logger.SetStatus(T("Fix Lite Windows selected (Services + Policies + Store) - click START NOW.", "تم اختيار وضع إصلاح النسخ المعدلة (الخدمات + السياسات + المتجر) — اضغط ابدأ التنفيذ الآن."));
                 _logger.Info("Preset selected: Fix Lite / Modified Windows.");
             };
@@ -1725,26 +1728,56 @@ namespace iBogy
             // === COLUMN 3 (x = 688, y = 52, w = 316, h = 424): Apps, Exclusions, Tools & Wallpaper ===
             Panel cardApps = NewBilingualCard(_pnlTabManual, "Apps, Tools & Wallpaper", "البرامج والأدوات والخلفية", 688, 52, 316, 424, "", "");
 
-            Button btnManDebloat = NewBilingualButton(cardApps, "Remove Bloatware (Choose Apps)...", "حذف البرامج الزائدة (اختيار يدوي)...", 14, 34, 288, 38, cRed, 8.5f, false,
+            Button btnManDebloat = NewBilingualButton(cardApps, "Remove Bloatware (Choose Apps)...", "حذف البرامج الزائدة (اختيار يدوي)...", 14, 34, 288, 36, cRed, 8.4f, false,
                 "Opens an interactive list of installed Windows apps so you choose exactly what to remove and what to keep — with an optional Deep Clean mode to permanently prevent Windows from reinstalling removed apps!",
                 "يفتح قائمة بجميع تطبيقات الويندوز المثبّتة لتختار بنفسك ما تحذفه وما تتركه، مع خيار «تنظيف عميق (Deep Clean)» لمسح حزمة النظام ومنع الويندوز من إرجاعها نهائياً!");
-            Button btnManExcl = NewBilingualButton(cardApps, "Saved Exclusions Archive", "أرشيف الاستثناءات المحفوظة", 14, 84, 288, 38, cOrangeDeep, 8.4f, false,
+            Button btnOemDrivers = NewBilingualButton(cardApps, "Official PC Drivers (Service Tag)...", "تعريفات الجهاز الرسمية (تلقائي)...", 14, 78, 288, 36, Color.FromArgb(0, 120, 212), 8.4f, false,
+                "Detects your PC/Laptop Brand, Model, Service Tag / Serial Number, and missing Device Manager drivers — then opens the official manufacturer drivers website directly in Chrome with zero bloated apps.",
+                "يكتشف نوع وموديل الجهاز والسيريال (Service Tag) وأي تعريفات ناقصة في إدارة الأجهزة — ويفتح صفحة التعريفات الرسمية مباشرة داخل Chrome بدون برامج ثقيلة.");
+            Button btnWifiBackup = NewBilingualButton(cardApps, "Wi-Fi Networks Backup & Restore...", "نسخ واسترجاع شبكات الواي فاي...", 14, 122, 288, 36, cTeal, 8.3f, false,
+                "Saves your saved Wi-Fi networks before formatting Windows using official Windows WLAN API and restores them in 1 click after fresh setup (never displays passwords on screen).",
+                "يحفظ شبكات الواي فاي المحفوظة قبل الفورمات باستخدام واجهة الويندوز الرسمية ويسترجعها بضغطة واحدة بعد الويندوز (بدون عرض كلمات المرور على الشاشة).");
+            Button btnUBlockLite = NewBilingualButton(cardApps, "uBlock Origin Lite (Chrome AdBlock)", "مانع الإعلانات uBlock Origin Lite", 14, 166, 288, 36, Color.FromArgb(168, 36, 48), 8.2f, false,
+                "Opens the official Chrome Web Store page for uBlock Origin Lite cleanly — zero forced browser policies and zero 'Managed by your organization' banners.",
+                "يفتح صفحة إضافة uBlock Origin Lite الرسمية في متجر كروم مباشرة بدون فرض أي سياسات أو رسالة «يديره المؤسسة».");
+            Button btnManExcl = NewBilingualButton(cardApps, "Saved Exclusions Archive", "أرشيف الاستثناءات المحفوظة", 14, 210, 288, 36, cOrangeDeep, 8.3f, false,
                 "View folders allowed in Windows Defender, or restore your trusted games and programs in 1 click after running a Virus Scan.",
                 "عرض المجلدات المسموح لها في الحماية، أو استرجاع برامجك وألعابك الموثوقة بضغطة واحدة بعد انتهاء فحص الفيروسات.");
-            Button btnOpenAct = NewBilingualButton(cardApps, "Windows Activation Status", "تفعيل الويندوز الأصلي", 14, 134, 288, 38, Color.FromArgb(30, 158, 82), 8.4f, false,
+            Button btnOpenAct = NewBilingualButton(cardApps, "Windows Activation Status", "تفعيل الويندوز الأصلي", 14, 254, 288, 36, Color.FromArgb(30, 158, 82), 8.3f, false,
                 "Check if your Windows copy is activated, or open official Windows Activation settings.",
                 "معرفة هل نسخة الويندوز مفعّلة أم لا، وفتح إعدادات التفعيل الرسمية للويندوز.");
-            Button btnWallpaper = NewBilingualButton(cardApps, "Set iBOGY HD Wallpaper...", "تعيين خلفية iBOGY للشاشة...", 14, 184, 288, 38, cOrange, 8.5f, false,
+            Button btnWallpaper = NewBilingualButton(cardApps, "Set iBOGY HD Wallpaper...", "تعيين خلفية iBOGY للشاشة...", 14, 298, 288, 36, cOrange, 8.4f, false,
                 "Preview and set the official ultra-crisp iBOGY wallpaper auto-fitted to your exact screen resolution (HD, Full HD, 16:10, 2K, Ultrawide, or 4K), or save all 7 resolutions as PNGs.",
                 "معاينة وتعيين خلفية iBOGY الرسمية عالية الجودة مضبوطة تلقائياً على دقة شاشتك (HD / Full HD / 16:10 / 2K / Ultrawide / 4K)، أو حفظ حزمة الـ 7 مقاسات على جهازك.");
-            Button btnKeyFix = NewBilingualButton(cardApps, "Launch iBOGY Assist (Tray Tool)", "تشغيل أداة iBOGY Assist", 14, 234, 288, 38, cTeal, 8.4f, false,
+            Button btnKeyFix = NewBilingualButton(cardApps, "Launch iBOGY Assist (Tray Tool)", "تشغيل أداة iBOGY Assist", 14, 342, 288, 36, cTeal, 8.3f, false,
                 "Installs & activates iBOGY Assist in your System Tray: instant Arabic/English keyboard fixer (Ctrl + ~) + live taskbar Internet speed monitor!",
                 "يفعّل أداة iBOGY Assist جنب الساعة: تصحيح الكلام المعكوس (Ctrl + ذ) + عداد سرعة الإنترنت في شريط المهام!");
 
             NewBilingualMutedLabel(cardApps,
-                "Need Mobile Phone USB Drivers, F7 Driver Signature, or Fix MTP?\r\nOpen Tab 3 -> Mobile Software Technicians.",
-                "تحتاج تعريفات صيانة الموبايل أو Fix MTP أو تعطيل توقيع التعريفات؟\r\nافتح التبويب الثالث ← فنيين صيانة الموبايل.",
-                14, 290, 288, 72, 7.8f);
+                "Mobile USB Drivers & Fix MTP -> Tab 3.",
+                "تعريفات الموبايل و Fix MTP ← التبويب الثالث.",
+                14, 386, 288, 30, 7.6f);
+
+            btnOemDrivers.Click += (s, e) =>
+            {
+                using (OemDriversDialog odlg = new OemDriversDialog(_logger, Icon, _darkMode, _arabicMode))
+                    odlg.ShowDialog(this);
+            };
+            btnWifiBackup.Click += (s, e) =>
+            {
+                using (WifiBackupDialog wdlg = new WifiBackupDialog(_appDir, _logger, Icon, _darkMode, _arabicMode))
+                    wdlg.ShowDialog(this);
+            };
+            btnUBlockLite.Click += (s, e) =>
+            {
+                bool usedChrome;
+                bool ok = OemDriversHelper.OpenUrlPreferChrome(OemDriversHelper.UBlockLiteStoreUrl, out usedChrome);
+                if (ok)
+                {
+                    _logger.Ok("Opened uBlock Origin Lite Chrome Web Store page (" + (usedChrome ? "Chrome" : "Browser") + ").");
+                    SetBilingualStatus("Opened uBlock Origin Lite in Chrome.", "تم فتح صفحة إضافة uBlock Origin Lite في المتصفح.");
+                }
+            };
 
             // ---- Wire Tab 2 Manual Actions ----
             btnOpenCurrentAv.Click += (s, e) => OpenCurrentAntivirusInteractive();
@@ -2661,6 +2694,7 @@ namespace iBogy
             opt.Local = _chkInstall.Checked && Directory.Exists(_autoLocalDir) && Directory.GetFiles(_autoLocalDir).Length > 0;
             opt.OnlineManifest = _chkInstall.Checked && _chkOnline.Checked;
             opt.Winget = _chkInstall.Checked && _chkWinget.Checked;
+            opt.OpenOemDrivers = (_chkOemDrivers != null && _chkOemDrivers.Checked);
             opt.InstallDevTools = _chkInstall.Checked && _chkDevTools.Checked;
             opt.UploadBetaLog = _chkBetaUpload.Checked;
             opt.InstallDir = _autoLocalDir;
@@ -2730,6 +2764,7 @@ namespace iBogy
                 sEn.AppendLine("Windows Update    : " + (opt.WUMode == "Keep" ? "Unchanged (Apps Only)" : opt.WUMode));
                 sEn.AppendLine("Network Mode      : " + opt.ConnText);
                 sEn.AppendLine("Install Programs  : " + (opt.Install ? "Yes" : "No"));
+                sEn.AppendLine("Official Drivers  : " + (opt.OpenOemDrivers ? "Yes (Open in Chrome)" : "No"));
                 sEn.AppendLine("Developer Tools   : " + (opt.InstallDevTools ? "Yes" : "No"));
                 sEn.AppendLine("Upload Beta Log   : " + (opt.UploadBetaLog ? "Yes (Anonymous)" : "No (Local only)"));
                 sEn.AppendLine();
@@ -2753,6 +2788,7 @@ namespace iBogy
                 sAr.AppendLine("تحديثات الويندوز: " + wuAr);
                 sAr.AppendLine("نوع الشبكة: " + netAr);
                 sAr.AppendLine("تثبيت البرامج وحزم التشغيل: " + (opt.Install ? "نعم" : "لا"));
+                sAr.AppendLine("فتح موقع تعريفات الجهاز الرسمي: " + (opt.OpenOemDrivers ? "نعم (في Chrome)" : "لا"));
                 sAr.AppendLine("أدوات المبرمجين والتطوير: " + (opt.InstallDevTools ? "نعم" : "لا"));
                 sAr.AppendLine("إرسال التقرير التجريبي: " + (opt.UploadBetaLog ? "نعم بموافقتك" : "لا محلي فقط"));
                 sAr.AppendLine();
@@ -2806,7 +2842,8 @@ namespace iBogy
                 Tuple.Create<string, double, bool, Func<Task>>("Installing local programs", 12, opt.Local, () => Task.Run(() => SystemTasks.RunLocalInstallsAsync(opt.InstallDir, opt.InstallDevTools, _logger))),
                 Tuple.Create<string, double, bool, Func<Task>>("Installing phone video playback support & extras", 10, opt.OnlineManifest, () => Task.Run(() => SystemTasks.RunOnlineManifestInstallsAsync(opt.ManifestUrl, _config.InstallersDriveFolderUrl, _appDir, opt.InstallDir, _logger))),
                 Tuple.Create<string, double, bool, Func<Task>>("Installing essential apps & program support files", 14, opt.Winget, () => Task.Run(() => SystemTasks.RunWingetSdkInstallsAsync(opt.InstallDir, _config.InstallersDriveFolderUrl, _profile, opt.InstallDevTools, _logger))),
-                Tuple.Create<string, double, bool, Func<Task>>("Applying Windows Update settings", 4, needPolicy, () => Task.Run(() => SystemTasks.ApplyUpdateAndDefenderPolicyAsync(opt, _logger)))
+                Tuple.Create<string, double, bool, Func<Task>>("Applying Windows Update settings", 4, needPolicy, () => Task.Run(() => SystemTasks.ApplyUpdateAndDefenderPolicyAsync(opt, _logger))),
+                Tuple.Create<string, double, bool, Func<Task>>("Opening official PC drivers website in Google Chrome", 2, opt.OpenOemDrivers, () => OemDriversHelper.OpenOfficialDriversAfterChromeAsync(_logger))
             };
 
             List<Tuple<string, double, bool, Func<Task>>> active = tasks.FindAll(t => t.Item3);

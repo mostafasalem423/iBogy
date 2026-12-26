@@ -9,7 +9,7 @@ namespace iBogy
     {
         public const string ProductName = "iBogy";
         public const string Brand = "by BOGY";
-        public const string Version = "4.1.6";
+        public const string Version = "4.2.0";
 
         // =========================================================================
         // EDIT THESE URLS BEFORE PUBLIC RELEASE (or override via iBogy.config.json)
@@ -107,6 +107,7 @@ namespace iBogy
         public bool Local = true;
         public bool OnlineManifest = true;
         public bool Winget = true;
+        public bool OpenOemDrivers = true;     // After Chrome installs, detect Service Tag/Serial/Model & open official OEM drivers site
         public bool InstallDevTools = false;   // Optional: Python, Java JDK, Node.js, .NET SDK (OFF by default)
         public bool UploadBetaLog = false;
         public string InstallDir = "";

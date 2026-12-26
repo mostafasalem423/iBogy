@@ -57,6 +57,8 @@ echo ========================================================
     "%~dp0src\SafeRestartDialog.cs" ^
     "%~dp0src\UpdateDialog.cs" ^
     "%~dp0src\MobileDriversHealthDialog.cs" ^
+    "%~dp0src\OemDriversDialog.cs" ^
+    "%~dp0src\WifiBackupDialog.cs" ^
     "%~dp0src\MainForm.cs" ^
     "%~dp0src\Program.cs"
 

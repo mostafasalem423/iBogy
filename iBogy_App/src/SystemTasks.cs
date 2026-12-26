@@ -114,7 +114,7 @@ namespace iBogy
             return Task.Run(() => System.IO.Compression.ZipFile.ExtractToDirectory(zipPath, destDir));
         }
 
-        private static Task<bool> WaitInternetAsync(int timeoutSec)
+        internal static Task<bool> WaitInternetAsync(int timeoutSec)
         {
             return Task.Run<bool>(() => NativeHelpers.WaitInternet(timeoutSec));
         }
