@@ -3,6 +3,8 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.Globalization;
 using System.IO;
+using System.Management;
+using System.Net.NetworkInformation;
 using System.Runtime.InteropServices;
 using System.ServiceProcess;
 using System.Text;
@@ -262,18 +264,40 @@ namespace iBogy
         {
             logger.SetStatus("Creating system restore point ...");
             string drive = Path.GetPathRoot(Environment.SystemDirectory) ?? "C:\\";
-            string ps = string.Format(
-                "try {{ Enable-ComputerRestore -Drive '{0}' -ErrorAction SilentlyContinue; Checkpoint-Computer -Description 'iBogy_Optimizer_by_BOGY' -RestorePointType 'MODIFY_SETTINGS' -ErrorAction Stop; Write-Output 'OK' }} catch {{ Write-Output ('ERR:' + $_.Exception.Message); exit 1 }}",
-                drive);
-            ProcResult r = await NativeHelpers.RunPowerShellAsync(ps, 180, logger, "Creating Restore Point");
-            if (r.ExitCode == 0 && r.StdOut.Contains("OK"))
+            uint ret = 1u;
+            string errMsg = "";
+            await Task.Run(() =>
+            {
+                try
+                {
+                    using (ManagementClass mc = new ManagementClass(new ManagementScope(@"\\.\root\default"), new ManagementPath("SystemRestore"), null))
+                    {
+                        try
+                        {
+                            ManagementBaseObject enParams = mc.GetMethodParameters("Enable");
+                            enParams["Drive"] = drive;
+                            mc.InvokeMethod("Enable", enParams, null);
+                        }
+                        catch { }
+                        ManagementBaseObject inParams = mc.GetMethodParameters("CreateRestorePoint");
+                        inParams["Description"] = "iBogy_Optimizer_by_BOGY";
+                        inParams["RestorePointType"] = 12; // MODIFY_SETTINGS
+                        inParams["EventType"] = 100;       // BEGIN_SYSTEM_CHANGE
+                        ManagementBaseObject outParams = mc.InvokeMethod("CreateRestorePoint", inParams, null);
+                        if (outParams != null && outParams["ReturnValue"] != null)
+                            ret = Convert.ToUInt32(outParams["ReturnValue"]);
+                    }
+                }
+                catch (Exception ex) { errMsg = ex.Message; }
+            });
+            if (ret == 0u)
             {
                 logger.Ok("System restore point created.");
                 logger.AddResult("Restore point", "OK", "Created");
             }
             else
             {
-                logger.Warn("Restore point not created (24h limit or System Protection disabled).");
+                logger.Warn("Restore point not created (24h limit or System Protection disabled)" + (string.IsNullOrEmpty(errMsg) ? "." : (": " + errMsg)));
                 logger.AddResult("Restore point", "WARN", "Skipped / 24h limit");
             }
         }
@@ -1627,40 +1651,213 @@ foreach ($p in @($allPkgs | Sort-Object Name)) {
             catch (Exception ex) { logger.Warn(label + " cleanup warning: " + ex.Message); }
         }
 
-        public static async Task FlushDnsAndWinsockAsync(AppLogger logger)
+        private static bool IsDomainJoinedPc()
         {
-            // Auto-heal any non-domain physical adapter still pointing to Cloudflare 1.1.1.1/1.0.0.1 -> switch to Google DNS 8.8.8.8/8.8.4.4
-            string psHealDns = @"
-try {
-    $cs = Get-CimInstance Win32_ComputerSystem -ErrorAction SilentlyContinue
-    if (-not ($cs -and $cs.PartOfDomain)) {
-        foreach ($ad in @(Get-NetAdapter -Physical -ErrorAction SilentlyContinue)) {
-            $cur = @((Get-DnsClientServerAddress -InterfaceIndex $ad.InterfaceIndex -AddressFamily IPv4 -ErrorAction SilentlyContinue).ServerAddresses)
-            if ($cur -contains '1.1.1.1' -or $cur -contains '1.0.0.1') {
-                Set-DnsClientServerAddress -InterfaceIndex $ad.InterfaceIndex -ServerAddresses @('8.8.8.8','8.8.4.4') -ErrorAction Stop
-                Write-Output ('FIXED_DNS:' + $ad.Name)
-            }
-        }
-    }
-} catch {}
-";
             try
             {
-                ProcResult hd = await NativeHelpers.RunPowerShellAsync(psHealDns, 25, null, null);
-                foreach (string line in (hd.StdOut ?? "").Split(new char[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries))
+                using (ManagementObjectSearcher s = new ManagementObjectSearcher(@"root\cimv2", "SELECT PartOfDomain FROM Win32_ComputerSystem"))
                 {
-                    if (line.StartsWith("FIXED_DNS:"))
+                    foreach (ManagementObject mo in s.Get())
                     {
-                        logger.Ok("Switched DNS to Google (8.8.8.8 / 8.8.4.4) on '" + line.Substring(10) + "'.");
-                        logger.AddResult("Google DNS (8.8.8.8)", "OK", line.Substring(10));
+                        using (mo)
+                        {
+                            object v = mo["PartOfDomain"];
+                            if (v != null && Convert.ToBoolean(v)) return true;
+                        }
                     }
                 }
             }
             catch { }
+            return false;
+        }
 
-            ProcResult r1 = await NativeHelpers.RunProcessAsync("ipconfig.exe", "/flushdns", 20, null, null, true);
-            if (r1.ExitCode == 0) { logger.Ok("DNS cache flushed."); logger.AddResult("ipconfig /flushdns", "OK", ""); }
-            else { logger.Warn("flushdns exit " + r1.ExitCode); logger.AddResult("ipconfig /flushdns", "WARN", "Exit " + r1.ExitCode); }
+        public static async Task ApplyGoogleDnsAllNetworksAsync(AppLogger logger)
+        {
+            if (IsDomainJoinedPc())
+            {
+                if (logger != null)
+                {
+                    logger.Info("DNS kept unchanged (Active Directory Domain PC).");
+                    logger.AddResult("Google DNS (8.8.8.8)", "SKIP", "Domain-joined PC");
+                }
+                return;
+            }
+
+            await Task.Run(() =>
+            {
+                // 1) Global fallback for future adapters (USB Wi-Fi / USB LAN / Android USB tethering)
+                try { NativeHelpers.SetRegString(@"HKLM:\SYSTEM\CurrentControlSet\Services\Tcpip\Parameters", "NameServer", "8.8.8.8,8.8.4.4"); } catch { }
+
+                // 2) Every interface GUID + Windows 11 per-Wi-Fi-SSID ProfileNameServer subkey
+                try
+                {
+                    RegistryView rv = Environment.Is64BitOperatingSystem ? RegistryView.Registry64 : RegistryView.Default;
+                    using (RegistryKey hklm = RegistryKey.OpenBaseKey(RegistryHive.LocalMachine, rv))
+                    using (RegistryKey ifRoot = hklm.OpenSubKey(@"SYSTEM\CurrentControlSet\Services\Tcpip\Parameters\Interfaces", true))
+                    {
+                        if (ifRoot != null)
+                        {
+                            foreach (string sub in ifRoot.GetSubKeyNames())
+                            {
+                                try
+                                {
+                                    using (RegistryKey ifKey = ifRoot.OpenSubKey(sub, true))
+                                    {
+                                        if (ifKey == null) continue;
+                                        string ip = Convert.ToString(ifKey.GetValue("IPAddress", "") ?? "");
+                                        if (ip.IndexOf("127.0.0.1", StringComparison.Ordinal) >= 0) continue;
+                                        ifKey.SetValue("NameServer", "8.8.8.8,8.8.4.4", RegistryValueKind.String);
+
+                                        foreach (string profName in ifKey.GetSubKeyNames())
+                                        {
+                                            try
+                                            {
+                                                using (RegistryKey pKey = ifKey.OpenSubKey(profName, true))
+                                                {
+                                                    if (pKey != null && pKey.GetValue("ProfileNameServer") != null)
+                                                        pKey.SetValue("ProfileNameServer", "8.8.8.8,8.8.4.4", RegistryValueKind.String);
+                                                }
+                                            }
+                                            catch { }
+                                        }
+                                    }
+                                }
+                                catch { }
+                            }
+                        }
+                    }
+                }
+                catch { }
+            });
+
+            // 3) Live netsh apply on ALL non-loopback, non-tunnel adapters (Wi-Fi, Ethernet, USB RNDIS, even unplugged)
+            try
+            {
+                string netsh = NativeHelpers.ResolveSystemTool("netsh.exe");
+                foreach (NetworkInterface ni in NetworkInterface.GetAllNetworkInterfaces())
+                {
+                    if (ni.NetworkInterfaceType == NetworkInterfaceType.Loopback || ni.NetworkInterfaceType == NetworkInterfaceType.Tunnel)
+                        continue;
+                    string safeName = (ni.Name ?? "").Replace("\"", "");
+                    if (string.IsNullOrWhiteSpace(safeName)) continue;
+                    await NativeHelpers.RunProcessAsync(netsh, string.Format("interface ipv4 set dnsservers name=\"{0}\" static 8.8.8.8 primary validate=no", safeName), 12, null, null, true);
+                    await NativeHelpers.RunProcessAsync(netsh, string.Format("interface ipv4 add dnsservers name=\"{0}\" 8.8.4.4 index=2 validate=no", safeName), 12, null, null, true);
+                }
+            }
+            catch { }
+
+            await NativeHelpers.RunProcessAsync("ipconfig.exe", "/flushdns", 15, null, null, true);
+            if (logger != null)
+            {
+                logger.Ok("Configured Google DNS (8.8.8.8 / 8.8.4.4) across ALL network adapters & Wi-Fi profiles (current & future).");
+                logger.AddResult("Google DNS (8.8.8.8)", "OK", "All adapters & profiles");
+            }
+        }
+
+        public static long FindCleanableInstallerFiles(string appDir, string localInstallDir, string localDriversDir, out List<string> targetPaths, out bool includesLocalInstallers)
+        {
+            List<string> paths = new List<string>();
+            includesLocalInstallers = false;
+            long totalBytes = 0;
+            HashSet<string> seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+            Action<string> addTempMatch = (p) =>
+            {
+                if (string.IsNullOrWhiteSpace(p) || !seen.Add(p)) return;
+                try
+                {
+                    if (Directory.Exists(p))
+                    {
+                        long sz = GetDirSize(p);
+                        if (sz > 0) { paths.Add(p); totalBytes += sz; }
+                    }
+                    else if (File.Exists(p))
+                    {
+                        long sz = new FileInfo(p).Length;
+                        if (sz > 0) { paths.Add(p); totalBytes += sz; }
+                    }
+                }
+                catch { }
+            };
+
+            // 1) Temp installer download caches on system drive
+            try
+            {
+                string tmp = Path.GetTempPath();
+                if (Directory.Exists(tmp))
+                {
+                    foreach (string d in Directory.GetDirectories(tmp, "iBogy_*")) addTempMatch(d);
+                    foreach (string f in Directory.GetFiles(tmp, "iBogy_*")) addTempMatch(f);
+                    addTempMatch(Path.Combine(tmp, "WinGet"));
+                }
+                string localTmpWg = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), @"Temp\WinGet");
+                addTempMatch(localTmpWg);
+            }
+            catch { }
+
+            // 2) Local Installers\ & Drivers\ ONLY when on fixed Windows system drive (C:) and NOT inside a git repo!
+            bool isGitRepo = !string.IsNullOrWhiteSpace(appDir) && Directory.Exists(Path.Combine(appDir, ".git"));
+            if (!isGitRepo)
+            {
+                string sysRoot = (Path.GetPathRoot(Environment.SystemDirectory) ?? "C:\\").TrimEnd('\\');
+                foreach (string fld in new string[] { localInstallDir, localDriversDir })
+                {
+                    try
+                    {
+                        if (string.IsNullOrWhiteSpace(fld) || !Directory.Exists(fld)) continue;
+                        string full = Path.GetFullPath(fld);
+                        string root = (Path.GetPathRoot(full) ?? "").TrimEnd('\\');
+                        if (!string.Equals(root, sysRoot, StringComparison.OrdinalIgnoreCase)) continue;
+                        DriveInfo di = new DriveInfo(root + "\\");
+                        if (di.DriveType != DriveType.Fixed) continue;
+                        if (Directory.GetFiles(full, "*", SearchOption.AllDirectories).Length == 0) continue;
+                        long sz = GetDirSize(full);
+                        if (sz > 0 && seen.Add(full))
+                        {
+                            paths.Add(full);
+                            totalBytes += sz;
+                            includesLocalInstallers = true;
+                        }
+                    }
+                    catch { }
+                }
+            }
+            targetPaths = paths;
+            return totalBytes;
+        }
+
+        public static long DeleteCleanableInstallerFiles(List<string> targetPaths, AppLogger logger)
+        {
+            long freed = 0;
+            if (targetPaths == null) return 0;
+            foreach (string p in targetPaths)
+            {
+                try
+                {
+                    if (Directory.Exists(p))
+                    {
+                        long sz = GetDirSize(p);
+                        Directory.Delete(p, true);
+                        freed += sz;
+                    }
+                    else if (File.Exists(p))
+                    {
+                        long sz = new FileInfo(p).Length;
+                        File.Delete(p);
+                        freed += sz;
+                    }
+                }
+                catch (Exception ex)
+                {
+                    if (logger != null) logger.Warn("Cleanup skipped '" + p + "': " + ex.Message);
+                }
+            }
+            return freed;
+        }
+
+        public static async Task FlushDnsAndWinsockAsync(AppLogger logger)
+        {
+            await ApplyGoogleDnsAllNetworksAsync(logger);
 
             ProcResult r2 = await NativeHelpers.RunProcessAsync("netsh.exe", "winsock reset", 20, null, null, true);
             if (r2.ExitCode == 0) { logger.Ok("Winsock reset done (effective after restart)."); logger.AddResult("netsh winsock reset", "OK", "Restart required"); }
@@ -1815,13 +2012,7 @@ foreach ($j in $jobs) {
             if ($mi.InstanceName.StartsWith([string]$ad.PnPDeviceID, [StringComparison]::OrdinalIgnoreCase) -and $mi.Enable) { Set-CimInstance -InputObject $mi -Property @{ Enable=$false } -ErrorAction Stop }
         }
     } catch {}
-    if ($isDomain) {
-        Write-Output ('OK:DNS kept unchanged (Active Directory Domain PC) [' + $ad.Name + ']')
-    } else {
-        try { Set-DnsClientServerAddress -InterfaceIndex $ad.InterfaceIndex -ServerAddresses @('8.8.8.8','8.8.4.4') -ErrorAction Stop; Write-Output ('OK:Google DNS 8.8.8.8/8.8.4.4 [' + $ad.Name + ']') } catch {}
-    }
 }
-try { Clear-DnsClientCache -ErrorAction SilentlyContinue } catch {}
 ";
             ProcResult nr = await NativeHelpers.RunPowerShellAsync(psNet, 120, logger, "Tuning Network Adapters");
             foreach (string line in nr.StdOut.Split(new char[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries))
@@ -1830,7 +2021,8 @@ try { Clear-DnsClientCache -ErrorAction SilentlyContinue } catch {}
                 else if (line.StartsWith("ADAPTER:")) logger.Step("--- " + line.Substring(8) + " ---");
                 else if (line.StartsWith("OK:")) logger.Ok(line.Substring(3));
             }
-            logger.AddResult("Network tuning (" + connText + ")", "OK", "TCP + Nagle + Power/EEE + Google DNS 8.8.8.8");
+            await ApplyGoogleDnsAllNetworksAsync(logger);
+            logger.AddResult("Network tuning (" + connText + ")", "OK", "TCP + Nagle + Power/EEE + All-Networks Google DNS");
             logger.SetSubProgress(1.0);
         }
 
@@ -2245,7 +2437,7 @@ if ($p) { Write-Output ('CUR:' + $p.Version) } else { Write-Output 'NONE' }
             fileRegex = null; instType = "Exe"; silentArgs = "/S"; isWinRar = false;
             string all = (pkgName ?? "") + " " + string.Join(" ", wingetIds.ToArray());
 
-            if (Regex.IsMatch(all, @"Google\.Chrome", RegexOptions.IgnoreCase)) { fileRegex = @"^(ChromeSetup|GoogleChromeStandalone).*\.(exe|msi)$"; silentArgs = "/silent /install"; return true; }
+            if (Regex.IsMatch(all, @"Google\.Chrome", RegexOptions.IgnoreCase)) { fileRegex = @"^(ChromeSetup.*\.(exe|msi)|(?:Google)?ChromeStandalone.*\.(exe|msi))$"; silentArgs = "/silent /install"; return true; }
             if (Regex.IsMatch(all, @"7zip\.7zip", RegexOptions.IgnoreCase)) { fileRegex = @"^7z.*\.exe$"; silentArgs = "/S"; return true; }
             if (Regex.IsMatch(all, @"VideoLAN\.VLC", RegexOptions.IgnoreCase)) { fileRegex = @"^vlc.*\.exe$"; silentArgs = "/S"; return true; }
             if (Regex.IsMatch(all, @"UltraViewer", RegexOptions.IgnoreCase)) { fileRegex = @"^UltraViewer.*\.exe$"; silentArgs = "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /SP-"; return true; }
@@ -3319,7 +3511,12 @@ if ($p) { Write-Output ('CUR:' + $p.Version) } else { Write-Output 'NONE' }
             foreach (string v in rtpVals) NativeHelpers.RemoveRegValue(polRtp, v);
         }
 
-        public static async Task SetDefenderStateAsync(bool enable, AppLogger logger)
+        public static Task SetDefenderStateAsync(bool enable, AppLogger logger)
+        {
+            return SetDefenderStateAsync(enable, logger, false);
+        }
+
+        public static async Task SetDefenderStateAsync(bool enable, AppLogger logger, bool forceRepair)
         {
             if (!enable)
             {
@@ -3328,6 +3525,21 @@ if ($p) { Write-Output ('CUR:' + $p.Version) } else { Write-Output 'NONE' }
                 logger.Ok("Opened official Windows Security settings.");
                 logger.AddResult("Windows Security Settings", "OK", "Opened Official UI");
                 return;
+            }
+
+            if (!forceRepair)
+            {
+                DefenderHealthStatus dh = await CheckWindowsDefenderHealthAsync();
+                if (dh.IsHealthy)
+                {
+                    logger.Ok(!string.IsNullOrEmpty(dh.ThirdPartyAvName)
+                        ? ("Antivirus already active (" + dh.ThirdPartyAvName + ") - untouched.")
+                        : "Windows Defender is already active and healthy - untouched.");
+                    logger.AddResult("Antivirus protection", "OK", "Already active");
+                    if (!IsWindowsFirewallAllProfilesOn())
+                        await SetWindowsFirewallStateAsync(true, logger);
+                    return;
+                }
             }
 
             try
@@ -7437,7 +7649,7 @@ try {
             await StartServiceSafeAsync("SecurityHealthService");
             await StartServiceSafeAsync("WinDefend");
             await StartServiceSafeAsync("WdNisSvc");
-            await SetDefenderStateAsync(true, logger);
+            await SetDefenderStateAsync(true, logger, true);
             logger.SetSubProgress(0.40);
 
             // Exclusions Handling:

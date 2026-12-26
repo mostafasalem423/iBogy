@@ -157,7 +157,7 @@ namespace iBogy
             // Progress area
             _lblProg = new Label
             {
-                Text = _ar ? "جاري بدء تحميل التحديث تلقائياً والتحقق من بصمة SHA-256..." : "Starting automatic download & SHA-256 verification...",
+                Text = _ar ? "اضغط لتحميل الإصدار الجديد والتحقق من بصمة SHA-256." : "Click below to download & verify SHA-256 checksum.",
                 UseMnemonic = false,
                 RightToLeft = _ar ? RightToLeft.Yes : RightToLeft.No,
                 TextAlign = ContentAlignment.MiddleLeft,
@@ -180,7 +180,7 @@ namespace iBogy
             Controls.Add(_prog);
 
             // Bottom Action Buttons (RTL mirrored cleanly in Arabic!)
-            _btnUpdate = MakeBtn(_ar ? "جاري التحميل..." : "Downloading...", _ar ? 316 : 16, 338, 240, 36, cGreen, 9.0f);
+            _btnUpdate = MakeBtn(_ar ? "تحميل التحديث المفحوص الآن" : "Download Verified Update", _ar ? 316 : 16, 338, 240, 36, cGreen, 9.0f);
             _btnOpenPage = MakeBtn(_ar ? "فتح صفحة التحميل" : "Open GitHub Page", _ar ? 148 : 266, 338, 158, 36, cTeal, 8.6f);
             _btnExitOrLater = MakeBtn(
                 _ar ? (_mandatory ? "إغلاق البرنامج" : "لاحقاً") : (_mandatory ? "Exit App" : "Later"),
@@ -207,11 +207,9 @@ namespace iBogy
             };
             CancelButton = _btnExitOrLater;
 
-            Shown += async (s, e) =>
+            Shown += (s, e) =>
             {
                 try { txtNotes.SelectionStart = 0; txtNotes.SelectionLength = 0; } catch { }
-                // Auto-download the verified update immediately (Antigravity-style: downloads automatically -> shows Launch Update!)
-                await DownloadUpdateAutomaticallyAsync();
             };
         }
 
@@ -278,36 +276,22 @@ namespace iBogy
         {
             if (string.IsNullOrWhiteSpace(_downloadedExePath) || !File.Exists(_downloadedExePath)) return;
 
-            _btnUpdate.Enabled = false;
-            _lblProg.Text = _ar ? "جاري تشغيل النسخة الجديدة وحذف القديمة..." : "Launching new version and cleaning up old executable...";
+            try
+            {
+                Process.Start(new ProcessStartInfo("explorer.exe", "/select,\"" + _downloadedExePath + "\"") { UseShellExecute = true });
+            }
+            catch { }
 
-            bool ok = UpdateService.LaunchVerifiedUpdateAndCleanupOld(_downloadedExePath, Application.ExecutablePath, _logger);
-            if (ok)
-            {
-                SelfUpdateLaunched = true;
-                DialogResult = DialogResult.OK;
-                Close();
-            }
-            else
-            {
-                _btnUpdate.Enabled = true;
-                _btnUpdate.Invalidate();
-                try
-                {
-                    Process.Start(new ProcessStartInfo("explorer.exe", "/select,\"" + _downloadedExePath + "\"") { UseShellExecute = true });
-                }
-                catch { }
-                MessageBoxOptions opts = _ar ? (MessageBoxOptions.RtlReading | MessageBoxOptions.RightAlign) : (MessageBoxOptions)0;
-                MessageBox.Show(
-                    _ar
-                        ? ("تعذّر تشغيل النسخة الجديدة تلقائياً، ولكن تم تحميلها وفحصها بنجاح هنا:\r\n" + _downloadedExePath + "\r\n\r\nتم فتح المجلد — شغّل النسخة الجديدة يدوياً.")
-                        : ("Could not launch the new version automatically, but it was verified and saved here:\r\n" + _downloadedExePath + "\r\n\r\nExplorer has been opened — please run it directly."),
-                    _ar ? "تشغيل التحديث" : "Launch Update",
-                    MessageBoxButtons.OK,
-                    MessageBoxIcon.Information,
-                    MessageBoxDefaultButton.Button1,
-                    opts);
-            }
+            MessageBoxOptions opts = _ar ? (MessageBoxOptions.RtlReading | MessageBoxOptions.RightAlign) : (MessageBoxOptions)0;
+            MessageBox.Show(
+                _ar
+                    ? ("تم تحميل الإصدار الجديد وفحص بصمته (SHA-256) بنجاح:\r\n" + _downloadedExePath + "\r\n\r\nتم فتح المجلد وتحديد الملف — أغلق هذه النسخة وشغّل النسخة الجديدة مباشرة بأمان.")
+                    : ("The new update has been downloaded and SHA-256 verified:\r\n" + _downloadedExePath + "\r\n\r\nExplorer has been opened with the verified file selected — close this version and launch the new EXE safely."),
+                _ar ? "ملف التحديث جاهز" : "Verified Update Ready",
+                MessageBoxButtons.OK,
+                MessageBoxIcon.Information,
+                MessageBoxDefaultButton.Button1,
+                opts);
         }
 
         private async System.Threading.Tasks.Task DownloadUpdateAutomaticallyAsync()
@@ -350,12 +334,13 @@ namespace iBogy
                     _prog.Value = 100;
                     _lblProg.ForeColor = _dark ? Color.FromArgb(72, 224, 134) : cGreen;
                     _lblProg.Text = _ar
-                        ? "التحديث جاهز ومفحوص (SHA-256) — اضغط «تشغيل التحديث الآن» لاستبدال النسخة القديمة!"
-                        : "Update verified (SHA-256) — click 'Launch Update' to open the new version & delete old!";
-                    _btnUpdate.Text = _ar ? "تشغيل التحديث الآن (Launch Update)" : "Launch Update (Restart Now)";
+                        ? "تم التحميل والتحقق (SHA-256) — تم تحديد الملف الجديد في المجلد."
+                        : "Update verified (SHA-256) — new EXE highlighted in Explorer!";
+                    _btnUpdate.Text = _ar ? "فتح مجلد التحديث الجاهز" : "Show Verified File in Folder";
                     SetDownloadingUiState(false);
                     AcceptButton = _btnUpdate;
                     _btnUpdate.Focus();
+                    LaunchVerifiedUpdateNow();
                 }
                 else
                 {

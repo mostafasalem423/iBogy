@@ -782,7 +782,7 @@ namespace iBogy
             if (f != null) plan.Add(new LocalInstallItem { Name = "Microsoft Access Database Engine", File = f.Name, Type = "Exe", Args = "/quiet", Detect = () => TestInstalledName(@"^Microsoft Access database engine", "") });
 
             // 2. Google Chrome
-            f = selectLatest(@"^(ChromeSetup.*\.exe|GoogleChromeStandalone.*\.(exe|msi))$", false);
+            f = selectLatest(@"^(ChromeSetup.*\.(exe|msi)|(?:Google)?ChromeStandalone.*\.(exe|msi))$", false);
             if (f != null)
             {
                 bool isMsi = f.Extension.Equals(".msi", StringComparison.OrdinalIgnoreCase);
@@ -864,9 +864,11 @@ namespace iBogy
             msxmls.Sort((a, b) => string.Compare(a.Name, b.Name, StringComparison.OrdinalIgnoreCase));
             foreach (FileInfo mf in msxmls) plan.Add(new LocalInstallItem { Name = "MSXML (" + mf.Name + ")", File = mf.Name, Type = "Msi", Args = "/qn /norestart" });
 
-            // 8. MySQL MSI
-            f = selectLatest(@"^MySql.*\.msi$", true);
+            // 8. MySQL MSIs (supports both legacy MySql.msi AND modern mysql-connector-odbc-*.msi side by side)
+            f = selectLatest(@"^MySql(?!.*connector).*\.msi$", true);
             if (f != null) plan.Add(new LocalInstallItem { Name = "MySQL (" + f.Name + ")", File = f.Name, Type = "Msi", Args = "/qn /norestart" });
+            f = selectLatest(@"^mysql-connector-odbc.*\.msi$", true);
+            if (f != null) plan.Add(new LocalInstallItem { Name = "MySQL Connector/ODBC (" + f.Name + ")", File = f.Name, Type = "Msi", Args = "/qn /norestart" });
 
             // 9. PhysX
             f = selectLatest(@"^PhysX.*Legacy.*\.msi$", true);
@@ -1014,7 +1016,7 @@ namespace iBogy
                 }
             }
 
-            // 19. Remaining VC_redist, extra MSI & Appx (explicitly ignoring .zip / .7z archives like Bogy_Private.7z)
+            // 19. Remaining VC_redist, extra MSI & Appx (explicitly ignoring .zip / .7z archives)
             foreach (FileInfo fi in allFiles)
             {
                 if (used.Contains(fi.Name)) continue;

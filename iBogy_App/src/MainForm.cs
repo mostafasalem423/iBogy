@@ -1740,29 +1740,26 @@ namespace iBogy
             // === COLUMN 3 (x = 688, y = 52, w = 316, h = 424): Apps, Exclusions, Tools & Wallpaper ===
             Panel cardApps = NewBilingualCard(_pnlTabManual, "Apps, Tools & Wallpaper", "البرامج والأدوات والخلفية", 688, 52, 316, 424, "", "");
 
-            Button btnManDebloat = NewBilingualButton(cardApps, "Remove Bloatware (Choose Apps)...", "حذف البرامج الزائدة (اختيار يدوي)...", 14, 32, 288, 38, cRed, 8.5f, false,
+            Button btnManDebloat = NewBilingualButton(cardApps, "Remove Bloatware (Choose Apps)...", "حذف البرامج الزائدة (اختيار يدوي)...", 14, 34, 288, 38, cRed, 8.5f, false,
                 "Opens an interactive list of installed Windows apps so you choose exactly what to remove and what to keep — with an optional Deep Clean mode to permanently prevent Windows from reinstalling removed apps!",
                 "يفتح قائمة بجميع تطبيقات الويندوز المثبّتة لتختار بنفسك ما تحذفه وما تتركه، مع خيار «تنظيف عميق (Deep Clean)» لمسح حزمة النظام ومنع الويندوز من إرجاعها نهائياً!");
-            Button btnManExcl = NewBilingualButton(cardApps, "Saved Exclusions Archive", "أرشيف الاستثناءات المحفوظة", 14, 78, 288, 36, cOrangeDeep, 8.4f, false,
+            Button btnManExcl = NewBilingualButton(cardApps, "Saved Exclusions Archive", "أرشيف الاستثناءات المحفوظة", 14, 84, 288, 38, cOrangeDeep, 8.4f, false,
                 "View folders allowed in Windows Defender, or restore your trusted games and programs in 1 click after running a Virus Scan.",
                 "عرض المجلدات المسموح لها في الحماية، أو استرجاع برامجك وألعابك الموثوقة بضغطة واحدة بعد انتهاء فحص الفيروسات.");
-            Button btnOpenAct = NewBilingualButton(cardApps, "Windows Activation Status", "تفعيل الويندوز الأصلي", 14, 122, 288, 36, Color.FromArgb(30, 158, 82), 8.4f, false,
+            Button btnOpenAct = NewBilingualButton(cardApps, "Windows Activation Status", "تفعيل الويندوز الأصلي", 14, 134, 288, 38, Color.FromArgb(30, 158, 82), 8.4f, false,
                 "Check if your Windows copy is activated, or open official Windows Activation settings.",
                 "معرفة هل نسخة الويندوز مفعّلة أم لا، وفتح إعدادات التفعيل الرسمية للويندوز.");
-            Button btnWallpaper = NewBilingualButton(cardApps, "Set iBOGY HD Wallpaper...", "تعيين خلفية iBOGY للشاشة...", 14, 166, 288, 36, cOrange, 8.5f, false,
+            Button btnWallpaper = NewBilingualButton(cardApps, "Set iBOGY HD Wallpaper...", "تعيين خلفية iBOGY للشاشة...", 14, 184, 288, 38, cOrange, 8.5f, false,
                 "Preview and set the official ultra-crisp iBOGY wallpaper auto-fitted to your exact screen resolution (HD, Full HD, 16:10, 2K, Ultrawide, or 4K), or save all 7 resolutions as PNGs.",
                 "معاينة وتعيين خلفية iBOGY الرسمية عالية الجودة مضبوطة تلقائياً على دقة شاشتك (HD / Full HD / 16:10 / 2K / Ultrawide / 4K)، أو حفظ حزمة الـ 7 مقاسات على جهازك.");
-            Button btnKeyFix = NewBilingualButton(cardApps, "Launch iBOGY Assist (Tray Tool)", "تشغيل أداة iBOGY Assist", 14, 210, 288, 36, cTeal, 8.4f, false,
+            Button btnKeyFix = NewBilingualButton(cardApps, "Launch iBOGY Assist (Tray Tool)", "تشغيل أداة iBOGY Assist", 14, 234, 288, 38, cTeal, 8.4f, false,
                 "Installs & activates iBOGY Assist in your System Tray: instant Arabic/English keyboard fixer (Ctrl + ~) + live taskbar Internet speed monitor!",
                 "يفعّل أداة iBOGY Assist جنب الساعة: تصحيح الكلام المعكوس (Ctrl + ذ) + عداد سرعة الإنترنت في شريط المهام!");
-            Button btnPrivatePack = NewBilingualButton(cardApps, "BOGY Private Pack (Password)...", "حزمة بوجي الخاصة (باسورد)...", 14, 254, 288, 36, cPurple, 8.4f, false,
-                "Protected personal pack for BOGY: asks for your password BEFORE downloading, and keeps the downloaded archive password-protected on disk.",
-                "حزمة أدوات خاصة محمية بكلمة مرور: يطلب الباسورد أولاً قبل بدء التنزيل، ويظل الملف محمياً بالباسورد على الجهاز حتى بعد التنزيل.");
 
             NewBilingualMutedLabel(cardApps,
                 "Need Mobile Phone USB Drivers, F7 Driver Signature, or Fix MTP?\r\nOpen Tab 3 -> Mobile Software Technicians.",
                 "تحتاج تعريفات صيانة الموبايل أو Fix MTP أو تعطيل توقيع التعريفات؟\r\nافتح التبويب الثالث ← فنيين صيانة الموبايل.",
-                14, 304, 288, 68, 7.8f);
+                14, 290, 288, 72, 7.8f);
 
             // ---- Wire Tab 2 Manual Actions ----
             btnOpenCurrentAv.Click += (s, e) => OpenCurrentAntivirusInteractive();
@@ -1849,12 +1846,6 @@ namespace iBogy
                         "تم تشغيل أداة iBOGY Assist (v" + AppConfig.Version + ") جنب الساعة بنجاح!\r\n\r\n• ظلّل أي نص مكتوب بلغة معكوسة واضغط Ctrl + ذ (جنب رقم 1) لتحويله فوراً.\r\n• شاهد سرعة الإنترنت مباشرة في شريط المهام.\r\n• اضغط كليك يمين على الأيقونة جنب الساعة في أي وقت لفتح الإعدادات أو التحديث أو الإبلاغ عن مشكلة.",
                         "iBOGY Assist Active", "iBOGY Assist جاهز", MessageBoxButtons.OK, MessageBoxIcon.Information);
                 }
-            };
-            btnPrivatePack.Click += (s, e) =>
-            {
-                if (_running) return;
-                using (PrivateVaultDialog pdlg = new PrivateVaultDialog(_config, _appDir, _logger, Icon, _darkMode, _arabicMode))
-                    pdlg.ShowDialog(this);
             };
             btnOpenAct.Click += (s, e) =>
             {
@@ -2904,6 +2895,38 @@ namespace iBogy
 
             if (!abortedByHeavyVirus)
             {
+                if (opt.Install)
+                {
+                    List<string> cleanTargets;
+                    bool hasLocalInstFolder;
+                    long cleanBytes = SystemTasks.FindCleanableInstallerFiles(_appDir, opt.InstallDir, opt.DriversDir, out cleanTargets, out hasLocalInstFolder);
+                    if (cleanBytes >= 512L * 1024L && cleanTargets.Count > 0)
+                    {
+                        string szText = NativeHelpers.FormatSize(cleanBytes);
+                        string enClean = hasLocalInstFolder
+                            ? string.Format("Do you want to delete the downloaded setup caches and local Installers folder on C: to free up {0} of disk space?\r\n\r\n(USB flash drives, external drives, and installed programs are never touched.)", szText)
+                            : string.Format("Do you want to delete the temporary setup files downloaded during installation to free up {0} of disk space?\r\n\r\n(All installed programs stay intact.)", szText);
+                        string arClean = hasLocalInstFolder
+                            ? string.Format("هل تريد حذف ملفات التثبيت المؤقتة وفولدر Installers الموجود على القرص C: لتوفير مساحة {0}؟\r\n\r\n(البرامج المثبّتة والفلاشات والأقراص الأخرى لا تُمس نهائياً.)", szText)
+                            : string.Format("هل تريد حذف ملفات التحميل المؤقتة التي تم تنزيلها أثناء التثبيت لتوفير مساحة {0}؟\r\n\r\n(كل البرامج المثبّتة ستظل موجودة كما هي.)", szText);
+
+                        MessageBoxOptions mbOpts = _arabicMode ? (MessageBoxOptions.RtlReading | MessageBoxOptions.RightAlign) : (MessageBoxOptions)0;
+                        DialogResult cleanAns = MessageBox.Show(
+                            this,
+                            _arabicMode ? arClean : enClean,
+                            _arabicMode ? "توفير مساحة بعد التثبيت — iBOGY" : "Free Disk Space After Setup — iBOGY",
+                            MessageBoxButtons.YesNo,
+                            MessageBoxIcon.Question,
+                            MessageBoxDefaultButton.Button2,
+                            mbOpts);
+                        if (cleanAns == DialogResult.Yes)
+                        {
+                            long freed = await Task.Run(() => SystemTasks.DeleteCleanableInstallerFiles(cleanTargets, _logger));
+                            _logger.Ok("Post-install cleanup freed " + NativeHelpers.FormatSize(freed));
+                            await RefreshDetectedCountsAsync(false);
+                        }
+                    }
+                }
                 PromptWallpaperOnceIfDesired();
                 bool restartHelpful = (opt.Clean || opt.IPv6 || opt.SetNonUnicode || opt.RepairServices || opt.Repair || runDefenderRepairAndScanFirst);
                 string enDone = string.Format("All selected tasks completed successfully!\r\n\r\nOK: {0}  |  WARN: {1}  |  FAIL: {2}  |  SKIP: {3}", cOk, cWarn, cFail, cSkip);

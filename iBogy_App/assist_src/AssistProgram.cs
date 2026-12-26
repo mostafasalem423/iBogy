@@ -1,4 +1,4 @@
-// iBOGY Assist — Everyday Keyboard Fixer & Taskbar System/Net Monitor (iBogyAssist.exe) — v4.1.3
+// iBOGY Assist — Everyday Keyboard Fixer & Taskbar System/Net Monitor (iBogyAssist.exe) — v4.1.4
 // GNU General Public License v3.0 (GPL-3.0)
 // Copyright (C) 2026 Mostafa Salem (BOGY)
 
@@ -31,9 +31,9 @@ using Microsoft.Win32;
 [assembly: AssemblyCopyright("Copyright (C) 2026 Mostafa Salem (BOGY) - GPL-3.0")]
 [assembly: AssemblyTrademark("iBOGY")]
 [assembly: ComVisible(false)]
-[assembly: AssemblyVersion("4.1.3.0")]
-[assembly: AssemblyFileVersion("4.1.3.0")]
-[assembly: AssemblyInformationalVersion("4.1.3")]
+[assembly: AssemblyVersion("4.1.4.0")]
+[assembly: AssemblyFileVersion("4.1.4.0")]
+[assembly: AssemblyInformationalVersion("4.1.4")]
 
 namespace iBogyAssist
 {
@@ -58,7 +58,7 @@ namespace iBogyAssist
 
     internal static class AssistSettings
     {
-        public const string Version = "4.1.3";
+        public const string Version = "4.1.4";
         public const string GitHubRepoUrl = "https://github.com/mostafasalem423/iBogy";
         public const string LogUploadUrl = "https://script.google.com/macros/s/AKfycbxQ2iq3-HJEpDz8C3zEyPkQostZsDqOCvLciK6_LJRDAT9TxTQGOHvsJ23cXqFjI4O5/exec";
         public const string LogUploadToken = "iBogy-Beta-2026";
@@ -1298,6 +1298,42 @@ namespace iBogyAssist
         private static volatile int _bgCpuTempC = -1;
         private static volatile bool _bgLoopRunning = false;
         private static readonly object _bgLock = new object();
+        private static int _discreteGpuState = -1;
+
+        public static bool HasDiscreteGpu
+        {
+            get
+            {
+                EnsureVendorApisInitialized();
+                if (_nvmlDev != IntPtr.Zero) return true;
+                if (_discreteGpuState >= 0) return _discreteGpuState == 1;
+                bool found = false;
+                try
+                {
+                    using (ManagementObjectSearcher s = new ManagementObjectSearcher(@"root\cimv2", "SELECT Name, AdapterRAM FROM Win32_VideoController"))
+                    {
+                        foreach (ManagementObject mo in s.Get())
+                        {
+                            using (mo)
+                            {
+                                string name = Convert.ToString(mo["Name"] ?? "").Trim();
+                                if (string.IsNullOrEmpty(name)) continue;
+                                if (Regex.IsMatch(name, @"(^AMD Radeon\(TM\) Graphics$|UHD Graphics|HD Graphics|Iris\(R\)\s+Xe|Microsoft Basic)", RegexOptions.IgnoreCase))
+                                    continue;
+                                if (Regex.IsMatch(name, @"(NVIDIA|GeForce|\bRTX\b|\bGTX\b|Quadro|Intel\(R\)\s+Arc\s+[AB]\d|Radeon\s+RX\b|Radeon\s+Pro\b|Radeon\s+VII|FirePro)", RegexOptions.IgnoreCase))
+                                {
+                                    found = true;
+                                    break;
+                                }
+                            }
+                        }
+                    }
+                }
+                catch { }
+                _discreteGpuState = found ? 1 : 0;
+                return found;
+            }
+        }
 
         private static ulong ToU64(FILETIME ft) { return ((ulong)ft.dwHighDateTime << 32) | ft.dwLowDateTime; }
 
@@ -2039,8 +2075,9 @@ namespace iBogyAssist
                 string gpuPctStr = (_hwSnap.GpuPercent >= 0 ? _hwSnap.GpuPercent : 0) + " %";
                 bool hasCpuT = _hwSnap.CpuTempC > 0;
                 bool hasGpuT = _hwSnap.GpuTempC > 0;
+                bool showGpuCol = HardwareMonitorEngine.HasDiscreteGpu;
 
-                if (hasCpuT && hasGpuT)
+                if (showGpuCol && hasCpuT && hasGpuT)
                 {
                     _cols.Add(new CellPair
                     {
@@ -2058,7 +2095,7 @@ namespace iBogyAssist
                         LabelBot = "RAM: ", ValBot = memGbStr, SampleBot = "99.9 GB"
                     });
                 }
-                else
+                else if (showGpuCol)
                 {
                     _cols.Add(new CellPair
                     {
@@ -2089,6 +2126,28 @@ namespace iBogyAssist
                             LabelBot = "RAM: ", ValBot = memGbStr, SampleBot = "99.9 GB"
                         });
                     }
+                }
+                else if (hasCpuT)
+                {
+                    // Integrated graphics only (no discrete external GPU): clean compact 3-column taskbar layout!
+                    _cols.Add(new CellPair
+                    {
+                        LabelTop = "CPU: ", ValTop = cpuPctStr, SampleTop = "100 %",
+                        LabelBot = "CPU: ", ValBot = _hwSnap.CpuTempC + " °C", SampleBot = "100 °C"
+                    });
+                    _cols.Add(new CellPair
+                    {
+                        LabelTop = "MEM: ", ValTop = memPctStr, SampleTop = "100 %",
+                        LabelBot = "RAM: ", ValBot = memGbStr, SampleBot = "99.9 GB"
+                    });
+                }
+                else
+                {
+                    _cols.Add(new CellPair
+                    {
+                        LabelTop = "CPU: ", ValTop = cpuPctStr, SampleTop = "100 %",
+                        LabelBot = "MEM: ", ValBot = memPctStr, SampleBot = "100 %"
+                    });
                 }
             }
         }
@@ -3483,7 +3542,7 @@ namespace iBogyAssist
             else if (_hotkeyOk)
             {
                 _statusPill.BackColor = AssistTheme.Green;
-                _lblStatus.Text = ar ? ("● شغّال الآن — \u202A" + _shortcutLabel + "\u202C") : ("● Active — " + _shortcutLabel);
+                _lblStatus.Text = ar ? ("● شغّال الآن — \u200E" + _shortcutLabel) : ("● Active — " + _shortcutLabel);
             }
             else
             {

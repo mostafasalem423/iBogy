@@ -52,7 +52,6 @@ echo ========================================================
     "%~dp0src\WallpaperDialog.cs" ^
     "%~dp0src\ExclusionsDialog.cs" ^
     "%~dp0src\ActivationDialog.cs" ^
-    "%~dp0src\PrivateVaultDialog.cs" ^
     "%~dp0src\UpdateAppsDialog.cs" ^
     "%~dp0src\StartupManagerDialog.cs" ^
     "%~dp0src\SafeRestartDialog.cs" ^

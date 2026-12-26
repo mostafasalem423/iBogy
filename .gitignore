@@ -27,6 +27,7 @@ rarreg.key
 *.key
 iBogy.config.json
 manifest.json
+*.ini
 *.log
 *.part
 
