@@ -310,9 +310,15 @@ namespace iBogy
             return false;
         }
 
+        private bool IsAlive()
+        {
+            return !IsDisposed && !Disposing;
+        }
+
         private void SetBusy(bool busy)
         {
             _busy = busy;
+            if (!IsAlive()) return;
             _btnRestoreAll.Enabled = !busy && HasRemovedSafeApps();
             _btnRestoreAll.BackColor = _btnRestoreAll.Enabled ? _cGreen : _cSlate;
             _btnCleanDangerous.Enabled = !busy && HasActiveDangerousItems();
@@ -335,18 +341,23 @@ namespace iBogy
 
         public async Task ReloadListAsync()
         {
-            if (_busy) return;
+            if (_busy || !IsAlive()) return;
             SetBusy(true);
             try
             {
                 _lblSummary.Text = _ar ? "جاري فحص الاستثناءات الحالية وأرشيف الاستثناءات المحذوفة..." : "Querying live Windows Defender exclusions and saved removed archive...";
-                _items = await Task.Run(() => SystemTasks.GetCombinedDefenderExclusionsViewAsync());
+                List<SystemTasks.DefenderExclusionRecord> loaded = await Task.Run(() => SystemTasks.GetCombinedDefenderExclusionsViewAsync());
+                if (!IsAlive()) return;
+                _items = loaded;
                 if (!_initializedTab)
                 {
                     _activeFilter = (_preferRemovedTab || HasAnyRemoved()) ? 0 : 1;
                     _initializedTab = true;
                 }
                 RenderItems();
+            }
+            catch (ObjectDisposedException)
+            {
             }
             finally
             {
@@ -621,7 +632,10 @@ namespace iBogy
                     if (r.Status != "Removed" && r.IsDangerous) toRem.Add(r);
 
                 Tuple<int, int> res = await Task.Run(() => SystemTasks.RemoveDefenderExclusionsBatchAsync(toRem, _logger));
-                _items = await Task.Run(() => SystemTasks.GetCombinedDefenderExclusionsViewAsync());
+                if (!IsAlive()) return;
+                List<SystemTasks.DefenderExclusionRecord> refreshed = await Task.Run(() => SystemTasks.GetCombinedDefenderExclusionsViewAsync());
+                if (!IsAlive()) return;
+                _items = refreshed;
                 RenderItems();
                 string msg = _ar
                     ? string.Format("تم حذف {0} استثناء ضار بنجاح مع الحفاظ على استثناءات البرامج والألعاب.", res.Item1)
@@ -652,7 +666,10 @@ namespace iBogy
             try
             {
                 Tuple<int, int> res = await Task.Run(() => SystemTasks.RestoreDefenderExclusionsBatchAsync(safeRemoved, _logger));
-                _items = await Task.Run(() => SystemTasks.GetCombinedDefenderExclusionsViewAsync());
+                if (!IsAlive()) return;
+                List<SystemTasks.DefenderExclusionRecord> refreshed = await Task.Run(() => SystemTasks.GetCombinedDefenderExclusionsViewAsync());
+                if (!IsAlive()) return;
+                _items = refreshed;
                 RenderItems();
 
                 string msg = _ar

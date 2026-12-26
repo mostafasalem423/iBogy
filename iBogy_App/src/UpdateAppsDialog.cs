@@ -188,9 +188,15 @@ namespace iBogy
             return b;
         }
 
+        private bool IsAlive()
+        {
+            return !IsDisposed && !Disposing;
+        }
+
         private void SetBusy(bool busy)
         {
             _busy = busy;
+            if (!IsAlive()) return;
             _btnUpdate.Enabled = !busy;
             _btnRefresh.Enabled = !busy;
             _btnAll.Enabled = !busy;
@@ -201,7 +207,7 @@ namespace iBogy
 
         private async Task LoadUpgradesAsync()
         {
-            if (_busy) return;
+            if (_busy || !IsAlive()) return;
             SetBusy(true);
             _lv.Items.Clear();
             _items.Clear();
@@ -213,6 +219,7 @@ namespace iBogy
                 string wg = NativeHelpers.GetWingetPath();
                 if (string.IsNullOrEmpty(wg))
                 {
+                    if (!IsAlive()) return;
                     _bar.Style = ProgressBarStyle.Continuous;
                     _bar.Value = 0;
                     _lblStatus.Text = _ar ? "أداة winget غير متاحة على هذا الجهاز." : "winget is not available on this PC.";
@@ -220,6 +227,7 @@ namespace iBogy
                 }
 
                 ProcResult r = await NativeHelpers.RunProcessAsync(wg, "upgrade --accept-source-agreements --disable-interactivity", 90, null, null, true);
+                if (!IsAlive()) return;
                 List<AppUpgradeItem> parsed = ParseWingetUpgradeTable(r.StdOut ?? "");
                 _items.AddRange(parsed);
 
@@ -244,9 +252,10 @@ namespace iBogy
                 finally
                 {
                     _loadingItems = false;
-                    _lv.EndUpdate();
+                    if (IsAlive()) _lv.EndUpdate();
                 }
 
+                if (!IsAlive()) return;
                 _bar.Style = ProgressBarStyle.Continuous;
                 _bar.Value = 0;
                 _lblStatus.Text = _items.Count == 0
@@ -255,11 +264,17 @@ namespace iBogy
                         ? ("تم العثور على " + _items.Count + " تحديث متاح. راجع الاختيارات ثم اضغط تحديث المحدد.")
                         : ("Found " + _items.Count + " available update(s). Review selections, then click Update Selected."));
             }
+            catch (ObjectDisposedException)
+            {
+            }
             catch (Exception ex)
             {
-                _bar.Style = ProgressBarStyle.Continuous;
-                _bar.Value = 0;
-                _lblStatus.Text = ex.Message;
+                if (IsAlive())
+                {
+                    _bar.Style = ProgressBarStyle.Continuous;
+                    _bar.Value = 0;
+                    _lblStatus.Text = ex.Message;
+                }
             }
             finally
             {
@@ -356,6 +371,7 @@ namespace iBogy
 
                     string args = string.Format("upgrade --id \"{0}\" -e --silent --accept-package-agreements --accept-source-agreements --disable-interactivity", u.Id);
                     ProcResult r = await NativeHelpers.RunProcessAsync(wg, args, 600, null, null, true);
+                    if (!IsAlive()) return;
 
                     if (r.ExitCode == 0)
                     {
@@ -379,6 +395,7 @@ namespace iBogy
                     _bar.Value = (int)Math.Round(((i + 1) * 100.0) / selectedRows.Count);
                 }
 
+                if (!IsAlive()) return;
                 _lblStatus.Text = _ar
                     ? ("انتهى التحديث! نجح: " + ok + " | تعذّر: " + fail)
                     : ("Update complete! Succeeded: " + ok + " | Failed/Skipped: " + fail);
@@ -387,11 +404,14 @@ namespace iBogy
                         : ("Selective updates finished.\r\nSucceeded: " + ok + "\r\nFailed / Skipped: " + fail),
                     Text, MessageBoxButtons.OK, MessageBoxIcon.Information);
             }
+            catch (ObjectDisposedException)
+            {
+            }
             finally
             {
                 SetBusy(false);
             }
-            await LoadUpgradesAsync();
+            if (IsAlive()) await LoadUpgradesAsync();
         }
     }
 }

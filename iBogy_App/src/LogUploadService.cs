@@ -367,12 +367,13 @@ namespace iBogy
                     lblFb.ForeColor = cMuted;
                     lblFb.Text = ar ? "جارٍ إرسال التقرير..." : "Sending anonymous report...";
                     bool ok = await UploadBetaLogAsync(config, profile, logger, eventType, txtNote.Text);
+                    if (dlg.IsDisposed || dlg.Disposing) return;
                     if (ok)
                     {
                         lblFb.ForeColor = cMint;
                         lblFb.Text = ar ? "تم إرسال التقرير بنجاح. شكراً لك!" : "Report sent successfully. Thank you!";
                         await Task.Delay(1200);
-                        dlg.Close();
+                        if (!dlg.IsDisposed && !dlg.Disposing) dlg.Close();
                     }
                     else
                     {

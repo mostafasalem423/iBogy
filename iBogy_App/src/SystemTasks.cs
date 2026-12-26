@@ -2949,6 +2949,11 @@ if ($p) { Write-Output ('CUR:' + $p.Version) } else { Write-Output 'NONE' }
 
                 bool hasLocal = File.Exists(targetExe) && new FileInfo(targetExe).Length > 20480;
                 string localSha = hasLocal ? ComputeFileSha256Hex(targetExe) : "";
+                string localVer = "";
+                if (hasLocal)
+                {
+                    try { localVer = FileVersionInfo.GetVersionInfo(targetExe).FileVersion ?? ""; } catch { }
+                }
                 string remoteSha = "";
 
                 bool online = await WaitInternetAsync(hasLocal ? 3 : 6);
@@ -2956,6 +2961,20 @@ if ($p) { Write-Output ('CUR:' + $p.Version) } else { Write-Output 'NONE' }
                     remoteSha = await FetchRemoteSha256Async(shaUrl);
 
                 bool needDownload = !hasLocal || (!string.IsNullOrEmpty(remoteSha) && !string.Equals(localSha, remoteSha, StringComparison.OrdinalIgnoreCase));
+                if (needDownload && hasLocal && online && !string.IsNullOrWhiteSpace(localVer))
+                {
+                    try
+                    {
+                        UpdateCheckResult rel = await UpdateService.CheckForUpdateAsync(config, null);
+                        if (rel != null && rel.Success && !string.IsNullOrWhiteSpace(rel.LatestVersion)
+                            && UpdateService.CompareVersions(localVer, rel.LatestVersion) > 0)
+                        {
+                            needDownload = false;
+                            if (logger != null) logger.Info("Keeping newer local iBOGY Assist v" + localVer + " (latest release is v" + rel.LatestVersion + ").");
+                        }
+                    }
+                    catch { }
+                }
                 if (needDownload)
                 {
                     if (!online)
@@ -2997,7 +3016,16 @@ if ($p) { Write-Output ('CUR:' + $p.Version) } else { Write-Output 'NONE' }
                         if (downloaded && File.Exists(tempNew) && HasPeHeader(tempNew))
                         {
                             string newSha = ComputeFileSha256Hex(tempNew);
-                            if (string.IsNullOrEmpty(remoteSha) || string.Equals(newSha, remoteSha, StringComparison.OrdinalIgnoreCase))
+                            string newVer = "";
+                            try { newVer = FileVersionInfo.GetVersionInfo(tempNew).FileVersion ?? ""; } catch { }
+                            bool wouldDowngrade = hasLocal && !string.IsNullOrWhiteSpace(localVer) && !string.IsNullOrWhiteSpace(newVer)
+                                && UpdateService.CompareVersions(localVer, newVer) > 0;
+                            if (wouldDowngrade)
+                            {
+                                try { if (File.Exists(tempNew)) File.Delete(tempNew); } catch { }
+                                if (logger != null) logger.Info("Skipped older iBOGY Assist download (v" + newVer + " < local v" + localVer + ").");
+                            }
+                            else if (string.IsNullOrEmpty(remoteSha) || string.Equals(newSha, remoteSha, StringComparison.OrdinalIgnoreCase))
                             {
                                 StopRunningAssistProcesses();
                                 bool replaced = false;

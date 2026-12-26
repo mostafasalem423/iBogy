@@ -69,6 +69,12 @@ namespace iBogy
         private bool _suppressItemCheck = false;
         private bool _busy = false;
         private bool _loadingItems = false;
+        private bool _closed = false;
+
+        private bool IsAlive()
+        {
+            return !_closed && !IsDisposed && !Disposing;
+        }
 
         private TextBox _txtSearch;
         private ListView _lv;
@@ -107,7 +113,7 @@ namespace iBogy
             RightToLeftLayout = _ar;
 
             BuildUi();
-            FormClosed += (s, e) => { try { if (_imgList != null) _imgList.Dispose(); } catch { } };
+            FormClosed += (s, e) => { _closed = true; try { if (_imgList != null) _imgList.Dispose(); } catch { } };
             Shown += async (s, e) => await LoadAppsAsync();
         }
 
@@ -464,6 +470,7 @@ namespace iBogy
 
         private async Task LoadAppsAsync()
         {
+            if (!IsAlive()) return;
             _busy = true;
             _txtSearch.ReadOnly = true;
             _txtSearch.BackColor = _cCard;
@@ -472,36 +479,60 @@ namespace iBogy
             _btnClearAll.Enabled = false;
             try
             {
-                _allItems = await SystemTasks.GetInstalledRemovableAppsAsync();
+                List<SystemTasks.InstalledBloatItem> scanned = await SystemTasks.GetInstalledRemovableAppsAsync();
+                if (!IsAlive() || _imgList == null) return;
+                _allItems = scanned;
                 _checkedKeys.Clear();
                 foreach (SystemTasks.InstalledBloatItem it in _allItems)
                 {
+                    if (!IsAlive() || _imgList == null) return;
                     if (it.RecommendedRemove) _checkedKeys.Add(it.PackageName);
                     if (!_imgList.Images.ContainsKey(it.PackageName))
                     {
                         Bitmap iconBmp = ExtractAppIconBitmap(it, _cCard);
+                        if (!IsAlive() || _imgList == null)
+                        {
+                            iconBmp.Dispose();
+                            return;
+                        }
                         _imgList.Images.Add(it.PackageName, iconBmp);
                     }
                 }
+                if (!IsAlive()) return;
                 PopulateList();
-                _lblStatus.Text = T(string.Format("Found {0} removable Windows apps.", _allItems.Count),
-                                    string.Format("تم العثور على {0} تطبيقاً قابلاً للإدارة.", _allItems.Count));
+                if (IsAlive() && _lblStatus != null && !_lblStatus.IsDisposed)
+                {
+                    _lblStatus.Text = T(string.Format("Found {0} removable Windows apps.", _allItems.Count),
+                                        string.Format("تم العثور على {0} تطبيقاً قابلاً للإدارة.", _allItems.Count));
+                }
+            }
+            catch (ObjectDisposedException)
+            {
             }
             catch (Exception ex)
             {
-                _lblStatus.Text = T("Error scanning apps: ", "خطأ أثناء الفحص: ") + ex.Message;
+                if (IsAlive() && _lblStatus != null && !_lblStatus.IsDisposed)
+                    _lblStatus.Text = T("Error scanning apps: ", "خطأ أثناء الفحص: ") + ex.Message;
             }
             finally
             {
                 _busy = false;
-                _txtSearch.ReadOnly = false;
-                _btnSelectRec.Enabled = true;
-                _btnClearAll.Enabled = true;
+                if (IsAlive() && _txtSearch != null && !_txtSearch.IsDisposed)
+                {
+                    try
+                    {
+                        _txtSearch.ReadOnly = false;
+                        if (_btnSelectRec != null && !_btnSelectRec.IsDisposed) _btnSelectRec.Enabled = true;
+                        if (_btnClearAll != null && !_btnClearAll.IsDisposed) _btnClearAll.Enabled = true;
+                    }
+                    catch (ObjectDisposedException) { }
+                }
             }
         }
 
         private void PopulateList()
         {
+            if (!IsAlive() || _txtSearch == null || _txtSearch.IsDisposed || _lv == null || _lv.IsDisposed || _imgList == null) return;
             string q = (_txtSearch.Text ?? "").Trim();
             _suppressItemCheck = true;
             _loadingItems = true;
@@ -550,6 +581,7 @@ namespace iBogy
 
         private void UpdateCountLabel()
         {
+            if (!IsAlive() || _lblCount == null || _lblCount.IsDisposed || _btnRemove == null || _btnRemove.IsDisposed) return;
             int cnt = _checkedKeys.Count;
             _lblCount.Text = T(string.Format("Selected: {0} app(s)", cnt), string.Format("المحدد: {0} برنامج", cnt));
             _btnRemove.Enabled = (cnt > 0);

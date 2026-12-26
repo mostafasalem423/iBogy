@@ -496,8 +496,14 @@ namespace iBogy
             return b;
         }
 
+        private bool IsAlive()
+        {
+            return !IsDisposed && !Disposing;
+        }
+
         private void ResetProgressBars(string dlText, string instText)
         {
+            if (!IsAlive()) return;
             _pbDownload.Style = ProgressBarStyle.Continuous;
             _pbDownload.Value = 0;
             _lblDlPct.Text = "0%";
@@ -516,6 +522,7 @@ namespace iBogy
         private void SetBusy(bool busy, string instStatus)
         {
             _busy = busy;
+            if (!IsAlive()) return;
             _btnSelAll.Enabled = !busy;
             _btnSelClear.Enabled = !busy;
             _btnSelSigned.Enabled = !busy;
@@ -595,6 +602,7 @@ namespace iBogy
                     SystemTasks.DriverSigStatus sigSt = await SystemTasks.CheckDriverSignatureStatusAsync();
                     return Tuple.Create(list, sigSt != null && sigSt.IsDisabledActive);
                 });
+                if (!IsAlive()) return;
                 _items = scan.Item1;
                 _sigDisabledNow = scan.Item2;
                 RenderList();
@@ -864,6 +872,7 @@ namespace iBogy
             try
             {
                 int fixes = await Task.Run(() => SystemTasks.RepairMtpConnectionAsync(_logger));
+                if (!IsAlive()) return;
                 _pbInstall.Style = ProgressBarStyle.Continuous;
                 _pbInstall.Value = 100;
                 _lblInstPct.Text = "100%";
@@ -883,12 +892,15 @@ namespace iBogy
                 else
                     MessageBox.Show(msgEn, "Fix MTP Complete", MessageBoxButtons.OK, MessageBoxIcon.Information);
             }
+            catch (ObjectDisposedException)
+            {
+            }
             catch (Exception ex)
             {
                 if (_logger != null) _logger.Warn("Fix MTP error: " + ex.Message);
                 SetBusy(false, "");
             }
-            await RefreshScanAsync();
+            if (IsAlive()) await RefreshScanAsync();
         }
 
         private async Task FixSingleAsync(SystemTasks.MobileDriverHealthItem item)
@@ -903,8 +915,12 @@ namespace iBogy
                 bool forceReinstall = (item.State == "OK");
                 // Single-row button keeps interactive setup wizard (silentMode: false)
                 await Task.Run(() => SystemTasks.RepairMobileDriversAsync(new List<string> { item.Key }, _localDriversDir, _cfg, _logger, forceReinstall, false));
+                if (!IsAlive()) return;
                 _pbInstall.Value = 100;
                 _lblInstPct.Text = "100%";
+            }
+            catch (ObjectDisposedException)
+            {
             }
             catch (Exception ex)
             {
@@ -914,7 +930,7 @@ namespace iBogy
             {
                 SetBusy(false, "");
             }
-            await RefreshScanAsync();
+            if (IsAlive()) await RefreshScanAsync();
         }
 
         private async Task ForceInstallSelectedAsync()
@@ -932,10 +948,12 @@ namespace iBogy
             try
             {
                 int done = await Task.Run(() => SystemTasks.RepairMobileDriversAsync(keys, _localDriversDir, _cfg, _logger, true, true));
+                if (!IsAlive()) return;
                 _pbInstall.Value = 100;
                 _lblInstPct.Text = "100%";
                 SetBusy(false, "");
                 await RefreshScanAsync();
+                if (!IsAlive()) return;
 
                 string msgEn = string.Format("Silent Force Install finished for {0} / {1} selected item(s)!", done, keys.Count);
                 string msgAr = string.Format("تم التثبيت الإجباري الصامت بنجاح لـ {0} من أصل {1} تعريف محدد!", done, keys.Count);
@@ -990,10 +1008,12 @@ namespace iBogy
             try
             {
                 int done = await Task.Run(() => SystemTasks.RepairMobileDriversAsync(keys, _localDriversDir, _cfg, _logger, false, true));
+                if (!IsAlive()) return;
                 _pbInstall.Value = 100;
                 _lblInstPct.Text = "100%";
                 SetBusy(false, "");
                 await RefreshScanAsync();
+                if (!IsAlive()) return;
 
                 int stillBad = 0;
                 foreach (SystemTasks.MobileDriverHealthItem it in _items)

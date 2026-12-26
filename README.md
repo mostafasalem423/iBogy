@@ -6,7 +6,7 @@
   <img src="iBogy_App/assets/logo_dark_hd.png" alt="iBOGY Logo" width="280" />
 </picture>
 
-# iBOGY Optimizer & Mobile Tech Toolkit (`4.2.0`)
+# iBOGY Optimizer & Mobile Tech Toolkit (`4.2.1`)
 
 **Portable Windows 10 / 11 Optimizer, Safe Windows Debloater, Virus Rescue & DLL Repair Utility, and Mobile Software Drivers Toolkit — by `Mostafa Salem (BOGY)`**
 
@@ -23,7 +23,7 @@
 
 ## Overview
 
-**iBOGY (`iBogy.exe`)** is a lightweight (~1,261 KB), standalone, portable C# WinForms desktop utility for **Windows 10** (including **LTSC / IoT Enterprise LTSC** and lite/modded builds) and **Windows 11**. It runs directly with zero installation and relies only on the `.NET Framework 4.x` already built into Windows.
+**iBOGY (`iBogy.exe`)** is a lightweight (~1,264 KB), standalone, portable C# WinForms desktop utility for **Windows 10** (including **LTSC / IoT Enterprise LTSC** and lite/modded builds) and **Windows 11**. It runs directly with zero installation and relies only on the `.NET Framework 4.x` already built into Windows.
 
 Available on **GitHub (`iBogy GitHub`: `mostafasalem423/iBogy`)** with its companion tray app (**`iBOGY Assist`** — `iBogyAssist.exe`), **iBOGY** (also searched as **`iBogy`**) helps everyday users, PC repair techs, and mobile servicing workshops fix Windows without formatting, rescue virus-damaged PCs, repair missing DLLs, and install mobile phone software drivers.
 
@@ -31,11 +31,11 @@ Designed for both everyday Windows post-install setup and mobile phone servicing
 
 > **Emergency / Safe Mode Fallback (`iBogy_Emergency_Repair.bat`):** If you encounter a severely damaged PC where Windows' built-in `.NET Framework 4.x` itself is broken or you are booting into **offline Safe Mode (no Wi-Fi)**, download [`iBogy_Emergency_Repair.bat`](https://github.com/mostafasalem423/iBogy/releases/latest/download/iBogy_Emergency_Repair.bat) (source in [`iBogy_App/iBogy_Emergency_Repair.bat`](iBogy_App/iBogy_Emergency_Repair.bat)) and run it first — it automatically detects Safe Mode and Online/Offline status, unlocks malware policies, repairs `.NET` & core Windows files locally (`SFC` / offline `DISM` + local `Installers\` fallback), and hands off to `iBogy.exe`.
 
-> **Licensing & Cost:** `iBOGY 4.2.0` is free and open-source under the **GNU General Public License v3.0 (`GPL-3.0`)** — `Copyright (C) 2026 Mostafa Salem (BOGY)`, with no ads or paid locks. Optional donation options are provided inside the app and website for anyone who wishes to support ongoing updates. All supported apps, runtimes, and drivers are installed from their official upstream sources or designated local/cloud installers.
+> **Licensing & Cost:** `iBOGY 4.2.1` is free and open-source under the **GNU General Public License v3.0 (`GPL-3.0`)** — `Copyright (C) 2026 Mostafa Salem (BOGY)`, with no ads or paid locks. Optional donation options are provided inside the app and website for anyone who wishes to support ongoing updates. All supported apps, runtimes, and drivers are installed from their official upstream sources or designated local/cloud installers.
 
 ---
 
-## Screenshots (`v4.2.0` — Clean 3-Tab Interface)
+## Screenshots (`v4.2.1` — Clean 3-Tab Interface)
 
 ### English UI (Dark Mode)
 | Windows Setup & Optimizer (Tab 1) | Manual Tools & Repair (Tab 2) | Mobile Software Technicians (Tab 3) |
@@ -154,7 +154,7 @@ The standalone binaries (`iBogy.exe` and `iBogyAssist.exe`) are built directly t
 
 ## نبذة سريعة بالعربية (iBOGY / iBogy — تصليح ويندوز بدون فورمات، إنقاذ من الفيروسات وتعريفات صيانة الموبايل)
 
-**`iBOGY` (`iBogy` — `4.2.0`)** هي أداة محمولة مجانية (~1,261 كيلوبايت، بدون تثبيت) مفتوحة المصدر على **`GitHub` (`iBogy GitHub`)** بواجهة منظمة من **3 تبويبات** لتجهيز وتصليح **ويندوز 10 وويندوز 11 بدون فورمات**، مع تفعيل فوري لقائمة كليك يمين الكلاسيكية (ريستارت نظيف لـ `Explorer`)، وتحويل DNS إلى **Google DNS (`8.8.8.8` / `8.8.4.4`) على جميع الشبكات الحالية والمستقبلية**، وتثبيت **كل البرامج الأساسية أونلاين** (`Chrome`، `WinRAR`، `7-Zip`، `VLC`، `IDM`، `UltraViewer`، `MSXML 4 & 6`، `MySQL Connector/ODBC 5.1 + Latest`، `DirectX` الأصلي، `.NET 5–10 x64/x86`، `VSTO`، `Visual C++ AIO` مباشرة من `abbodi1406/vcredist`، وكوديك `HEVC` الذكي) مع اكتشاف تلقائي لمجلد الفلاشة `Installers\` وخيار توفير المساحة بعد التثبيت (مع حماية الفلاشات والأقراص الأخرى)، وأدوات المطورين (`.NET SDK 10/11`، `Git`، `GitHub CLI`، `Python`، `Java`، `Node.js`، `ADB`)، وأداة **`iBOGY Assist` (`iBogyAssist.exe` — تصحيح الكلام المعكوس `Ctrl + ذ` + دعم كامل لشاشات `4K` وتكبير `100%–300%` + عداد سرعة الإنترنت في شريط المهام بخط `Segoe UI 9pt` واضح ومراقب اختياري لاستهلاك وحرارة المعالج والرام وكارت الشاشة الخارجي إن وجد بدون تعريفات نواة أو استثناءات أنتي فيروس + إبلاغ فني مجهول بموافقة المستخدم ومعاينة التقرير)**، و**تحديث البرامج المثبتة اختيارياً** (مع تحذير حماية البرامج المفعّلة)، و**إدارة برامج بداية التشغيل**، وإصلاح جذري لزر **`Fix MTP` (حل مشكلة MTP)**، وحذف الزوائد التفاعلي بـ**الأسماء الحقيقية وأيقونات البرامج الملونة** (`Deep Clean`)، ووضع **إنقاذ الويندوز من الفيروسات وإصلاح ملفات `DLL`**، وفحص دقيق لتعريفات صيانة الموبايل (`14 Signed + 10 Unsigned`) وزر **تابلت المدرسة (`School Tablet`)**.
+**`iBOGY` (`iBogy` — `4.2.1`)** هي أداة محمولة مجانية (~1,264 كيلوبايت، بدون تثبيت) مفتوحة المصدر على **`GitHub` (`iBogy GitHub`)** بواجهة منظمة من **3 تبويبات** لتجهيز وتصليح **ويندوز 10 وويندوز 11 بدون فورمات**، مع تفعيل فوري لقائمة كليك يمين الكلاسيكية (ريستارت نظيف لـ `Explorer`)، وتحويل DNS إلى **Google DNS (`8.8.8.8` / `8.8.4.4`) على جميع الشبكات الحالية والمستقبلية**، وتثبيت **كل البرامج الأساسية أونلاين** (`Chrome`، `WinRAR`، `7-Zip`، `VLC`، `IDM`، `UltraViewer`، `MSXML 4 & 6`، `MySQL Connector/ODBC 5.1 + Latest`، `DirectX` الأصلي، `.NET 5–10 x64/x86`، `VSTO`، `Visual C++ AIO` مباشرة من `abbodi1406/vcredist`، وكوديك `HEVC` الذكي) مع اكتشاف تلقائي لمجلد الفلاشة `Installers\` وخيار توفير المساحة بعد التثبيت (مع حماية الفلاشات والأقراص الأخرى)، وأدوات المطورين (`.NET SDK 10/11`، `Git`، `GitHub CLI`، `Python`، `Java`، `Node.js`، `ADB`)، وأداة **`iBOGY Assist` (`iBogyAssist.exe` — تصحيح الكلام المعكوس `Ctrl + ذ` + دعم كامل لشاشات `4K` وتكبير `100%–300%` + عداد سرعة الإنترنت في شريط المهام بخط `Segoe UI 9pt` واضح ومراقب اختياري لاستهلاك وحرارة المعالج والرام وكارت الشاشة الخارجي إن وجد بدون تعريفات نواة أو استثناءات أنتي فيروس + إبلاغ فني مجهول بموافقة المستخدم ومعاينة التقرير)**، و**تحديث البرامج المثبتة اختيارياً** (مع تحذير حماية البرامج المفعّلة)، و**إدارة برامج بداية التشغيل**، وإصلاح جذري لزر **`Fix MTP` (حل مشكلة MTP)**، وحذف الزوائد التفاعلي بـ**الأسماء الحقيقية وأيقونات البرامج الملونة** (`Deep Clean`)، ووضع **إنقاذ الويندوز من الفيروسات وإصلاح ملفات `DLL`**، وفحص دقيق لتعريفات صيانة الموبايل (`14 Signed + 10 Unsigned`) وزر **تابلت المدرسة (`School Tablet`)**.
 
 * **التحميل الجاهز:** حمّل آخر إصدار من ملف `iBogy.exe` مباشرة من قسم **Releases** في هذه الصفحة وتأكد من بصمة `SHA-256`.
 * **الإبلاغ عن الأخطاء:** في حالة وجود مشكلة تقنية، افتح تقريراً جديداً في قسم **Issues** مع إرفاق السطور المتعلقة بالمشكلة من ملف التقرير داخل مجلد `Logs\`.

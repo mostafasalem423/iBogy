@@ -1,4 +1,4 @@
-// iBOGY Assist — Everyday Keyboard Fixer & Taskbar System/Net Monitor (iBogyAssist.exe) — v4.2.0
+// iBOGY Assist — Everyday Keyboard Fixer & Taskbar System/Net Monitor (iBogyAssist.exe) — v4.2.1
 // GNU General Public License v3.0 (GPL-3.0)
 // Copyright (C) 2026 Mostafa Salem (BOGY)
 
@@ -31,9 +31,9 @@ using Microsoft.Win32;
 [assembly: AssemblyCopyright("Copyright (C) 2026 Mostafa Salem (BOGY) - GPL-3.0")]
 [assembly: AssemblyTrademark("iBOGY")]
 [assembly: ComVisible(false)]
-[assembly: AssemblyVersion("4.2.0.0")]
-[assembly: AssemblyFileVersion("4.2.0.0")]
-[assembly: AssemblyInformationalVersion("4.2.0")]
+[assembly: AssemblyVersion("4.2.1.0")]
+[assembly: AssemblyFileVersion("4.2.1.0")]
+[assembly: AssemblyInformationalVersion("4.2.1")]
 
 namespace iBogyAssist
 {
@@ -58,7 +58,7 @@ namespace iBogyAssist
 
     internal static class AssistSettings
     {
-        public const string Version = "4.2.0";
+        public const string Version = "4.2.1";
         public const string GitHubRepoUrl = "https://github.com/mostafasalem423/iBogy";
         public const string LogUploadUrl = "https://script.google.com/macros/s/AKfycbxQ2iq3-HJEpDz8C3zEyPkQostZsDqOCvLciK6_LJRDAT9TxTQGOHvsJ23cXqFjI4O5/exec";
         public const string LogUploadToken = "iBogy-Beta-2026";
@@ -636,7 +636,9 @@ namespace iBogyAssist
 
             string localSha = ComputeFileSha256(Application.ExecutablePath);
             bool newerVer = !string.IsNullOrWhiteSpace(latestTag) && IsVersionNewer(latestTag, AssistSettings.Version);
-            bool newerSha = !string.IsNullOrWhiteSpace(remoteSha) && !string.IsNullOrWhiteSpace(localSha)
+            bool remoteIsOlder = !string.IsNullOrWhiteSpace(latestTag) && IsVersionNewer(AssistSettings.Version, latestTag);
+            bool sameTagNewerSha = !remoteIsOlder && !newerVer && !string.IsNullOrWhiteSpace(latestTag)
+                && !string.IsNullOrWhiteSpace(remoteSha) && !string.IsNullOrWhiteSpace(localSha)
                 && !string.Equals(remoteSha, localSha, StringComparison.OrdinalIgnoreCase);
 
             info.Success = true;
@@ -644,7 +646,7 @@ namespace iBogyAssist
             info.RemoteSha256 = remoteSha;
             info.DownloadUrl = AssistSettings.GitHubRepoUrl + "/releases/latest/download/iBogyAssist.exe";
             info.ReleasePageUrl = AssistSettings.GitHubRepoUrl + "/releases/latest";
-            info.UpdateAvailable = newerVer || newerSha;
+            info.UpdateAvailable = !remoteIsOlder && (newerVer || sameTagNewerSha);
             return info;
         }
 
@@ -1021,12 +1023,13 @@ namespace iBogyAssist
             try
             {
                 bool ok = await AssistDiagnostics.SendReportAsync(_eventType, _txtNote.Text, _crashDetails);
+                if (IsDisposed || Disposing) return;
                 if (ok)
                 {
                     _lblFeedback.ForeColor = AssistTheme.Mint;
                     _lblFeedback.Text = _ar ? "تم إرسال التقرير بنجاح. شكراً لمساعدتك!" : "Report sent successfully. Thank you!";
                     await Task.Delay(1200);
-                    Close();
+                    if (!IsDisposed && !Disposing) Close();
                 }
                 else
                 {
@@ -3525,6 +3528,7 @@ namespace iBogyAssist
             try
             {
                 AssistDiagnostics.AssistUpdateInfo info = await AssistDiagnostics.CheckUpdateStatusAsync();
+                if (IsDisposed || Disposing) return;
                 if (!info.Success)
                 {
                     if (!silent)
@@ -3562,6 +3566,7 @@ namespace iBogyAssist
                         string dir = Path.GetDirectoryName(curExe) ?? Environment.CurrentDirectory;
                         string tempUpdateExe = Path.Combine(dir, "iBogyAssist_update.exe");
                         bool ok = await AssistDiagnostics.DownloadVerifiedUpdateAsync(info.DownloadUrl, info.RemoteSha256, tempUpdateExe);
+                        if (IsDisposed || Disposing) return;
                         if (!ok)
                         {
                             DialogResult openWeb = MessageBox.Show(
@@ -4665,6 +4670,11 @@ namespace iBogyAssist
             if (!colsAlert[0].AlertTop || !colsAlert[0].AlertBot || !colsAlert[1].AlertTop)
             { Console.WriteLine("FAIL [alert_active]"); failed++; }
             else Console.WriteLine("PASS [alert_active]: >85 C CPU/GPU and sustained 100% disk highlight #FF6600");
+
+            // Anti-downgrade version check test
+            if (AssistDiagnostics.IsVersionNewer("v4.1.6", "4.2.1") || !AssistDiagnostics.IsVersionNewer("v4.2.1", "4.1.6") || AssistDiagnostics.IsVersionNewer("v4.2.1", "4.2.1"))
+            { Console.WriteLine("FAIL [anti_downgrade]"); failed++; }
+            else Console.WriteLine("PASS [anti_downgrade]: v4.1.6 is NOT newer than 4.2.1");
 
             return failed == 0 ? 0 : 1;
         }
