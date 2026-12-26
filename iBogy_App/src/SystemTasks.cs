@@ -3,12 +3,14 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.Globalization;
 using System.IO;
+using System.Runtime.InteropServices;
 using System.ServiceProcess;
 using System.Text;
 using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Web.Script.Serialization;
+using System.Xml;
 using Microsoft.Win32;
 
 namespace iBogy
@@ -1194,25 +1196,141 @@ Write-Output ('SUMMARY:' + $rA + ',' + $rP)
             public string DisplayName = "";
             public string PackageName = "";
             public string PackageFullName = "";
+            public string PackageFamilyName = "";
+            public string InstallLocation = "";
+            public string ExeIconPath = "";
             public bool IsOneDrive = false;
             public bool IsProtected = false;
             public bool RecommendedRemove = false;
+        }
+
+        [ComImport, Guid("43826d1e-e718-42ee-bc55-a1e261c37bfe"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+        private interface IAppxShellItem
+        {
+            void BindToHandler(IntPtr pbc, [MarshalAs(UnmanagedType.LPStruct)] Guid bhid, [MarshalAs(UnmanagedType.LPStruct)] Guid riid, out IntPtr ppv);
+            void GetParent(out IAppxShellItem ppsi);
+            void GetDisplayName(uint sigdnName, [MarshalAs(UnmanagedType.LPWStr)] out string ppszName);
+            void GetAttributes(uint sfgaoMask, out uint psfgaoAttribs);
+            void Compare(IAppxShellItem psi, uint hint, out int piOrder);
+        }
+
+        [DllImport("shell32.dll", CharSet = CharSet.Unicode, PreserveSig = true)]
+        private static extern int SHCreateItemFromParsingName(string pszPath, IntPtr pbc, [MarshalAs(UnmanagedType.LPStruct)] Guid riid, out IAppxShellItem ppv);
+
+        [DllImport("shlwapi.dll", CharSet = CharSet.Unicode, ExactSpelling = true)]
+        private static extern int SHLoadIndirectString(string pszSource, StringBuilder pszOutBuf, int cchOutBuf, IntPtr ppvReserved);
+
+        internal static void ReadAppxManifestMeta(string installLoc, out string appId, out string mfDisp, out string mfLogo)
+        {
+            appId = ""; mfDisp = ""; mfLogo = "";
+            try
+            {
+                if (string.IsNullOrWhiteSpace(installLoc)) return;
+                string mf = Path.Combine(installLoc, "AppxManifest.xml");
+                if (!File.Exists(mf)) return;
+                XmlDocument doc = new XmlDocument();
+                doc.Load(mf);
+                XmlNodeList dn = doc.GetElementsByTagName("DisplayName");
+                if (dn.Count > 0) mfDisp = (dn[0].InnerText ?? "").Trim();
+                XmlNodeList lg = doc.GetElementsByTagName("Logo");
+                if (lg.Count > 0) mfLogo = (lg[0].InnerText ?? "").Trim();
+                XmlNodeList apps = doc.GetElementsByTagName("Application");
+                if (apps.Count > 0 && apps[0].Attributes != null && apps[0].Attributes["Id"] != null)
+                    appId = apps[0].Attributes["Id"].Value;
+            }
+            catch { }
+        }
+
+        private static string ResolveFriendlyAppxName(string pkgName, string pkgFull, string pkgFamily, string installLoc)
+        {
+            string appId, mfDisp, mfLogo;
+            ReadAppxManifestMeta(installLoc, out appId, out mfDisp, out mfLogo);
+
+            string disp = "";
+            if (!string.IsNullOrEmpty(appId) && !string.IsNullOrEmpty(pkgFamily))
+            {
+                try
+                {
+                    IAppxShellItem item;
+                    Guid iid = new Guid("43826d1e-e718-42ee-bc55-a1e261c37bfe");
+                    if (SHCreateItemFromParsingName(@"shell:AppsFolder\" + pkgFamily + "!" + appId, IntPtr.Zero, iid, out item) == 0 && item != null)
+                    {
+                        try { item.GetDisplayName(0, out disp); } catch { }
+                        try { Marshal.ReleaseComObject(item); } catch { }
+                    }
+                }
+                catch { }
+            }
+
+            if (string.IsNullOrWhiteSpace(disp) && !string.IsNullOrWhiteSpace(mfDisp))
+            {
+                if (mfDisp.StartsWith("ms-resource:", StringComparison.OrdinalIgnoreCase))
+                {
+                    string resKey = mfDisp.Substring("ms-resource:".Length).TrimStart('/');
+                    StringBuilder sb = new StringBuilder(512);
+                    string[] tries = new string[]
+                    {
+                        "@{" + pkgFull + "?" + mfDisp + "}",
+                        "@{" + pkgFull + "?ms-resource://" + pkgName + "/Resources/" + resKey + "}",
+                        "@{" + pkgFull + "?ms-resource://" + pkgName + "/" + resKey + "}"
+                    };
+                    foreach (string t in tries)
+                    {
+                        try
+                        {
+                            sb.Clear();
+                            if (SHLoadIndirectString(t, sb, sb.Capacity, IntPtr.Zero) == 0 && sb.Length > 0)
+                            {
+                                disp = sb.ToString().Trim();
+                                break;
+                            }
+                        }
+                        catch { }
+                    }
+                }
+                else
+                {
+                    disp = mfDisp;
+                }
+            }
+
+            // Reject unresolved resource keys or generic placeholder names
+            if (string.IsNullOrWhiteSpace(disp)
+                || disp.StartsWith("ms-resource:", StringComparison.OrdinalIgnoreCase)
+                || disp.Equals("DesktopPackageMetadata", StringComparison.OrdinalIgnoreCase)
+                || disp.Equals("App", StringComparison.OrdinalIgnoreCase))
+            {
+                string cleaned = pkgName
+                    .Replace("MicrosoftCorporationII.", "")
+                    .Replace("MicrosoftWindows.", "")
+                    .Replace("Microsoft.", "")
+                    .Replace("Clipchamp.Clipchamp", "Clipchamp Video Editor")
+                    .Replace("SpotifyAB.SpotifyMusic", "Spotify Music");
+                int dot = cleaned.IndexOf('.');
+                if (dot > 0 && cleaned.Substring(0, dot).Length > 6 && Regex.IsMatch(cleaned.Substring(0, dot), @"^[0-9A-Fa-f]+$"))
+                    cleaned = cleaned.Substring(dot + 1);
+                cleaned = Regex.Replace(cleaned, @"(?<=[a-z])(?=[A-Z])", " ").Replace("_", " ").Trim();
+                disp = string.IsNullOrWhiteSpace(cleaned) ? pkgName : cleaned;
+            }
+            return disp.Trim();
         }
 
         public static async Task<List<InstalledBloatItem>> GetInstalledRemovableAppsAsync()
         {
             List<InstalledBloatItem> list = new List<InstalledBloatItem>();
 
-            bool hasOneDrive = File.Exists(Path.Combine(Environment.SystemDirectory, "OneDriveSetup.exe"))
-                            || File.Exists(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), @"Microsoft\OneDrive\OneDrive.exe"))
-                            || File.Exists(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), @"Microsoft OneDrive\OneDrive.exe"));
-            if (hasOneDrive)
+            string odSetup = Path.Combine(Environment.SystemDirectory, "OneDriveSetup.exe");
+            string odLocal = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), @"Microsoft\OneDrive\OneDrive.exe");
+            string odProg = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), @"Microsoft OneDrive\OneDrive.exe");
+            string odIcon = File.Exists(odLocal) ? odLocal : (File.Exists(odProg) ? odProg : (File.Exists(odSetup) ? odSetup : ""));
+            if (!string.IsNullOrEmpty(odIcon))
             {
                 list.Add(new InstalledBloatItem
                 {
                     DisplayName = "Microsoft OneDrive (Desktop Sync)",
                     PackageName = "Microsoft.OneDrive",
                     PackageFullName = "ONEDRIVE_SPECIAL",
+                    ExeIconPath = odIcon,
                     IsOneDrive = true,
                     IsProtected = false,
                     RecommendedRemove = true
@@ -1220,8 +1338,8 @@ Write-Output ('SUMMARY:' + $rA + ',' + $rP)
             }
 
             string psList = @"
-$sysCore = '(?i)^(Microsoft\.UI\.|Microsoft\.VCLibs|Microsoft\.NET\.|Microsoft\.WindowsAppRuntime|Microsoft\.Services\.Store|Microsoft\.DirectX|Microsoft\.Advertising|Microsoft\.Win32WebViewHost|Microsoft\.AAD\.|Microsoft\.AccountsControl|Microsoft\.AsyncTextService|Microsoft\.BioEnrollment|Microsoft\.CredDialogHost|Microsoft\.ECApp|Microsoft\.LockApp|Microsoft\.MicrosoftEdgeDevToolsClient|Microsoft\.WinJS|windows\.immersivecontrolpanel|Windows\.PrintDialog|Windows\.CBSPreview|Microsoft\.Windows\.ShellExperienceHost|Microsoft\.Windows\.StartMenuExperienceHost|Microsoft\.Windows\.Search|Microsoft\.Windows\.CloudExperienceHost|Microsoft\.Windows\.ContentDeliveryManager|Microsoft\.Windows\.OOBENetwork|Microsoft\.Windows\.PeopleExperienceHost|Microsoft\.Windows\.PinningConfirmationDialog|Microsoft\.Windows\.AssignedAccessLockApp|Microsoft\.Windows\.CapturePicker|Microsoft\.Windows\.Apprep\.ChxApp|Microsoft\.Windows\.CallingShellApp|Microsoft\.Windows\.ParentalControls|Microsoft\.Windows\.XGpuEjectDialog|Microsoft\.XboxGameCallableUI|MicrosoftWindows\.Client\.|MicrosoftWindows\.UndockedDevKit|NcsiUwpApp|InputApp|F46D4000-FDDE-4D4C-8E4E-)'
-$protected = '(?i)(ScreenSketch|SnippingTool|SoundRecorder|Paint|YourPhone|PhoneLink|WebExperience|WindowsStore|DesktopAppInstaller|WindowsCalculator|Windows\.Photos|WindowsCamera|WindowsNotepad|WindowsTerminal|HEVC|SecHealthUI|VP9VideoExtensions|WebpImageExtension|AV1VideoExtension|RawImageExtension|MPEG2VideoExtension)'
+$sysCore = '(?i)^(Microsoft\.UI\.|Microsoft\.VCLibs|Microsoft\.NET\.|Microsoft\.WindowsAppRuntime|Microsoft\.Services\.Store|Microsoft\.DirectX|Microsoft\.Advertising|Microsoft\.Win32WebViewHost|Microsoft\.AAD\.|Microsoft\.AccountsControl|Microsoft\.AsyncTextService|Microsoft\.BioEnrollment|Microsoft\.CredDialogHost|Microsoft\.ECApp|Microsoft\.LockApp|Microsoft\.MicrosoftEdgeDevToolsClient|Microsoft\.WinJS|windows\.immersivecontrolpanel|Windows\.PrintDialog|Windows\.CBSPreview|Microsoft\.Windows\.ShellExperienceHost|Microsoft\.Windows\.StartMenuExperienceHost|Microsoft\.Windows\.Search|Microsoft\.Windows\.CloudExperienceHost|Microsoft\.Windows\.ContentDeliveryManager|Microsoft\.Windows\.OOBENetwork|Microsoft\.Windows\.PeopleExperienceHost|Microsoft\.Windows\.PinningConfirmationDialog|Microsoft\.Windows\.AssignedAccessLockApp|Microsoft\.Windows\.CapturePicker|Microsoft\.Windows\.Apprep\.ChxApp|Microsoft\.Windows\.CallingShellApp|Microsoft\.Windows\.ParentalControls|Microsoft\.Windows\.XGpuEjectDialog|Microsoft\.XboxGameCallableUI|MicrosoftWindows\.Client\.|MicrosoftWindows\.UndockedDevKit|NcsiUwpApp|InputApp|F46D4000-FDDE-4D4C-8E4E-|WinRAR\.ShellExtension|MicrosoftCorporationII\.WinAppRuntime|Microsoft\.Winget\.Source|Microsoft\.WidgetsPlatformRuntime|Microsoft\.StartExperiencesApp|Microsoft\.ApplicationCompatibilityEnhancements)'
+$protected = '(?i)(ScreenSketch|SnippingTool|SoundRecorder|Paint|YourPhone|PhoneLink|WebExperience|WindowsStore|DesktopAppInstaller|WindowsCalculator|Windows\.Photos|WindowsCamera|WindowsNotepad|WindowsTerminal|HEVC|SecHealthUI|VP9VideoExtensions|WebpImageExtension|AV1VideoExtension|RawImageExtension|MPEG2VideoExtension|StorePurchaseApp|AVCEncoderVideoExtension|WebMediaExtensions|AMDRadeonSoftware|AdvancedMicroDevicesInc|RealtekAudioControl|RealtekSemiconductor|NVIDIAControlPanel|NVIDIACorp|IntelGraphics|DolbyLaboratories|WavesAudio)'
 $bloat = '(?i)(BingNews|BingWeather|BingFinance|BingSports|BingSearch|SkypeApp|GetHelp|Getstarted|MicrosoftOfficeHub|Microsoft\.People|Microsoft\.Todos|FeedbackHub|WindowsMaps|ZuneVideo|549981C3F5F10|MixedReality|3DViewer|3DBuilder|Print3D|OneNote|OneConnect|Microsoft\.Wallet|PowerAutomateDesktop|QuickAssist|MicrosoftFamily|WindowsCommunicationsApps|OutlookForWindows|Clipchamp|Copilot|MSTeams|Microsoft\.Teams|MeetNow|Microsoft\.Messaging|Whiteboard|OneDriveSync|WindowsBackup|LinkedIn|Spotify|Disney|Netflix|PrimeVideo|TikTok|Instagram|Facebook|CandyCrush|BubbleWitch|king\.com|McAfee)'
 $seen = @{}
 $allPkgs = @(Get-AppxPackage -AllUsers -ErrorAction SilentlyContinue)
@@ -1233,32 +1351,31 @@ foreach ($p in @($allPkgs | Sort-Object Name)) {
     $seen[$p.Name] = $true
     $isProt = ($p.Name -match $protected)
     $isRec  = ((-not $isProt) -and ($p.Name -match $bloat))
-    Write-Output ('APP|' + $p.Name + '|' + $p.PackageFullName + '|' + $(if ($isProt) { '1' } else { '0' }) + '|' + $(if ($isRec) { '1' } else { '0' }))
+    Write-Output ('APP|' + $p.Name + '|' + $p.PackageFullName + '|' + $p.PackageFamilyName + '|' + $(if ($isProt) { '1' } else { '0' }) + '|' + $(if ($isRec) { '1' } else { '0' }) + '|' + $p.InstallLocation)
 }
 ";
             ProcResult r = await NativeHelpers.RunPowerShellAsync(psList, 60, null, null);
             foreach (string line in r.StdOut.Split(new char[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries))
             {
                 if (!line.StartsWith("APP|")) continue;
-                string[] parts = line.Split('|');
-                if (parts.Length < 5) continue;
+                string[] parts = line.Split(new char[] { '|' }, 7);
+                if (parts.Length < 6) continue;
                 string pkgName = parts[1].Trim();
                 string fullName = parts[2].Trim();
-                bool isProt = parts[3] == "1";
-                bool isRec = parts[4] == "1";
+                string familyName = parts[3].Trim();
+                bool isProt = parts[4] == "1";
+                bool isRec = parts[5] == "1";
+                string installLoc = parts.Length >= 7 ? parts[6].Trim() : "";
 
-                string friendly = pkgName
-                    .Replace("MicrosoftCorporationII.", "")
-                    .Replace("MicrosoftWindows.", "")
-                    .Replace("Microsoft.", "")
-                    .Replace("Clipchamp.Clipchamp", "Clipchamp Video Editor")
-                    .Replace("SpotifyAB.SpotifyMusic", "Spotify Music");
+                string friendly = ResolveFriendlyAppxName(pkgName, fullName, familyName, installLoc);
 
                 list.Add(new InstalledBloatItem
                 {
                     DisplayName = friendly,
                     PackageName = pkgName,
                     PackageFullName = fullName,
+                    PackageFamilyName = familyName,
+                    InstallLocation = installLoc,
                     IsOneDrive = false,
                     IsProtected = isProt,
                     RecommendedRemove = isRec
@@ -2035,8 +2152,7 @@ Write-Output 'FAIL'
                 return;
             }
             compat.Sort((a, b) => NativeHelpers.ParseLooseVersion(b.FileName).CompareTo(NativeHelpers.ParseLooseVersion(a.FileName)));
-            DriveFolderEntry hevc = compat[0];
-            Version remoteVer = NativeHelpers.ParseLooseVersion(hevc.FileName);
+            Version highestVer = NativeHelpers.ParseLooseVersion(compat[0].FileName);
             string psCheck = @"
 $p = Get-AppxPackage -Name '*HEVCVideoExtension*' -ErrorAction SilentlyContinue | Select-Object -First 1
 if ($p) { Write-Output ('CUR:' + $p.Version) } else { Write-Output 'NONE' }
@@ -2047,9 +2163,9 @@ if ($p) { Write-Output ('CUR:' + $p.Version) } else { Write-Output 'NONE' }
                 if (line.StartsWith("CUR:"))
                 {
                     Version curV = NativeHelpers.ParseLooseVersion(line.Substring(4).Trim());
-                    if (curV.Major > 0 && curV >= remoteVer)
+                    if (curV.Major > 0 && curV >= highestVer)
                     {
-                        logger.Info("HEVC Video Extension: already installed (" + curV + " >= " + remoteVer + ") - skipped cloud download.");
+                        logger.Info("HEVC Video Extension: already installed (" + curV + " >= " + highestVer + ") - skipped cloud download.");
                         logger.AddResult("Cloud HEVC Video Extension", "SKIP", "Already installed (" + curV + ")");
                         return;
                     }
@@ -2058,23 +2174,66 @@ if ($p) { Write-Output ('CUR:' + $p.Version) } else { Write-Output 'NONE' }
 
             string tmpDir = Path.Combine(Path.GetTempPath(), "iBogy_hevc_" + Guid.NewGuid().ToString("N").Substring(0, 8));
             Directory.CreateDirectory(tmpDir);
+            bool installed = false;
+            bool triedVcLibs = false;
+            long lastExit = 1;
             try
             {
-                string dlPath = Path.Combine(tmpDir, hevc.FileName);
-                logger.Info("Downloading HEVC Video Extension (" + hevc.FileName + ") from iBogy Cloud Drive...");
-                if (await OnlinePackageManager.DownloadFileAsync(hevc.DownloadUrl, dlPath, "", logger, "HEVC Video Extension"))
+                for (int idx = 0; idx < compat.Count; idx++)
                 {
+                    DriveFolderEntry hevc = compat[idx];
+                    string dlPath = Path.Combine(tmpDir, hevc.FileName);
+                    logger.Info("Downloading HEVC Video Extension (" + hevc.FileName + ") from iBogy Cloud Drive...");
+                    if (!await OnlinePackageManager.DownloadFileAsync(hevc.DownloadUrl, dlPath, "", logger, "HEVC Video Extension"))
+                        continue;
+
                     ProcResult ar = await NativeHelpers.RunPowerShellAsync("Add-AppxPackage -Path '" + dlPath.Replace("'", "''") + "' -ErrorAction Stop", 300, logger, "Installing HEVC Extension");
+                    lastExit = ar.ExitCode;
                     if (ar.ExitCode == 0)
                     {
                         logger.Ok("HEVC Video Extension installed from iBogy Cloud Drive (" + hevc.FileName + ").");
                         logger.AddResult("Cloud HEVC Video Extension", "OK", hevc.FileName);
+                        installed = true;
+                        break;
                     }
-                    else
+
+                    // Ensure Microsoft.VCLibs.140.00.UWPDesktop/Desktop once if missing (common Win10 reason for Exit 1)
+                    if (!triedVcLibs)
                     {
-                        logger.Warn("HEVC Video Extension Appx install returned " + ar.ExitCode + ".");
-                        logger.AddResult("Cloud HEVC Video Extension", "WARN", "Exit " + ar.ExitCode);
+                        triedVcLibs = true;
+                        try
+                        {
+                            ProcResult vcChk = await NativeHelpers.RunPowerShellAsync("if (Get-AppxPackage -Name '*VCLibs.140.00*' -ErrorAction SilentlyContinue) { 'HAS' } else { 'MISS' }", 20, null, null);
+                            if (vcChk.StdOut.IndexOf("MISS", StringComparison.OrdinalIgnoreCase) >= 0)
+                            {
+                                string vcPath = Path.Combine(tmpDir, "Microsoft.VCLibs.x64.14.00.Desktop.appx");
+                                logger.Info("Installing prerequisite Microsoft.VCLibs.140.00 for HEVC Extension...");
+                                if (await OnlinePackageManager.DownloadFileAsync("https://aka.ms/Microsoft.VCLibs.x64.14.00.Desktop.appx", vcPath, "", logger, "VCLibs 14.00"))
+                                {
+                                    await NativeHelpers.RunPowerShellAsync("Add-AppxPackage -Path '" + vcPath.Replace("'", "''") + "' -ErrorAction SilentlyContinue", 120, logger, "Installing VCLibs");
+                                    ProcResult retry = await NativeHelpers.RunPowerShellAsync("Add-AppxPackage -Path '" + dlPath.Replace("'", "''") + "' -ErrorAction Stop", 300, logger, "Retrying HEVC Extension");
+                                    lastExit = retry.ExitCode;
+                                    if (retry.ExitCode == 0)
+                                    {
+                                        logger.Ok("HEVC Video Extension installed after VCLibs (" + hevc.FileName + ").");
+                                        logger.AddResult("Cloud HEVC Video Extension", "OK", hevc.FileName);
+                                        installed = true;
+                                        break;
+                                    }
+                                }
+                            }
+                        }
+                        catch { }
                     }
+
+                    if (idx + 1 < compat.Count)
+                        logger.Info("HEVC bundle " + hevc.FileName + " returned exit " + lastExit + "; trying fallback bundle " + compat[idx + 1].FileName + "...");
+                }
+
+                if (!installed)
+                {
+                    logger.Warn("HEVC Video Extension Appx install returned " + lastExit + ".");
+                    logger.AddResult("Cloud HEVC Video Extension", "WARN", "Exit " + lastExit);
                 }
             }
             catch (Exception ex) { logger.Warn("Cloud HEVC install note: " + ex.Message); }

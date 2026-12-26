@@ -36,6 +36,7 @@ echo ========================================================
     /r:System.Management.dll ^
     /r:System.ServiceProcess.dll ^
     /r:System.Web.Extensions.dll ^
+    /r:System.Xml.dll ^
     /r:System.IO.Compression.FileSystem.dll ^
     "%~dp0src\AssemblyInfo.cs" ^
     "%~dp0src\AppConfig.cs" ^

@@ -1,4 +1,4 @@
-// iBOGY Assist — Everyday Keyboard Fixer & Taskbar Net Speed Monitor (iBogyAssist.exe) — v4.1.2
+// iBOGY Assist — Everyday Keyboard Fixer & Taskbar System/Net Monitor (iBogyAssist.exe) — v4.1.3
 // GNU General Public License v3.0 (GPL-3.0)
 // Copyright (C) 2026 Mostafa Salem (BOGY)
 
@@ -31,9 +31,9 @@ using Microsoft.Win32;
 [assembly: AssemblyCopyright("Copyright (C) 2026 Mostafa Salem (BOGY) - GPL-3.0")]
 [assembly: AssemblyTrademark("iBOGY")]
 [assembly: ComVisible(false)]
-[assembly: AssemblyVersion("4.1.2.0")]
-[assembly: AssemblyFileVersion("4.1.2.0")]
-[assembly: AssemblyInformationalVersion("4.1.2")]
+[assembly: AssemblyVersion("4.1.3.0")]
+[assembly: AssemblyFileVersion("4.1.3.0")]
+[assembly: AssemblyInformationalVersion("4.1.3")]
 
 namespace iBogyAssist
 {
@@ -58,12 +58,13 @@ namespace iBogyAssist
 
     internal static class AssistSettings
     {
-        public const string Version = "4.1.2";
+        public const string Version = "4.1.3";
         public const string GitHubRepoUrl = "https://github.com/mostafasalem423/iBogy";
         public const string LogUploadUrl = "https://script.google.com/macros/s/AKfycbxQ2iq3-HJEpDz8C3zEyPkQostZsDqOCvLciK6_LJRDAT9TxTQGOHvsJ23cXqFjI4O5/exec";
         public const string LogUploadToken = "iBogy-Beta-2026";
 
         public static bool ShowNetMonitor = true;
+        public static bool ShowHwMonitor = false;
         public static bool NetMonitorLeft = false;
         public static bool AutoUnit = false;
         public static bool AutoSwitchLang = true;
@@ -72,6 +73,7 @@ namespace iBogyAssist
         public static string NetColorMode = "auto"; // auto | white | black | orange | custom
         public static Color NetCustomColor = Color.FromArgb(245, 245, 245);
         public static float NetFontSize = 9.0f; // 7..14 pt
+        public static double TestDpiScaleOverride = 0.0; // 0 = real system DPI; >0 used only for visual DPI testing
 
         public static string IniPath
         {
@@ -171,11 +173,17 @@ namespace iBogyAssist
         public static Color ResolveNetTextColor(bool isLightTaskbar)
         {
             string mode = (NetColorMode ?? "auto").Trim().ToLowerInvariant();
-            if (mode == "white") return Color.FromArgb(248, 248, 248);
+            if (mode == "white") return Color.FromArgb(255, 255, 255);
             if (mode == "black") return Color.FromArgb(20, 20, 20);
             if (mode == "orange") return Color.FromArgb(255, 118, 20);
             if (mode == "custom") return Color.FromArgb(255, NetCustomColor.R, NetCustomColor.G, NetCustomColor.B);
-            return isLightTaskbar ? Color.FromArgb(20, 20, 20) : Color.FromArgb(248, 248, 248);
+            Color accent;
+            if (TryReadAccentTaskbarColor(out accent))
+            {
+                double lum = 0.299 * accent.R + 0.587 * accent.G + 0.114 * accent.B;
+                return lum > 155 ? Color.FromArgb(20, 20, 20) : Color.FromArgb(255, 255, 255);
+            }
+            return isLightTaskbar ? Color.FromArgb(20, 20, 20) : Color.FromArgb(255, 255, 255);
         }
 
         public static int ColorModeToIndex(string mode)
@@ -211,6 +219,7 @@ namespace iBogyAssist
             if (isFirstRun)
             {
                 ShowNetMonitor = true;
+                ShowHwMonitor = false;
                 NetMonitorLeft = DetectWin11CenteredTaskbar();
                 AutoUnit = false;
                 AutoSwitchLang = true;
@@ -231,6 +240,7 @@ namespace iBogyAssist
                     string key = line.Substring(0, eq).Trim();
                     string val = line.Substring(eq + 1).Trim();
                     if (key == "ShowNetMonitor") ShowNetMonitor = (val == "1");
+                    else if (key == "ShowHwMonitor") ShowHwMonitor = (val == "1");
                     else if (key == "NetMonitorLeft") NetMonitorLeft = (val == "1");
                     else if (key == "AutoUnit") AutoUnit = (val == "1");
                     else if (key == "AutoSwitchLang") AutoSwitchLang = (val == "1");
@@ -260,6 +270,7 @@ namespace iBogyAssist
                 StringBuilder sb = new StringBuilder();
                 sb.AppendLine("FirstRunInitialized=1");
                 sb.AppendLine("ShowNetMonitor=" + (ShowNetMonitor ? "1" : "0"));
+                sb.AppendLine("ShowHwMonitor=" + (ShowHwMonitor ? "1" : "0"));
                 sb.AppendLine("NetMonitorLeft=" + (NetMonitorLeft ? "1" : "0"));
                 sb.AppendLine("AutoUnit=" + (AutoUnit ? "1" : "0"));
                 sb.AppendLine("AutoSwitchLang=" + (AutoSwitchLang ? "1" : "0"));
@@ -667,6 +678,126 @@ namespace iBogyAssist
         }
     }
 
+    internal static class DpiHelper
+    {
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+        private static extern IntPtr GetDC(IntPtr hWnd);
+        [DllImport("user32.dll")]
+        private static extern int ReleaseDC(IntPtr hWnd, IntPtr hDC);
+        [DllImport("gdi32.dll")]
+        private static extern int GetDeviceCaps(IntPtr hdc, int nIndex);
+        [DllImport("kernel32.dll", CharSet = CharSet.Unicode)]
+        private static extern IntPtr GetModuleHandle(string lpModuleName);
+        [DllImport("kernel32.dll", CharSet = CharSet.Ansi)]
+        private static extern IntPtr GetProcAddress(IntPtr hModule, string lpProcName);
+
+        [UnmanagedFunctionPointer(CallingConvention.Winapi)]
+        private delegate uint GetDpiForWindowDelegate(IntPtr hwnd);
+
+        private static readonly GetDpiForWindowDelegate _getDpiForWindow;
+
+        static DpiHelper()
+        {
+            try
+            {
+                IntPtr mod = GetModuleHandle("user32.dll");
+                if (mod != IntPtr.Zero)
+                {
+                    IntPtr proc = GetProcAddress(mod, "GetDpiForWindow");
+                    if (proc != IntPtr.Zero)
+                        _getDpiForWindow = (GetDpiForWindowDelegate)Marshal.GetDelegateForFunctionPointer(proc, typeof(GetDpiForWindowDelegate));
+                }
+            }
+            catch { }
+        }
+
+        public static int GetSystemDpi()
+        {
+            try
+            {
+                IntPtr dc = GetDC(IntPtr.Zero);
+                if (dc != IntPtr.Zero)
+                {
+                    try
+                    {
+                        int dpi = GetDeviceCaps(dc, 88); // LOGPIXELSX
+                        if (dpi >= 72 && dpi <= 480) return dpi;
+                    }
+                    finally { ReleaseDC(IntPtr.Zero, dc); }
+                }
+            }
+            catch { }
+            return 96;
+        }
+
+        public static int GetDpiForHwnd(IntPtr hwnd)
+        {
+            if (AssistSettings.TestDpiScaleOverride > 0.25)
+                return (int)Math.Round(96.0 * AssistSettings.TestDpiScaleOverride);
+            try
+            {
+                if (_getDpiForWindow != null && hwnd != IntPtr.Zero)
+                {
+                    uint d = _getDpiForWindow(hwnd);
+                    if (d >= 72 && d <= 480) return (int)d;
+                }
+            }
+            catch { }
+            return GetSystemDpi();
+        }
+
+        public static double GetScaleForHwnd(IntPtr hwnd)
+        {
+            return GetDpiForHwnd(hwnd) / 96.0;
+        }
+
+        public static float FontPt(float basePt)
+        {
+            if (AssistSettings.TestDpiScaleOverride > 0.25)
+            {
+                double sysScale = GetSystemDpi() / 96.0;
+                if (sysScale < 0.5) sysScale = 1.0;
+                return (float)(basePt * (AssistSettings.TestDpiScaleOverride / sysScale));
+            }
+            return basePt;
+        }
+
+        public static int Scale(int px, double scale)
+        {
+            return (int)Math.Round(px * scale);
+        }
+
+        public static void StyleDarkComboBox(ComboBox cmb, double scale)
+        {
+            cmb.FlatStyle = FlatStyle.Flat;
+            cmb.DrawMode = DrawMode.OwnerDrawFixed;
+            cmb.ItemHeight = Math.Max(18, Scale(20, scale));
+            cmb.BackColor = AssistTheme.Input;
+            cmb.ForeColor = AssistTheme.Text;
+            cmb.DrawItem += (s, e) =>
+            {
+                if (e.Bounds.Width <= 0 || e.Bounds.Height <= 0) return;
+                bool isEditBox = (e.State & DrawItemState.ComboBoxEdit) != 0;
+                bool isSel = !isEditBox && (e.State & DrawItemState.Selected) != 0;
+                Color bg = isSel ? AssistTheme.Orange : AssistTheme.Input;
+                Color fg = isSel ? Color.White : AssistTheme.Text;
+                using (SolidBrush br = new SolidBrush(bg)) e.Graphics.FillRectangle(br, e.Bounds);
+                if (e.Index >= 0 && e.Index < cmb.Items.Count)
+                {
+                    string txt = Convert.ToString(cmb.Items[e.Index]) ?? "";
+                    Rectangle tr = new Rectangle(e.Bounds.X + 4, e.Bounds.Y, Math.Max(1, e.Bounds.Width - 8), e.Bounds.Height);
+                    TextFormatFlags fl = TextFormatFlags.VerticalCenter | TextFormatFlags.Left | TextFormatFlags.NoPrefix | TextFormatFlags.EndEllipsis;
+                    TextRenderer.DrawText(e.Graphics, txt, cmb.Font, tr, fg, fl);
+                }
+                if (isEditBox)
+                {
+                    using (Pen pen = new Pen(AssistTheme.CardBorder, 1))
+                        e.Graphics.DrawRectangle(pen, 0, 0, Math.Max(1, e.Bounds.Width - 1), Math.Max(1, e.Bounds.Height - 1));
+                }
+            };
+        }
+    }
+
     internal sealed class AssistReportDialog : Form
     {
         private readonly bool _ar;
@@ -675,46 +806,53 @@ namespace iBogyAssist
         private readonly TextBox _txtNote;
         private readonly Button _btnSend, _btnPreview, _btnCancel;
         private readonly Label _lblFeedback;
+        private readonly double _scale;
+
+        private int S(int v) { return DpiHelper.Scale(v, _scale); }
 
         public AssistReportDialog(string eventType, string crashDetails, bool arabic)
         {
             _ar = arabic;
             _eventType = string.IsNullOrWhiteSpace(eventType) ? "USER_REPORT" : eventType;
             _crashDetails = crashDetails ?? "";
+            _scale = DpiHelper.GetScaleForHwnd(IntPtr.Zero);
 
+            AutoScaleMode = AutoScaleMode.None;
             Text = _ar ? "إبلاغ عن مشكلة — iBOGY Assist" : "Report a Problem — iBOGY Assist";
-            ClientSize = new Size(468, 326);
+            ClientSize = new Size(S(468), S(326));
             FormBorderStyle = FormBorderStyle.FixedDialog;
             MaximizeBox = false;
             MinimizeBox = false;
             StartPosition = FormStartPosition.CenterScreen;
             BackColor = AssistTheme.Bg;
             ForeColor = AssistTheme.Text;
-            Font = new Font("Segoe UI", 9.0f);
+            Font = new Font("Segoe UI", DpiHelper.FontPt(9.0f));
 
-            Controls.Add(new Panel { Location = new Point(0, 0), Size = new Size(468, 4), BackColor = AssistTheme.Orange });
+            Controls.Add(new Panel { Location = new Point(0, 0), Size = new Size(S(468), S(4)), BackColor = AssistTheme.Orange });
 
             RightToLeft rtl = _ar ? RightToLeft.Yes : RightToLeft.No;
             ContentAlignment align = _ar ? ContentAlignment.MiddleRight : ContentAlignment.MiddleLeft;
 
             Controls.Add(new Label
             {
-                Location = new Point(20, 18), Size = new Size(428, 26),
+                UseMnemonic = false,
+                Location = new Point(S(20), S(18)), Size = new Size(S(428), S(28)),
                 RightToLeft = rtl, TextAlign = align,
-                Font = new Font("Segoe UI Semibold", 11.2f, FontStyle.Bold),
+                Font = new Font("Segoe UI Semibold", DpiHelper.FontPt(11.0f), FontStyle.Bold),
                 ForeColor = AssistTheme.Text,
                 Text = _ar
                     ? (_eventType == "CRASH" ? "حدث خطأ غير متوقع في iBOGY Assist" : "إرسال تقرير فني مجهول")
                     : (_eventType == "CRASH" ? "iBOGY Assist ran into an unexpected error" : "Send an Anonymous Technical Report")
             });
 
-            Panel privacyCard = new Panel { Location = new Point(20, 52), Size = new Size(428, 66), BackColor = AssistTheme.Card };
+            Panel privacyCard = new Panel { Location = new Point(S(20), S(54)), Size = new Size(S(428), S(68)), BackColor = AssistTheme.Card };
             privacyCard.Paint += (s, e) => { using (Pen pen = new Pen(AssistTheme.CardBorder)) e.Graphics.DrawRectangle(pen, 0, 0, privacyCard.Width - 1, privacyCard.Height - 1); };
             privacyCard.Controls.Add(new Label
             {
-                Location = new Point(12, 8), Size = new Size(404, 50),
+                UseMnemonic = false,
+                Location = new Point(S(12), S(6)), Size = new Size(S(404), S(56)),
                 RightToLeft = rtl, TextAlign = ContentAlignment.MiddleLeft,
-                ForeColor = AssistTheme.Mint, Font = new Font("Segoe UI", 8.6f),
+                ForeColor = AssistTheme.Mint, Font = new Font("Segoe UI", DpiHelper.FontPt(8.5f)),
                 Text = _ar
                     ? "تقرير مجهول 100%: يرسل فقط رقم الإصدار ونسخة الويندوز واسم برنامج الحماية وتفاصيل الخطأ التقنية. لا يتم إرسال أي ملفات شخصية أو أسماء أو عناوين IP."
                     : "100% Anonymous: sends ONLY app version, Windows version, antivirus name, and technical error details. Zero personal files, usernames, emails, or IPs."
@@ -723,34 +861,36 @@ namespace iBogyAssist
 
             Controls.Add(new Label
             {
-                Location = new Point(20, 128), Size = new Size(428, 22),
+                UseMnemonic = false,
+                Location = new Point(S(20), S(130)), Size = new Size(S(428), S(22)),
                 RightToLeft = rtl, TextAlign = align,
-                ForeColor = AssistTheme.Muted, Font = new Font("Segoe UI", 8.8f),
+                ForeColor = AssistTheme.Muted, Font = new Font("Segoe UI", DpiHelper.FontPt(8.8f)),
                 Text = _ar ? "اشرح باختصار ماذا حدث (اختياري):" : "What happened? (Optional):"
             });
 
             _txtNote = new TextBox
             {
-                Location = new Point(20, 154), Size = new Size(428, 74),
+                Location = new Point(S(20), S(156)), Size = new Size(S(428), S(74)),
                 Multiline = true, ScrollBars = ScrollBars.Vertical,
                 BackColor = AssistTheme.Input, ForeColor = AssistTheme.Text,
-                BorderStyle = BorderStyle.FixedSingle, Font = new Font("Segoe UI", 9.5f),
+                BorderStyle = BorderStyle.FixedSingle, Font = new Font("Segoe UI", DpiHelper.FontPt(9.4f)),
                 RightToLeft = rtl
             };
             Controls.Add(_txtNote);
 
             _lblFeedback = new Label
             {
-                Location = new Point(20, 236), Size = new Size(428, 24),
+                UseMnemonic = false,
+                Location = new Point(S(20), S(238)), Size = new Size(S(428), S(24)),
                 RightToLeft = rtl, TextAlign = ContentAlignment.MiddleCenter,
-                ForeColor = AssistTheme.Muted, Font = new Font("Segoe UI", 8.6f),
+                ForeColor = AssistTheme.Muted, Font = new Font("Segoe UI", DpiHelper.FontPt(8.6f)),
                 Text = ""
             };
             Controls.Add(_lblFeedback);
 
             _btnPreview = MakeBtn(_ar ? "معاينة التقرير" : "Preview Report", 20, 270, 134, AssistTheme.SlateBtn);
             _btnSend = MakeBtn(_ar ? "إرسال التقرير" : "Send Report", 164, 270, 174, AssistTheme.Orange);
-            _btnSend.Font = new Font("Segoe UI Semibold", 9.2f, FontStyle.Bold);
+            _btnSend.Font = new Font("Segoe UI Semibold", DpiHelper.FontPt(9.2f), FontStyle.Bold);
             _btnCancel = MakeBtn(_ar ? "لا شكراً" : "Not Now", 348, 270, 100, AssistTheme.Slate);
 
             _btnPreview.Click += (s, e) => ShowPreview();
@@ -762,9 +902,9 @@ namespace iBogyAssist
         {
             Button b = new Button
             {
-                Text = text, UseMnemonic = false, Location = new Point(x, y), Size = new Size(w, 38),
+                Text = text, UseMnemonic = false, Location = new Point(S(x), S(y)), Size = new Size(S(w), S(38)),
                 FlatStyle = FlatStyle.Flat, BackColor = bg, ForeColor = Color.White,
-                Font = new Font("Segoe UI Semibold", 8.9f), Cursor = Cursors.Hand
+                Font = new Font("Segoe UI Semibold", DpiHelper.FontPt(8.9f)), Cursor = Cursors.Hand
             };
             b.FlatAppearance.BorderSize = 0;
             b.EnabledChanged += (s, e) => b.Invalidate();
@@ -792,23 +932,26 @@ namespace iBogyAssist
 
             using (Form pf = new Form())
             {
+                pf.AutoScaleMode = AutoScaleMode.None;
                 pf.Text = _ar ? "معاينة التقرير الذي سيتم إرساله" : "Exact Report Preview";
-                pf.ClientSize = new Size(560, 420);
+                pf.ClientSize = new Size(S(560), S(420));
                 pf.StartPosition = FormStartPosition.CenterParent;
                 pf.BackColor = AssistTheme.Bg;
                 pf.ForeColor = AssistTheme.Text;
                 TextBox tb = new TextBox
                 {
-                    Location = new Point(12, 12), Size = new Size(536, 356),
+                    Location = new Point(S(12), S(12)), Size = new Size(S(536), S(356)),
                     Multiline = true, ReadOnly = true, ScrollBars = ScrollBars.Both,
                     BackColor = AssistTheme.Input, ForeColor = AssistTheme.Text,
-                    Font = new Font("Consolas", 9.0f), Text = text, WordWrap = false
+                    Font = new Font("Consolas", DpiHelper.FontPt(9.0f)), Text = text, WordWrap = false
                 };
                 Button ok = new Button
                 {
                     Text = _ar ? "إغلاق المعاينة" : "Close Preview",
-                    Location = new Point(408, 376), Size = new Size(140, 32),
-                    FlatStyle = FlatStyle.Flat, BackColor = AssistTheme.Slate, ForeColor = Color.White
+                    UseMnemonic = false,
+                    Location = new Point(S(408), S(376)), Size = new Size(S(140), S(32)),
+                    FlatStyle = FlatStyle.Flat, BackColor = AssistTheme.Slate, ForeColor = Color.White,
+                    Font = new Font("Segoe UI Semibold", DpiHelper.FontPt(8.8f))
                 };
                 ok.FlatAppearance.BorderSize = 0;
                 ok.Click += (s2, e2) => pf.Close();
@@ -1065,6 +1208,369 @@ namespace iBogyAssist
         }
     }
 
+    internal sealed class HardwareSnapshot
+    {
+        public int CpuPercent;
+        public int MemPercent;
+        public double MemUsedGb;
+        public int GpuPercent = -1;
+        public int CpuTempC = -1;
+        public int GpuTempC = -1;
+    }
+
+    internal static class HardwareMonitorEngine
+    {
+        [StructLayout(LayoutKind.Sequential)]
+        private struct FILETIME { public uint dwLowDateTime; public uint dwHighDateTime; }
+
+        [StructLayout(LayoutKind.Sequential)]
+        private struct MEMORYSTATUSEX
+        {
+            public uint dwLength;
+            public uint dwMemoryLoad;
+            public ulong ullTotalPhys;
+            public ulong ullAvailPhys;
+            public ulong ullTotalPageFile;
+            public ulong ullAvailPageFile;
+            public ulong ullTotalVirtual;
+            public ulong ullAvailVirtual;
+            public ulong ullAvailExtendedVirtual;
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
+        private struct ADLPMLogDataOutput
+        {
+            public int size;
+            [MarshalAs(UnmanagedType.ByValArray, SizeConst = 512)]
+            public int[] sensors;
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
+        private struct NVMLUtilization { public uint gpu; public uint memory; }
+
+        [DllImport("kernel32.dll", SetLastError = true)]
+        private static extern bool GetSystemTimes(out FILETIME lpIdleTime, out FILETIME lpKernelTime, out FILETIME lpUserTime);
+        [DllImport("kernel32.dll", SetLastError = true)]
+        private static extern bool GlobalMemoryStatusEx(ref MEMORYSTATUSEX lpBuffer);
+        [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+        private static extern IntPtr LoadLibrary(string lpLibFileName);
+        [DllImport("kernel32.dll", CharSet = CharSet.Ansi, SetLastError = true)]
+        private static extern IntPtr GetProcAddress(IntPtr hModule, string procName);
+
+        [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+        private delegate IntPtr AdlAllocDelegate(int size);
+        [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+        private delegate int Adl2CreateDelegate(AdlAllocDelegate cb, int enumConnectedAdapters, out IntPtr context);
+        [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+        private delegate int Adl2DestroyDelegate(IntPtr context);
+        [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+        private delegate int Adl2PmLogDelegate(IntPtr context, int adapterIndex, ref ADLPMLogDataOutput output);
+        [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+        private delegate int Adl2TempDelegate(IntPtr context, int adapterIndex, int tempType, out int tempMilliC);
+
+        [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+        private delegate int NvmlInitDelegate();
+        [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+        private delegate int NvmlGetHandleDelegate(uint index, out IntPtr device);
+        [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+        private delegate int NvmlGetTempDelegate(IntPtr device, int sensorType, out uint temp);
+        [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+        private delegate int NvmlGetUtilDelegate(IntPtr device, out NVMLUtilization util);
+
+        // Keep callback pinned so GC never collects it while atiadlxx.dll holds a reference
+        private static readonly AdlAllocDelegate _adlAllocCb = sz => Marshal.AllocHGlobal(sz);
+        private static bool _vendorInitDone = false;
+        private static readonly object _initLock = new object();
+
+        private static IntPtr _adlCtx = IntPtr.Zero;
+        private static Adl2PmLogDelegate _adlPmLog;
+        private static Adl2TempDelegate _adlTemp;
+        private static int _adlAdapterIdx = 0;
+
+        private static IntPtr _nvmlDev = IntPtr.Zero;
+        private static NvmlGetTempDelegate _nvmlTemp;
+        private static NvmlGetUtilDelegate _nvmlUtil;
+
+        private static ulong _prevIdle, _prevKernel, _prevUser;
+        private static bool _hasCpuPrev = false;
+
+        private static volatile int _bgGpuPct = -1;
+        private static volatile int _bgCpuTempC = -1;
+        private static volatile bool _bgLoopRunning = false;
+        private static readonly object _bgLock = new object();
+
+        private static ulong ToU64(FILETIME ft) { return ((ulong)ft.dwHighDateTime << 32) | ft.dwLowDateTime; }
+
+        private static void EnsureVendorApisInitialized()
+        {
+            if (_vendorInitDone) return;
+            lock (_initLock)
+            {
+                if (_vendorInitDone) return;
+                _vendorInitDone = true;
+
+                // AMD ADL2 (pure user-mode signed driver API)
+                try
+                {
+                    IntPtr mod = LoadLibrary("atiadlxx.dll");
+                    if (mod != IntPtr.Zero)
+                    {
+                        IntPtr pCreate = GetProcAddress(mod, "ADL2_Main_Control_Create");
+                        IntPtr pPm = GetProcAddress(mod, "ADL2_New_QueryPMLogData_Get");
+                        IntPtr pTemp = GetProcAddress(mod, "ADL2_OverdriveN_Temperature_Get");
+                        if (pCreate != IntPtr.Zero)
+                        {
+                            Adl2CreateDelegate fnCreate = (Adl2CreateDelegate)Marshal.GetDelegateForFunctionPointer(pCreate, typeof(Adl2CreateDelegate));
+                            IntPtr ctx;
+                            if (fnCreate(_adlAllocCb, 1, out ctx) == 0 && ctx != IntPtr.Zero)
+                            {
+                                _adlCtx = ctx;
+                                if (pPm != IntPtr.Zero)
+                                    _adlPmLog = (Adl2PmLogDelegate)Marshal.GetDelegateForFunctionPointer(pPm, typeof(Adl2PmLogDelegate));
+                                if (pTemp != IntPtr.Zero)
+                                    _adlTemp = (Adl2TempDelegate)Marshal.GetDelegateForFunctionPointer(pTemp, typeof(Adl2TempDelegate));
+                                for (int idx = 0; idx < 6; idx++)
+                                {
+                                    int t = 0;
+                                    if (_adlTemp != null && _adlTemp(_adlCtx, idx, 1, out t) == 0 && t > 10000)
+                                    { _adlAdapterIdx = idx; break; }
+                                    if (_adlPmLog != null)
+                                    {
+                                        ADLPMLogDataOutput probe = new ADLPMLogDataOutput { sensors = new int[512] };
+                                        probe.size = Marshal.SizeOf(typeof(ADLPMLogDataOutput));
+                                        if (_adlPmLog(_adlCtx, idx, ref probe) == 0)
+                                        { _adlAdapterIdx = idx; break; }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                catch { }
+
+                // NVIDIA NVML (pure user-mode signed driver API)
+                try
+                {
+                    string[] paths = new string[]
+                    {
+                        "nvml.dll",
+                        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), @"NVIDIA Corporation\NVSMI\nvml.dll")
+                    };
+                    foreach (string path in paths)
+                    {
+                        IntPtr mod = LoadLibrary(path);
+                        if (mod == IntPtr.Zero) continue;
+                        IntPtr pInit = GetProcAddress(mod, "nvmlInit_v2");
+                        IntPtr pGet = GetProcAddress(mod, "nvmlDeviceGetHandleByIndex_v2");
+                        IntPtr pT = GetProcAddress(mod, "nvmlDeviceGetTemperature");
+                        IntPtr pU = GetProcAddress(mod, "nvmlDeviceGetUtilizationRates");
+                        if (pInit != IntPtr.Zero && pGet != IntPtr.Zero)
+                        {
+                            NvmlInitDelegate fnInit = (NvmlInitDelegate)Marshal.GetDelegateForFunctionPointer(pInit, typeof(NvmlInitDelegate));
+                            NvmlGetHandleDelegate fnGet = (NvmlGetHandleDelegate)Marshal.GetDelegateForFunctionPointer(pGet, typeof(NvmlGetHandleDelegate));
+                            IntPtr dev;
+                            if (fnInit() == 0 && fnGet(0, out dev) == 0 && dev != IntPtr.Zero)
+                            {
+                                _nvmlDev = dev;
+                                if (pT != IntPtr.Zero) _nvmlTemp = (NvmlGetTempDelegate)Marshal.GetDelegateForFunctionPointer(pT, typeof(NvmlGetTempDelegate));
+                                if (pU != IntPtr.Zero) _nvmlUtil = (NvmlGetUtilDelegate)Marshal.GetDelegateForFunctionPointer(pU, typeof(NvmlGetUtilDelegate));
+                                break;
+                            }
+                        }
+                    }
+                }
+                catch { }
+            }
+        }
+
+        private static void EnsureBackgroundFallbackLoop(bool needGpuPct, bool needCpuTemp)
+        {
+            if (!needGpuPct && !needCpuTemp) return;
+            lock (_bgLock)
+            {
+                if (_bgLoopRunning) return;
+                _bgLoopRunning = true;
+            }
+            Task.Run(() =>
+            {
+                try
+                {
+                    while (AssistSettings.ShowHwMonitor)
+                    {
+                        if (needGpuPct)
+                        {
+                            try
+                            {
+                                PerformanceCounterCategory cat = new PerformanceCounterCategory("GPU Engine");
+                                string[] names = cat.GetInstanceNames();
+                                double sum = 0;
+                                foreach (string inst in names)
+                                {
+                                    if (inst.IndexOf("engtype_3D", StringComparison.OrdinalIgnoreCase) < 0) continue;
+                                    try
+                                    {
+                                        using (PerformanceCounter pc = new PerformanceCounter("GPU Engine", "Utilization Percentage", inst, true))
+                                            sum += pc.NextValue();
+                                    }
+                                    catch { }
+                                }
+                                _bgGpuPct = Math.Max(0, Math.Min(100, (int)Math.Round(sum)));
+                            }
+                            catch { }
+                        }
+
+                        if (needCpuTemp)
+                        {
+                            try
+                            {
+                                int best = -1;
+                                using (ManagementObjectSearcher s = new ManagementObjectSearcher(@"root\cimv2", "SELECT HighPrecisionTemperature FROM Win32_PerfFormattedData_Counters_ThermalZoneInformation"))
+                                {
+                                    foreach (ManagementObject mo in s.Get())
+                                    {
+                                        double raw = Convert.ToDouble(mo["HighPrecisionTemperature"] ?? 0);
+                                        if (raw <= 2000) continue;
+                                        double c = (raw / 10.0) - 273.15;
+                                        if (c >= 26.0 && c <= 115.0 && Math.Abs(c - 16.85) > 0.5)
+                                        {
+                                            int ic = (int)Math.Round(c);
+                                            if (ic > best) best = ic;
+                                        }
+                                    }
+                                }
+                                if (best > 0) _bgCpuTempC = best;
+                            }
+                            catch { }
+                        }
+
+                        Thread.Sleep(2000);
+                    }
+                }
+                finally
+                {
+                    lock (_bgLock) { _bgLoopRunning = false; }
+                }
+            });
+        }
+
+        public static HardwareSnapshot Sample()
+        {
+            HardwareSnapshot snap = new HardwareSnapshot();
+            EnsureVendorApisInitialized();
+
+            // 1. CPU % via GetSystemTimes
+            try
+            {
+                FILETIME idle, kernel, user;
+                if (GetSystemTimes(out idle, out kernel, out user))
+                {
+                    ulong i = ToU64(idle), k = ToU64(kernel), u = ToU64(user);
+                    if (_hasCpuPrev)
+                    {
+                        ulong di = i >= _prevIdle ? i - _prevIdle : 0;
+                        ulong dk = k >= _prevKernel ? k - _prevKernel : 0;
+                        ulong du = u >= _prevUser ? u - _prevUser : 0;
+                        ulong total = dk + du;
+                        if (total > 0)
+                        {
+                            double busy = (double)(total - Math.Min(total, di)) * 100.0 / total;
+                            snap.CpuPercent = Math.Max(0, Math.Min(100, (int)Math.Round(busy)));
+                        }
+                    }
+                    _prevIdle = i; _prevKernel = k; _prevUser = u; _hasCpuPrev = true;
+                }
+            }
+            catch { }
+
+            // 2. RAM % & Used GB via GlobalMemoryStatusEx
+            try
+            {
+                MEMORYSTATUSEX ms = new MEMORYSTATUSEX { dwLength = (uint)Marshal.SizeOf(typeof(MEMORYSTATUSEX)) };
+                if (GlobalMemoryStatusEx(ref ms))
+                {
+                    snap.MemPercent = (int)ms.dwMemoryLoad;
+                    double used = (ms.ullTotalPhys >= ms.ullAvailPhys ? (ms.ullTotalPhys - ms.ullAvailPhys) : 0) / 1073741824.0;
+                    snap.MemUsedGb = used;
+                }
+            }
+            catch { }
+
+            // 3. AMD ADL2 (CPU temp, GPU temp, GPU usage on AMD Ryzen/Radeon)
+            if (_adlCtx != IntPtr.Zero)
+            {
+                try
+                {
+                    if (_adlPmLog != null)
+                    {
+                        ADLPMLogDataOutput pm = new ADLPMLogDataOutput { sensors = new int[512] };
+                        pm.size = Marshal.SizeOf(typeof(ADLPMLogDataOutput));
+                        if (_adlPmLog(_adlCtx, _adlAdapterIdx, ref pm) == 0 && pm.sensors != null)
+                        {
+                            // sensor[32] = CPU Temp, sensor[28] = GPU Edge Temp, sensor[17] = GPU GFX Activity %
+                            if (pm.sensors[32 * 2] != 0)
+                            {
+                                int ct = pm.sensors[32 * 2 + 1];
+                                if (ct >= 15 && ct <= 120) snap.CpuTempC = ct;
+                            }
+                            if (pm.sensors[28 * 2] != 0)
+                            {
+                                int gt = pm.sensors[28 * 2 + 1];
+                                if (gt >= 15 && gt <= 120) snap.GpuTempC = gt;
+                            }
+                            if (pm.sensors[17 * 2] != 0)
+                            {
+                                int gu = pm.sensors[17 * 2 + 1];
+                                if (gu >= 0 && gu <= 100) snap.GpuPercent = gu;
+                            }
+                        }
+                    }
+                    if (snap.GpuTempC < 0 && _adlTemp != null)
+                    {
+                        int t = 0;
+                        if (_adlTemp(_adlCtx, _adlAdapterIdx, 1, out t) == 0)
+                        {
+                            int tc = t / 1000;
+                            if (tc >= 15 && tc <= 120) snap.GpuTempC = tc;
+                        }
+                    }
+                }
+                catch { }
+            }
+
+            // 4. NVIDIA NVML (discrete GPU temp & usage)
+            if (_nvmlDev != IntPtr.Zero)
+            {
+                try
+                {
+                    if (snap.GpuTempC < 0 && _nvmlTemp != null)
+                    {
+                        uint nt = 0;
+                        if (_nvmlTemp(_nvmlDev, 0, out nt) == 0 && nt >= 15 && nt <= 120)
+                            snap.GpuTempC = (int)nt;
+                    }
+                    if (snap.GpuPercent < 0 && _nvmlUtil != null)
+                    {
+                        NVMLUtilization nu;
+                        if (_nvmlUtil(_nvmlDev, out nu) == 0 && nu.gpu <= 100)
+                            snap.GpuPercent = (int)nu.gpu;
+                    }
+                }
+                catch { }
+            }
+
+            // 5. Universal WDDM GPU Engine % & ACPI ThermalZone fallbacks (background thread)
+            bool needBgGpu = snap.GpuPercent < 0;
+            bool needBgCpuT = snap.CpuTempC < 0;
+            if (needBgGpu || needBgCpuT)
+            {
+                EnsureBackgroundFallbackLoop(needBgGpu, needBgCpuT);
+                if (needBgGpu && _bgGpuPct >= 0) snap.GpuPercent = _bgGpuPct;
+                if (needBgCpuT && _bgCpuTempC > 0) snap.CpuTempC = _bgCpuTempC;
+            }
+            return snap;
+        }
+    }
+
     internal sealed class TaskbarNetSpeedForm : Form
     {
         [StructLayout(LayoutKind.Sequential)]
@@ -1136,34 +1642,110 @@ namespace iBogyAssist
         private static extern bool SetWindowPos(IntPtr hWnd, IntPtr hWndInsertAfter, int X, int Y, int cx, int cy, uint uFlags);
         [DllImport("user32.dll", SetLastError = true)]
         private static extern bool SetLayeredWindowAttributes(IntPtr hwnd, uint crKey, byte bAlpha, uint dwFlags);
+        [DllImport("user32.dll")]
+        private static extern IntPtr GetDC(IntPtr hWnd);
+        [DllImport("user32.dll")]
+        private static extern int ReleaseDC(IntPtr hWnd, IntPtr hDC);
+        [DllImport("user32.dll")]
+        private static extern int FillRect(IntPtr hDC, ref RECT lprc, IntPtr hbr);
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+        private static extern int DrawTextW(IntPtr hDC, string lpchText, int cchText, ref RECT lprc, uint format);
+        [DllImport("gdi32.dll")]
+        private static extern IntPtr CreateCompatibleDC(IntPtr hdc);
+        [DllImport("gdi32.dll")]
+        private static extern IntPtr CreateCompatibleBitmap(IntPtr hdc, int nWidth, int nHeight);
+        [DllImport("gdi32.dll")]
+        private static extern IntPtr SelectObject(IntPtr hdc, IntPtr hgdiobj);
+        [DllImport("gdi32.dll")]
+        private static extern bool DeleteObject(IntPtr hObject);
+        [DllImport("gdi32.dll")]
+        private static extern bool DeleteDC(IntPtr hdc);
+        [DllImport("gdi32.dll")]
+        private static extern bool BitBlt(IntPtr hdcDest, int xDest, int yDest, int w, int h, IntPtr hdcSrc, int xSrc, int ySrc, uint rop);
+        [DllImport("gdi32.dll", CharSet = CharSet.Unicode)]
+        private static extern IntPtr CreateFontIndirectW(ref LOGFONTW lplf);
+        [DllImport("gdi32.dll")]
+        private static extern int SetBkMode(IntPtr hdc, int mode);
+        [DllImport("gdi32.dll")]
+        private static extern uint SetTextColor(IntPtr hdc, uint color);
+        [DllImport("gdi32.dll")]
+        private static extern IntPtr CreateSolidBrush(uint color);
+        [DllImport("gdi32.dll", CharSet = CharSet.Unicode)]
+        private static extern bool GetTextExtentPoint32W(IntPtr hdc, string lpString, int c, out GDI_SIZE lpSize);
+        [DllImport("gdi32.dll")]
+        private static extern uint GetPixel(IntPtr hdc, int x, int y);
+        [DllImport("gdi32.dll")]
+        private static extern int GetDeviceCaps(IntPtr hdc, int nIndex);
         [DllImport("iphlpapi.dll")]
         private static extern int GetIfTable2(out IntPtr Table);
         [DllImport("iphlpapi.dll")]
         private static extern void FreeMibTable(IntPtr Memory);
 
+        [StructLayout(LayoutKind.Sequential)]
+        private struct GDI_SIZE { public int cx, cy; }
+
+        [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+        private struct LOGFONTW
+        {
+            public int lfHeight;
+            public int lfWidth;
+            public int lfEscapement;
+            public int lfOrientation;
+            public int lfWeight;
+            public byte lfItalic;
+            public byte lfUnderline;
+            public byte lfStrikeOut;
+            public byte lfCharSet;
+            public byte lfOutPrecision;
+            public byte lfClipPrecision;
+            public byte lfQuality;
+            public byte lfPitchAndFamily;
+            [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)]
+            public string lfFaceName;
+        }
+
+        private struct CellPair
+        {
+            public string LabelTop, ValTop, SampleTop;
+            public string LabelBot, ValBot, SampleBot;
+            public int LabelW, ValueW, ColW;
+        }
+
         private const int WS_EX_TOOLWINDOW = 0x00000080;
         private const int WS_EX_LAYERED = 0x00080000;
         private const int WS_EX_NOACTIVATE = 0x08000000;
         private const uint SWP_NOACTIVATE = 0x0010;
-        private const uint SWP_FRAMECHANGED = 0x0020;
         private const uint SWP_SHOWWINDOW = 0x0040;
         private const uint LWA_COLORKEY = 0x00000001;
         private const uint GA_PARENT = 1;
+        private const uint SRCCOPY = 0x00CC0020;
+        private const uint DT_LEFT = 0x0000;
+        private const uint DT_VCENTER = 0x0004;
+        private const uint DT_SINGLELINE = 0x0020;
+        private const uint DT_NOCLIP = 0x0100;
+        private const uint DT_NOPREFIX = 0x0800;
+        private const int TRANSPARENT = 1;
         private static readonly IntPtr HWND_TOP = IntPtr.Zero;
 
         private readonly ContextMenuStrip _menu;
         private readonly ToolTip _tip;
         private readonly System.Windows.Forms.Timer _timer;
+        private readonly System.Windows.Forms.Timer _posTimer;
+        private readonly System.Windows.Forms.Timer _initAttachTimer;
         private readonly Action _onOpenSettings;
-        private Font _font;
+        private IntPtr _hFont = IntPtr.Zero;
         private float _appliedFontSize = -1f;
+        private int _appliedDpi = 96;
         private readonly Stopwatch _sw;
         private readonly UserPreferenceChangedEventHandler _prefHandler;
 
         private Color _chromaKey;
         private Color _textColor;
-        private string _upText = "↑: 0.00 KB/s";
-        private string _downText = "↓: 0.00 KB/s";
+        private string _upVal = "0.00 KB/s";
+        private string _downVal = "0.00 KB/s";
+        private HardwareSnapshot _hwSnap = new HardwareSnapshot();
+        private readonly List<CellPair> _cols = new List<CellPair>();
+        private int _measuredRowH = 16;
 
         private bool _hasPrev = false;
         private ulong _prevSent = 0;
@@ -1171,11 +1753,12 @@ namespace iBogyAssist
         private ulong _sessionSent = 0;
         private ulong _sessionRecv = 0;
         private string _activeAdapter = "Network";
-        private int _repositionCounter = 0;
         private int _lastClientX = int.MinValue;
         private int _lastClientY = int.MinValue;
         private int _lastW = int.MinValue;
         private int _lastH = int.MinValue;
+        private int _lastNotifyLeft = int.MinValue;
+        private int _themeTick = 0;
         private string _cachedTipText = "";
         private string _lastTipText = "";
 
@@ -1183,21 +1766,22 @@ namespace iBogyAssist
         {
             _menu = menu;
             _onOpenSettings = onOpenSettings;
-            _font = new Font("Segoe UI", AssistSettings.NetFontSize, FontStyle.Regular);
-            _appliedFontSize = AssistSettings.NetFontSize;
+            _appliedDpi = DpiHelper.GetSystemDpi();
             _sw = new Stopwatch();
 
+            AutoScaleMode = AutoScaleMode.None;
             FormBorderStyle = FormBorderStyle.None;
             ShowInTaskbar = false;
             StartPosition = FormStartPosition.Manual;
-            Size = new Size(104, 34);
+            Size = new Size(104, 32);
             DoubleBuffered = false;
-            SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.UserPaint, true);
+            SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.UserPaint | ControlStyles.Opaque, true);
 
+            RebuildGdiFont(true);
             UpdateThemeColors();
             BackColor = _chromaKey;
             TransparencyKey = _chromaKey;
-            UpdateMetricsSize(false);
+            RebuildColumnsAndSize(false);
 
             _prefHandler = (s, e) =>
             {
@@ -1234,6 +1818,22 @@ namespace iBogyAssist
             _timer = new System.Windows.Forms.Timer { Interval = 1000 };
             _timer.Tick += (s, e) => UpdateSample();
 
+            // Fast 250ms TrayNotifyWnd tracker so widget snaps instantly when mic/tray icons appear!
+            _posTimer = new System.Windows.Forms.Timer { Interval = 250 };
+            _posTimer.Tick += (s, e) => FastTrackTaskbar();
+
+            _initAttachTimer = new System.Windows.Forms.Timer { Interval = 150 };
+            _initAttachTimer.Tick += (s, e) =>
+            {
+                _initAttachTimer.Stop();
+                if (AssistSettings.ShowNetMonitor && !IsDisposed)
+                {
+                    AttachAndPositionOnTaskbar(true);
+                    Invalidate();
+                    Update();
+                }
+            };
+
             ulong initSent, initRecv;
             SampleCounters(out initSent, out initRecv, out _activeAdapter);
             _prevSent = initSent;
@@ -1254,84 +1854,299 @@ namespace iBogyAssist
 
         protected override bool ShowWithoutActivation { get { return true; } }
 
+        private int TaskbarDpi(int px96)
+        {
+            return (int)Math.Round(px96 * (_appliedDpi / 96.0));
+        }
+
+        private void RebuildGdiFont(bool force)
+        {
+            float targetSize = Math.Max(7.0f, Math.Min(14.0f, AssistSettings.NetFontSize));
+            IntPtr trayWnd = FindWindow("Shell_TrayWnd", null);
+            int curDpi = DpiHelper.GetDpiForHwnd(trayWnd != IntPtr.Zero ? trayWnd : IntPtr.Zero);
+            if (!force && _hFont != IntPtr.Zero && Math.Abs(targetSize - _appliedFontSize) < 0.05f && curDpi == _appliedDpi)
+                return;
+
+            _appliedFontSize = targetSize;
+            _appliedDpi = curDpi;
+
+            int lfHeight = -(int)Math.Round(targetSize * curDpi / 72.0);
+            LOGFONTW lf = new LOGFONTW
+            {
+                lfHeight = lfHeight,
+                lfWeight = 400,
+                lfCharSet = 1, // DEFAULT_CHARSET
+                lfQuality = 5, // CLEARTYPE_QUALITY (matches native Windows clock & TrafficMonitor!)
+                lfFaceName = "Segoe UI"
+            };
+            IntPtr newFont = CreateFontIndirectW(ref lf);
+            if (newFont != IntPtr.Zero)
+            {
+                IntPtr old = _hFont;
+                _hFont = newFont;
+                if (old != IntPtr.Zero) DeleteObject(old);
+            }
+        }
+
         protected override void OnHandleCreated(EventArgs e)
         {
             base.OnHandleCreated(e);
-            UpdateMetricsSize(false);
+            RebuildColumnsAndSize(false);
             ApplyLayeredColorKey();
         }
 
+        protected override void OnPaintBackground(PaintEventArgs e) { }
+
         protected override void OnPaint(PaintEventArgs e)
         {
-            if (Width <= 0 || Height <= 0) return;
-            using (Bitmap bmp = new Bitmap(Width, Height, System.Drawing.Imaging.PixelFormat.Format24bppRgb))
+            if (Width <= 0 || Height <= 0 || _hFont == IntPtr.Zero) return;
+
+            IntPtr screenDc = e.Graphics.GetHdc();
+            IntPtr memDc = CreateCompatibleDC(screenDc);
+            IntPtr hBmp = CreateCompatibleBitmap(screenDc, Width, Height);
+            IntPtr oldBmp = SelectObject(memDc, hBmp);
+            IntPtr oldFont = SelectObject(memDc, _hFont);
+            IntPtr bgBrush = CreateSolidBrush(ToColorRef(_chromaKey));
+            try
             {
-                using (Graphics g = Graphics.FromImage(bmp))
+                RECT full = new RECT { Left = 0, Top = 0, Right = Width, Bottom = Height };
+                FillRect(memDc, ref full, bgBrush);
+                SetBkMode(memDc, TRANSPARENT);
+                SetTextColor(memDc, ToColorRef(_textColor));
+
+                int halfH = Height / 2;
+                int x = TaskbarDpi(4);
+                int gap = TaskbarDpi(8);
+                uint fl = DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX | DT_NOCLIP;
+
+                for (int i = 0; i < _cols.Count; i++)
                 {
-                    g.Clear(_chromaKey);
-                    g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;
-                    int halfH = Math.Max(14, Height / 2);
-                    using (SolidBrush brush = new SolidBrush(_textColor))
-                    using (StringFormat sf = new StringFormat(StringFormat.GenericTypographic))
-                    {
-                        sf.FormatFlags |= StringFormatFlags.NoWrap;
-                        sf.LineAlignment = StringAlignment.Center;
-                        sf.Alignment = StringAlignment.Near;
-                        g.DrawString(_upText, _font, brush, new RectangleF(4, 0, Width - 6, halfH), sf);
-                        g.DrawString(_downText, _font, brush, new RectangleF(4, halfH, Width - 6, Height - halfH), sf);
-                    }
+                    CellPair c = _cols[i];
+                    RECT rLblTop = new RECT { Left = x, Top = 0, Right = x + c.LabelW + 2, Bottom = halfH };
+                    RECT rValTop = new RECT { Left = x + c.LabelW, Top = 0, Right = x + c.ColW + 4, Bottom = halfH };
+                    DrawTextW(memDc, c.LabelTop, c.LabelTop.Length, ref rLblTop, fl);
+                    DrawTextW(memDc, c.ValTop, c.ValTop.Length, ref rValTop, fl);
+
+                    RECT rLblBot = new RECT { Left = x, Top = halfH, Right = x + c.LabelW + 2, Bottom = Height };
+                    RECT rValBot = new RECT { Left = x + c.LabelW, Top = halfH, Right = x + c.ColW + 4, Bottom = Height };
+                    DrawTextW(memDc, c.LabelBot, c.LabelBot.Length, ref rLblBot, fl);
+                    DrawTextW(memDc, c.ValBot, c.ValBot.Length, ref rValBot, fl);
+
+                    x += c.ColW + gap;
                 }
-                e.Graphics.DrawImageUnscaled(bmp, 0, 0);
+
+                BitBlt(screenDc, 0, 0, Width, Height, memDc, 0, 0, SRCCOPY);
+            }
+            finally
+            {
+                SelectObject(memDc, oldFont);
+                SelectObject(memDc, oldBmp);
+                DeleteObject(bgBrush);
+                DeleteObject(hBmp);
+                DeleteDC(memDc);
+                e.Graphics.ReleaseHdc(screenDc);
             }
         }
 
         private static uint ToColorRef(Color c) { return (uint)(c.R | (c.G << 8) | (c.B << 16)); }
 
+        private Color SampleTaskbarSurfaceColor(bool light)
+        {
+            Color fallback = AssistSettings.GetTaskbarChromaKey();
+            try
+            {
+                IntPtr trayWnd = FindWindow("Shell_TrayWnd", null);
+                if (trayWnd != IntPtr.Zero)
+                {
+                    RECT trc;
+                    if (GetWindowRect(trayWnd, out trc))
+                    {
+                        int barW = trc.Right - trc.Left;
+                        int barH = trc.Bottom - trc.Top;
+                        int sx = (IsHandleCreated && _lastClientX > 20) ? (_lastClientX - 10) : Math.Max(120, barW - 320);
+                        int sy = Math.Max(6, barH / 2);
+                        IntPtr dc = GetDC(trayWnd);
+                        if (dc != IntPtr.Zero)
+                        {
+                            try
+                            {
+                                uint px = GetPixel(dc, sx, sy);
+                                if (px != 0xFFFFFFFFu)
+                                {
+                                    int r = (int)(px & 0xFF);
+                                    int g = (int)((px >> 8) & 0xFF);
+                                    int b = (int)((px >> 16) & 0xFF);
+                                    double lum = 0.299 * r + 0.587 * g + 0.114 * b;
+                                    if ((light && lum > 165) || (!light && lum < 85))
+                                        return Color.FromArgb(r, g, b);
+                                }
+                            }
+                            finally { ReleaseDC(trayWnd, dc); }
+                        }
+                    }
+                }
+            }
+            catch { }
+            return fallback;
+        }
+
         private void UpdateThemeColors()
         {
             bool light = AssistSettings.IsLightTaskbar();
-            Color chroma = AssistSettings.GetTaskbarChromaKey();
+            Color chroma = SampleTaskbarSurfaceColor(light);
             Color text = AssistSettings.ResolveNetTextColor(light);
 
+            // Prevent color-key from accidentally knocking out text pixels
             int diff = Math.Abs(chroma.R - text.R) + Math.Abs(chroma.G - text.G) + Math.Abs(chroma.B - text.B);
             if (diff < 24)
             {
                 int nb = (chroma.B > 128) ? chroma.B - 18 : chroma.B + 18;
                 chroma = Color.FromArgb(chroma.R, chroma.G, nb);
             }
+            // Avoid pure black chroma key on Win11 dark mode (known right-click bug in TrafficMonitor Win11)
+            if (chroma.R == 0 && chroma.G == 0 && chroma.B == 0)
+                chroma = Color.FromArgb(24, 24, 24);
 
             _chromaKey = chroma;
             _textColor = text;
         }
 
-        private void UpdateMetricsSize(bool reposition)
+        private int MeasureGdiWidth(IntPtr hdc, string s)
+        {
+            if (string.IsNullOrEmpty(s)) return 0;
+            GDI_SIZE sz;
+            return GetTextExtentPoint32W(hdc, s, s.Length, out sz) ? sz.cx : 0;
+        }
+
+        private void RebuildColumnsList()
+        {
+            _cols.Clear();
+            string spdSample = AssistSettings.AutoUnit ? "88.88 MB/s" : "88.88 KB/s";
+            if (_upVal.Length > spdSample.Length) spdSample = _upVal;
+            if (_downVal.Length > spdSample.Length) spdSample = _downVal;
+
+            _cols.Add(new CellPair
+            {
+                LabelTop = "↑: ", ValTop = _upVal, SampleTop = spdSample,
+                LabelBot = "↓: ", ValBot = _downVal, SampleBot = spdSample
+            });
+
+            if (AssistSettings.ShowHwMonitor)
+            {
+                string cpuPctStr = _hwSnap.CpuPercent + " %";
+                string memPctStr = _hwSnap.MemPercent + " %";
+                string memGbStr = _hwSnap.MemUsedGb.ToString("0.0", CultureInfo.InvariantCulture) + " GB";
+                string gpuPctStr = (_hwSnap.GpuPercent >= 0 ? _hwSnap.GpuPercent : 0) + " %";
+                bool hasCpuT = _hwSnap.CpuTempC > 0;
+                bool hasGpuT = _hwSnap.GpuTempC > 0;
+
+                if (hasCpuT && hasGpuT)
+                {
+                    _cols.Add(new CellPair
+                    {
+                        LabelTop = "CPU: ", ValTop = cpuPctStr, SampleTop = "100 %",
+                        LabelBot = "CPU: ", ValBot = _hwSnap.CpuTempC + " °C", SampleBot = "100 °C"
+                    });
+                    _cols.Add(new CellPair
+                    {
+                        LabelTop = "GPU: ", ValTop = gpuPctStr, SampleTop = "100 %",
+                        LabelBot = "GPU: ", ValBot = _hwSnap.GpuTempC + " °C", SampleBot = "100 °C"
+                    });
+                    _cols.Add(new CellPair
+                    {
+                        LabelTop = "MEM: ", ValTop = memPctStr, SampleTop = "100 %",
+                        LabelBot = "RAM: ", ValBot = memGbStr, SampleBot = "99.9 GB"
+                    });
+                }
+                else
+                {
+                    _cols.Add(new CellPair
+                    {
+                        LabelTop = "CPU: ", ValTop = cpuPctStr, SampleTop = "100 %",
+                        LabelBot = "MEM: ", ValBot = memPctStr, SampleBot = "100 %"
+                    });
+                    if (hasGpuT)
+                    {
+                        _cols.Add(new CellPair
+                        {
+                            LabelTop = "GPU: ", ValTop = gpuPctStr, SampleTop = "100 %",
+                            LabelBot = "GPU: ", ValBot = _hwSnap.GpuTempC + " °C", SampleBot = "100 °C"
+                        });
+                    }
+                    else if (hasCpuT)
+                    {
+                        _cols.Add(new CellPair
+                        {
+                            LabelTop = "GPU: ", ValTop = gpuPctStr, SampleTop = "100 %",
+                            LabelBot = "CPU: ", ValBot = _hwSnap.CpuTempC + " °C", SampleBot = "100 °C"
+                        });
+                    }
+                    else
+                    {
+                        _cols.Add(new CellPair
+                        {
+                            LabelTop = "GPU: ", ValTop = gpuPctStr, SampleTop = "100 %",
+                            LabelBot = "RAM: ", ValBot = memGbStr, SampleBot = "99.9 GB"
+                        });
+                    }
+                }
+            }
+        }
+
+        private void RebuildColumnsAndSize(bool reposition)
         {
             try
             {
-                int barH = 48;
+                RebuildColumnsList();
+
+                int barW = 1920, barH = 48;
                 IntPtr trayWnd = FindWindow("Shell_TrayWnd", null);
                 if (trayWnd != IntPtr.Zero)
                 {
                     RECT trc;
-                    if (GetWindowRect(trayWnd, out trc) && (trc.Bottom - trc.Top) >= 28)
+                    if (GetWindowRect(trayWnd, out trc) && (trc.Bottom - trc.Top) >= 24)
+                    {
+                        barW = Math.Max(400, trc.Right - trc.Left);
                         barH = trc.Bottom - trc.Top;
+                    }
                 }
 
-                string sample = "↓: 999.9 KB/s";
-                if (_upText != null && _upText.Length > sample.Length) sample = _upText;
-                if (_downText != null && _downText.Length > sample.Length) sample = _downText;
-
-                int reqW = 104, reqH = 34;
-                using (Graphics g = Graphics.FromHwnd(IntPtr.Zero))
-                using (StringFormat sf = new StringFormat(StringFormat.GenericTypographic))
+                IntPtr screenDc = GetDC(IntPtr.Zero);
+                IntPtr memDc = CreateCompatibleDC(screenDc);
+                IntPtr oldFont = SelectObject(memDc, _hFont);
+                int totalW = TaskbarDpi(4);
+                int gap = TaskbarDpi(8);
+                int textH = 14;
+                try
                 {
-                    g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;
-                    sf.FormatFlags |= StringFormatFlags.NoWrap;
-                    SizeF sz = g.MeasureString(sample, _font, new PointF(0, 0), sf);
-                    int lineH = Math.Max(14, (int)Math.Ceiling(sz.Height) + 1);
-                    reqW = Math.Min(180, Math.Max(100, (int)Math.Ceiling(sz.Width) + 18));
-                    reqH = Math.Min(Math.Max(28, barH - 2), Math.Max(28, lineH * 2 + 2));
+                    GDI_SIZE hSz;
+                    if (GetTextExtentPoint32W(memDc, "↑↓°C99%", 7, out hSz))
+                        textH = Math.Max(11, hSz.cy);
+
+                    for (int i = 0; i < _cols.Count; i++)
+                    {
+                        CellPair c = _cols[i];
+                        c.LabelW = Math.Max(MeasureGdiWidth(memDc, c.LabelTop), MeasureGdiWidth(memDc, c.LabelBot));
+                        c.ValueW = Math.Max(MeasureGdiWidth(memDc, c.SampleTop), MeasureGdiWidth(memDc, c.SampleBot));
+                        c.ColW = c.LabelW + c.ValueW;
+                        _cols[i] = c;
+                        totalW += c.ColW + (i + 1 < _cols.Count ? gap : 0);
+                    }
                 }
+                finally
+                {
+                    SelectObject(memDc, oldFont);
+                    DeleteDC(memDc);
+                    ReleaseDC(IntPtr.Zero, screenDc);
+                }
+                totalW += TaskbarDpi(4);
+
+                // Match TrafficMonitor exact height: DPI(32) at 9pt (leaves clean ~8px margin top/bottom on Win11 48px bar!)
+                double fontRatio = Math.Max(7.0, Math.Min(14.0, _appliedFontSize)) / 9.0;
+                int rowH = Math.Max((int)Math.Round(16.0 * (_appliedDpi / 96.0) * fontRatio), textH);
+                _measuredRowH = rowH;
+                int reqH = Math.Min(Math.Max(24, barH - 4), rowH * 2);
+                int reqW = Math.Min(Math.Max(TaskbarDpi(100), barW * 2 / 3), Math.Max(TaskbarDpi(72), totalW));
 
                 bool sizeChanged = (Width != reqW || Height != reqH);
                 if (sizeChanged)
@@ -1346,17 +2161,9 @@ namespace iBogyAssist
 
         public void ApplyAppearance()
         {
-            bool changed = false;
-            float targetSize = Math.Max(7.0f, Math.Min(14.0f, AssistSettings.NetFontSize));
-            if (Math.Abs(targetSize - _appliedFontSize) > 0.05f)
-            {
-                Font oldFont = _font;
-                _font = new Font("Segoe UI", targetSize, FontStyle.Regular);
-                _appliedFontSize = targetSize;
-                try { if (oldFont != null) oldFont.Dispose(); } catch { }
-                changed = true;
-            }
-
+            if (AssistSettings.ShowHwMonitor && _hwSnap.MemPercent == 0)
+                _hwSnap = HardwareMonitorEngine.Sample();
+            RebuildGdiFont(false);
             Color oldChroma = _chromaKey, oldText = _textColor;
             UpdateThemeColors();
             if (_chromaKey != oldChroma || _textColor != oldText)
@@ -1364,14 +2171,10 @@ namespace iBogyAssist
                 BackColor = _chromaKey;
                 TransparencyKey = _chromaKey;
                 ApplyLayeredColorKey();
-                changed = true;
             }
-
-            if (changed)
-            {
-                UpdateMetricsSize(true);
-                Invalidate();
-            }
+            RebuildColumnsAndSize(true);
+            Invalidate();
+            Update();
         }
 
         private void ApplyLayeredColorKey()
@@ -1383,8 +2186,12 @@ namespace iBogyAssist
         {
             if (active)
             {
-                ApplyThemeColor();
-                UpdateMetricsSize(false);
+                if (AssistSettings.ShowHwMonitor) _hwSnap = HardwareMonitorEngine.Sample();
+                RebuildGdiFont(false);
+                UpdateThemeColors();
+                BackColor = _chromaKey;
+                TransparencyKey = _chromaKey;
+                RebuildColumnsAndSize(false);
                 Show();
                 AttachAndPositionOnTaskbar(true);
                 ApplyLayeredColorKey();
@@ -1392,20 +2199,55 @@ namespace iBogyAssist
                 Update();
                 _sw.Restart();
                 _timer.Start();
+                _posTimer.Start();
+                _initAttachTimer.Start();
             }
             else
             {
+                _initAttachTimer.Stop();
+                _posTimer.Stop();
                 _timer.Stop();
                 Hide();
             }
         }
 
-        public void ApplyThemeColor()
+        public void ApplyThemeColor() { ApplyAppearance(); }
+        public void RepositionOnTaskbar() { AttachAndPositionOnTaskbar(true); }
+
+        private int ComputeRightTaskbarAnchor(IntPtr trayWnd, RECT trayRc, IntPtr notifyWnd)
         {
-            ApplyAppearance();
+            RECT nrc;
+            int rightAnchor = (notifyWnd != IntPtr.Zero && GetWindowRect(notifyWnd, out nrc) && nrc.Left > trayRc.Left + 80)
+                ? (nrc.Left + 2)
+                : (trayRc.Right - TaskbarDpi(200));
+
+            IntPtr tmWnd = FindWindowEx(trayWnd, IntPtr.Zero, null, "TrafficMonitorTaskbarWindow");
+            if (tmWnd != IntPtr.Zero && tmWnd != Handle && IsWindowVisible(tmWnd))
+            {
+                RECT tmRc;
+                if (GetWindowRect(tmWnd, out tmRc) && tmRc.Right > trayRc.Left + 200 && Math.Abs(tmRc.Right - rightAnchor) < TaskbarDpi(120))
+                    rightAnchor = tmRc.Left - TaskbarDpi(8);
+            }
+            return rightAnchor;
         }
 
-        public void RepositionOnTaskbar() { AttachAndPositionOnTaskbar(true); }
+        private void FastTrackTaskbar()
+        {
+            if (!IsHandleCreated || !AssistSettings.ShowNetMonitor || (_menu != null && _menu.Visible)) return;
+            IntPtr trayWnd = FindWindow("Shell_TrayWnd", null);
+            if (trayWnd == IntPtr.Zero) return;
+            if (GetAncestor(Handle, GA_PARENT) != trayWnd || !IsWindowVisible(Handle))
+            {
+                AttachAndPositionOnTaskbar(true);
+                return;
+            }
+            RECT trayRc;
+            if (!GetWindowRect(trayWnd, out trayRc)) return;
+            IntPtr notifyWnd = FindWindowEx(trayWnd, IntPtr.Zero, "TrayNotifyWnd", null);
+            int anchor = ComputeRightTaskbarAnchor(trayWnd, trayRc, notifyWnd);
+            if (anchor != _lastNotifyLeft)
+                AttachAndPositionOnTaskbar(false);
+        }
 
         private void AttachAndPositionOnTaskbar(bool force)
         {
@@ -1430,22 +2272,44 @@ namespace iBogyAssist
                 int targetW = Width;
                 int targetH = Height;
                 int barW = trayRc.Right - trayRc.Left;
-                int barH = Math.Max(28, trayRc.Bottom - trayRc.Top);
-                int clientY = Math.Max(0, (barH - targetH) / 2);
+                int barH = Math.Max(24, trayRc.Bottom - trayRc.Top);
+
+                // Vertical alignment matching Win11TaskbarDlg.cpp (handles touch-tablet taskbar padding too!)
+                int startH = barH;
+                IntPtr startWnd = FindWindowEx(trayWnd, IntPtr.Zero, "Start", null);
+                if (startWnd != IntPtr.Zero)
+                {
+                    RECT src;
+                    if (GetWindowRect(startWnd, out src) && (src.Bottom - src.Top) >= 24)
+                        startH = src.Bottom - src.Top;
+                }
+                int clientY = Math.Max(0, (startH - targetH) / 2 + (barH - startH));
                 int clientX;
 
-                if (AssistSettings.NetMonitorLeft)
+                IntPtr notifyWnd = FindWindowEx(trayWnd, IntPtr.Zero, "TrayNotifyWnd", null);
+                int rightAnchor = ComputeRightTaskbarAnchor(trayWnd, trayRc, notifyWnd);
+                _lastNotifyLeft = rightAnchor;
+
+                if (AssistSettings.NetMonitorLeft && AssistSettings.DetectWin11CenteredTaskbar())
                 {
-                    clientX = 12;
+                    // Check if Windows 11 Widgets button is shown
+                    bool widgetsShown = false;
+                    try
+                    {
+                        using (RegistryKey k = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced", false))
+                            if (k != null) widgetsShown = Convert.ToInt32(k.GetValue("TaskbarDa", 0)) != 0;
+                    }
+                    catch { }
+                    clientX = widgetsShown ? TaskbarDpi(160) : TaskbarDpi(8);
+                }
+                else if (AssistSettings.NetMonitorLeft && Environment.OSVersion.Version.Build < 22000)
+                {
+                    clientX = TaskbarDpi(8);
                 }
                 else
                 {
-                    IntPtr notifyWnd = FindWindowEx(trayWnd, IntPtr.Zero, "TrayNotifyWnd", null);
-                    RECT notifyRc;
-                    if (notifyWnd != IntPtr.Zero && GetWindowRect(notifyWnd, out notifyRc) && notifyRc.Left > trayRc.Left + 120)
-                        clientX = (notifyRc.Left - trayRc.Left) - targetW - 6;
-                    else
-                        clientX = barW - targetW - 180;
+                    // Exact TrafficMonitor Win11TaskbarDlg.cpp anchor: rightAnchor - width (auto-sits beside TrafficMonitor if running!)
+                    clientX = (rightAnchor - trayRc.Left) - targetW;
                 }
 
                 if (!force && alreadyAttached && clientX == _lastClientX && clientY == _lastClientY && targetW == _lastW && targetH == _lastH && IsWindowVisible(Handle))
@@ -1459,7 +2323,6 @@ namespace iBogyAssist
                 uint flags = SWP_NOACTIVATE | (AssistSettings.ShowNetMonitor ? SWP_SHOWWINDOW : 0u);
                 if (force || !alreadyAttached || sizeChanged)
                 {
-                    // Win11 DWM layered child surface commit: brief 1px width cycle using saved targetW/targetH prevents creep
                     SetWindowPos(Handle, HWND_TOP, clientX, clientY, targetW + 1, targetH, flags);
                     SetWindowPos(Handle, HWND_TOP, clientX, clientY, targetW, targetH, flags);
                     ApplyLayeredColorKey();
@@ -1485,6 +2348,9 @@ namespace iBogyAssist
                 if (dt < 0.2) dt = 1.0;
                 _sw.Restart();
 
+                if (AssistSettings.ShowHwMonitor)
+                    _hwSnap = HardwareMonitorEngine.Sample();
+
                 if (_hasPrev)
                 {
                     ulong ds = (sent >= _prevSent) ? (sent - _prevSent) : 0;
@@ -1492,21 +2358,26 @@ namespace iBogyAssist
                     _sessionSent += ds;
                     _sessionRecv += dr;
 
-                    string newUp = "↑: " + SpeedFormatter.FormatSpeed(ds / dt, AssistSettings.AutoUnit);
-                    string newDown = "↓: " + SpeedFormatter.FormatSpeed(dr / dt, AssistSettings.AutoUnit);
-                    if (newUp != _upText || newDown != _downText)
-                    {
-                        _upText = newUp;
-                        _downText = newDown;
-                        Invalidate();
-                    }
+                    _upVal = SpeedFormatter.FormatSpeed(ds / dt, AssistSettings.AutoUnit);
+                    _downVal = SpeedFormatter.FormatSpeed(dr / dt, AssistSettings.AutoUnit);
 
+                    RebuildColumnsAndSize(true);
+                    Invalidate();
+
+                    string hwTip = "";
+                    if (AssistSettings.ShowHwMonitor)
+                    {
+                        hwTip = string.Format(
+                            CultureInfo.InvariantCulture,
+                            "\r\nCPU: {0}%{1}  |  GPU: {2}%{3}  |  RAM: {4}% ({5:0.0} GB)",
+                            _hwSnap.CpuPercent, _hwSnap.CpuTempC > 0 ? (" / " + _hwSnap.CpuTempC + "°C") : "",
+                            _hwSnap.GpuPercent >= 0 ? _hwSnap.GpuPercent : 0, _hwSnap.GpuTempC > 0 ? (" / " + _hwSnap.GpuTempC + "°C") : "",
+                            _hwSnap.MemPercent, _hwSnap.MemUsedGb);
+                    }
                     _cachedTipText = string.Format(
                         CultureInfo.InvariantCulture,
-                        "iBOGY Assist — Net Speed\r\nAdapter: {0}\r\nTotal ↑: {1:N1} MB  |  ↓: {2:N1} MB\r\nDouble-click for settings",
-                        adapter,
-                        _sessionSent / 1048576.0,
-                        _sessionRecv / 1048576.0);
+                        "iBOGY Assist — Monitor\r\nAdapter: {0}\r\nTotal ↑: {1:N1} MB  |  ↓: {2:N1} MB{3}\r\nDouble-click for settings",
+                        adapter, _sessionSent / 1048576.0, _sessionRecv / 1048576.0, hwTip);
                 }
 
                 _prevSent = sent;
@@ -1514,12 +2385,19 @@ namespace iBogyAssist
                 _hasPrev = true;
                 _activeAdapter = adapter;
 
-                _repositionCounter++;
-                if (_repositionCounter >= 3)
+                _themeTick++;
+                if (_themeTick >= 4)
                 {
-                    _repositionCounter = 0;
-                    ApplyThemeColor();
-                    AttachAndPositionOnTaskbar(false);
+                    _themeTick = 0;
+                    Color oldChroma = _chromaKey, oldText = _textColor;
+                    UpdateThemeColors();
+                    if (_chromaKey != oldChroma || _textColor != oldText)
+                    {
+                        BackColor = _chromaKey;
+                        TransparencyKey = _chromaKey;
+                        ApplyLayeredColorKey();
+                        Invalidate();
+                    }
                 }
             }
             catch { }
@@ -1594,9 +2472,11 @@ namespace iBogyAssist
             if (disposing)
             {
                 try { SystemEvents.UserPreferenceChanged -= _prefHandler; } catch { }
+                try { _initAttachTimer.Stop(); _initAttachTimer.Dispose(); } catch { }
+                try { _posTimer.Stop(); _posTimer.Dispose(); } catch { }
                 try { _timer.Stop(); _timer.Dispose(); } catch { }
                 try { _tip.Dispose(); } catch { }
-                try { _font.Dispose(); } catch { }
+                try { if (_hFont != IntPtr.Zero) { DeleteObject(_hFont); _hFont = IntPtr.Zero; } } catch { }
             }
             base.Dispose(disposing);
         }
@@ -1605,6 +2485,7 @@ namespace iBogyAssist
     internal sealed class AssistTrayWindow : Form
     {
         private const int WM_HOTKEY = 0x0312;
+        private const int WM_DPICHANGED = 0x02E0;
         private const uint WM_INPUTLANGCHANGEREQUEST = 0x0050;
         private const uint MOD_ALT = 0x0001;
         private const uint MOD_CONTROL = 0x0002;
@@ -1639,6 +2520,10 @@ namespace iBogyAssist
         private static extern uint MapVirtualKey(uint uCode, uint uMapType);
         [DllImport("user32.dll", SetLastError = true)]
         private static extern uint SendInput(uint nInputs, INPUT[] pInputs, int cbSize);
+        [DllImport("user32.dll")]
+        private static extern bool ShowWindow(IntPtr hWnd, int nCmdShow);
+        [DllImport("user32.dll", SetLastError = true)]
+        private static extern bool ChangeWindowMessageFilterEx(IntPtr hWnd, uint msg, uint action, IntPtr changeFilterStruct);
 
         [StructLayout(LayoutKind.Sequential)] private struct INPUT { public uint type; public INPUTUNION U; }
         [StructLayout(LayoutKind.Explicit)] private struct INPUTUNION { [FieldOffset(0)] public MOUSEINPUT mi; [FieldOffset(0)] public KEYBDINPUT ki; }
@@ -1651,15 +2536,16 @@ namespace iBogyAssist
 
         private readonly NotifyIcon _tray;
         private readonly ContextMenuStrip _menu;
-        private readonly ToolStripMenuItem _miHeader, _miOpen, _miToggle, _miAutoLang, _miStartup, _miNetMon, _miNetLeft, _miUpdate, _miReport, _miLang, _miExit;
-        private readonly Panel _statusPill, _pnlColorSwatch;
+        private readonly ToolStripMenuItem _miHeader, _miOpen, _miToggle, _miAutoLang, _miStartup, _miNetMon, _miHwMon, _miNetLeft, _miTaskMgr, _miUpdate, _miReport, _miLang, _miExit;
+        private readonly Panel _topAccent, _statusPill, _cardKb, _cardNet, _cardSup, _pnlColorSwatch;
         private readonly Label _lblBrand, _lblStatus, _lblCardKbTitle, _lblHotkey, _lblTestHint, _lblCardNetTitle, _lblUnit, _lblColor, _lblFontSize, _lblCardSupTitle, _lblIdleNote;
         private readonly Button _btnUpdate, _btnLang, _btnTry, _btnReport, _btnHide, _btnExit;
         private readonly ComboBox _cmbHotkey, _cmbUnit, _cmbColor, _cmbFontSize;
-        private readonly CheckBox _chkEnabled, _chkAutoLang, _chkStartup, _chkNetMon, _chkNetLeft;
+        private readonly CheckBox _chkEnabled, _chkAutoLang, _chkStartup, _chkNetMon, _chkHwMon, _chkNetLeft;
         private readonly TextBox _txtTest;
         private readonly TaskbarNetSpeedForm _netForm;
 
+        private double _scale = 1.0;
         private bool _allowShow, _exiting = false, _enabled = true, _busy = false, _hotkeyOk = false, _syncingUi = false, _checkingUpdate = false;
         private uint _activeVk = VK_OEM_3;
         private string _shortcutLabel = "Ctrl + ~ (ذ)";
@@ -1669,11 +2555,79 @@ namespace iBogyAssist
         private readonly System.Windows.Forms.Timer _updatePeriodicTimer;
         private readonly bool _silentStart;
 
+        private int S(int v) { return DpiHelper.Scale(v, _scale); }
+        private Point Pt(int x, int y) { return new Point(S(x), S(y)); }
+        private Size Sz(int w, int h) { return new Size(S(w), S(h)); }
+        private float Fp(float pt) { return DpiHelper.FontPt(pt); }
+
+        private void ApplyScaledBounds()
+        {
+            const int baseW = 520;
+            const int baseH = 618;
+            Rectangle wa = Screen.FromPoint(Cursor.Position).WorkingArea;
+            if (IsHandleCreated) wa = Screen.FromHandle(Handle).WorkingArea;
+
+            int wantW = S(baseW);
+            int wantH = S(baseH);
+            if (wantH > wa.Height - S(54))
+            {
+                AutoScroll = true;
+                AutoScrollMinSize = new Size(wantW, wantH);
+                ClientSize = new Size(wantW + SystemInformation.VerticalScrollBarWidth + S(4), Math.Max(S(360), wa.Height - S(54)));
+            }
+            else
+            {
+                AutoScroll = false;
+                AutoScrollMinSize = Size.Empty;
+                ClientSize = new Size(wantW, wantH);
+            }
+
+            _topAccent.SetBounds(0, 0, Math.Max(wantW, ClientSize.Width), S(4));
+            _lblBrand.SetBounds(S(20), S(14), S(180), S(26));
+            _statusPill.SetBounds(S(20), S(42), S(282), S(24));
+            _lblStatus.SetBounds(S(8), 0, S(266), S(24));
+            _btnUpdate.SetBounds(S(320), S(20), S(84), S(34));
+            _btnLang.SetBounds(S(412), S(20), S(88), S(34));
+
+            _cardKb.SetBounds(S(20), S(78), S(480), S(166));
+            _lblCardKbTitle.SetBounds(S(16), S(12), S(448), S(22));
+            _lblHotkey.SetBounds(S(16), S(40), S(176), S(26));
+            _cmbHotkey.SetBounds(S(200), S(39), S(264), S(26));
+            _txtTest.SetBounds(S(16), S(74), S(370), S(30));
+            _btnTry.SetBounds(S(394), S(73), S(70), S(30));
+            _lblTestHint.SetBounds(S(16), S(108), S(448), S(18));
+            _chkEnabled.SetBounds(S(16), S(130), S(218), S(24));
+            _chkAutoLang.SetBounds(S(240), S(130), S(224), S(24));
+
+            _cardNet.SetBounds(S(20), S(256), S(480), S(198));
+            _lblCardNetTitle.SetBounds(S(16), S(12), S(448), S(22));
+            _chkNetMon.SetBounds(S(16), S(38), S(448), S(24));
+            _chkHwMon.SetBounds(S(16), S(65), S(448), S(24));
+            _chkNetLeft.SetBounds(S(16), S(92), S(448), S(24));
+            _lblUnit.SetBounds(S(16), S(124), S(176), S(24));
+            _cmbUnit.SetBounds(S(200), S(122), S(264), S(26));
+            _lblColor.SetBounds(S(16), S(158), S(74), S(24));
+            _cmbColor.SetBounds(S(92), S(156), S(184), S(26));
+            _pnlColorSwatch.SetBounds(S(282), S(157), S(24), S(24));
+            _lblFontSize.SetBounds(S(314), S(158), S(76), S(24));
+            _cmbFontSize.SetBounds(S(394), S(156), S(70), S(26));
+
+            _cardSup.SetBounds(S(20), S(466), S(480), S(82));
+            _lblCardSupTitle.SetBounds(S(16), S(10), S(448), S(20));
+            _chkStartup.SetBounds(S(16), S(32), S(306), S(24));
+            _btnReport.SetBounds(S(330), S(26), S(134), S(34));
+            _lblIdleNote.SetBounds(S(16), S(56), S(306), S(18));
+
+            _btnHide.SetBounds(S(20), S(562), S(320), S(40));
+            _btnExit.SetBounds(S(352), S(562), S(148), S(40));
+        }
+
         public AssistTrayWindow(bool silentStart, bool isFirstRun)
         {
             _silentStart = silentStart;
             _allowShow = !silentStart;
-            AssistDiagnostics.RecordEvent("Started v" + AssistSettings.Version + " (silent=" + silentStart + ")");
+            _scale = DpiHelper.GetScaleForHwnd(IntPtr.Zero);
+            AssistDiagnostics.RecordEvent("Started v" + AssistSettings.Version + " (silent=" + silentStart + ", scale=" + _scale.ToString("0.00", CultureInfo.InvariantCulture) + ")");
 
             if (isFirstRun)
             {
@@ -1690,70 +2644,69 @@ namespace iBogyAssist
             if (appIcon == null) appIcon = SystemIcons.Application;
             Icon = appIcon;
 
+            AutoScaleMode = AutoScaleMode.None;
             Text = "iBOGY Assist v" + AssistSettings.Version;
-            ClientSize = new Size(520, 586);
             FormBorderStyle = FormBorderStyle.FixedSingle;
             MaximizeBox = false;
             StartPosition = FormStartPosition.CenterScreen;
             BackColor = AssistTheme.Bg;
             ForeColor = AssistTheme.Text;
-            Font = new Font("Segoe UI", 9.0f);
-            ShowInTaskbar = !silentStart;
+            Font = new Font("Segoe UI", Fp(9.0f));
+            ShowInTaskbar = true;
 
             // Top Orange Accent Bar
-            Controls.Add(new Panel { Location = new Point(0, 0), Size = new Size(520, 4), BackColor = AssistTheme.Orange });
+            _topAccent = new Panel { BackColor = AssistTheme.Orange };
+            Controls.Add(_topAccent);
 
             // --- Header ---
             _lblBrand = new Label
             {
-                Location = new Point(20, 14), Size = new Size(140, 26),
-                Font = new Font("Segoe UI Semibold", 13.0f, FontStyle.Bold),
+                UseMnemonic = false,
+                Font = new Font("Segoe UI Semibold", Fp(13.0f), FontStyle.Bold),
                 ForeColor = AssistTheme.Text, Text = "iBOGY Assist"
             };
             Controls.Add(_lblBrand);
 
-            _statusPill = new Panel { Location = new Point(20, 42), Size = new Size(274, 24), BackColor = AssistTheme.Green };
+            _statusPill = new Panel { BackColor = AssistTheme.Green };
             _lblStatus = new Label
             {
-                Location = new Point(8, 0), Size = new Size(258, 24),
+                UseMnemonic = false,
                 TextAlign = ContentAlignment.MiddleLeft,
                 UseCompatibleTextRendering = true,
-                Font = new Font("Segoe UI Semibold", 8.6f, FontStyle.Bold),
+                Font = new Font("Segoe UI Semibold", Fp(8.6f), FontStyle.Bold),
                 ForeColor = Color.White, Text = "Initializing..."
             };
             _statusPill.Controls.Add(_lblStatus);
             Controls.Add(_statusPill);
 
             _btnUpdate = MakeBtn("", 320, 20, 84, 34, AssistTheme.SlateBtn);
-            _btnUpdate.Font = new Font("Segoe UI Semibold", 8.8f);
+            _btnUpdate.Font = new Font("Segoe UI Semibold", Fp(8.8f));
             _btnUpdate.Click += async (s, e) => await CheckForUpdatesAsync(false);
 
             _btnLang = MakeBtn("العربية", 412, 20, 88, 34, AssistTheme.Teal);
-            _btnLang.Font = new Font("Segoe UI Semibold", 9.2f, FontStyle.Bold);
+            _btnLang.Font = new Font("Segoe UI Semibold", Fp(9.2f), FontStyle.Bold);
             _btnLang.Click += (s, e) => ToggleLanguage();
 
             // --- Card 1: Smart Keyboard Fixer ---
-            Panel cardKb = MakeCard(20, 78, 480, 166);
+            _cardKb = MakeCard(20, 78, 480, 166);
             _lblCardKbTitle = new Label
             {
-                Location = new Point(16, 12), Size = new Size(448, 22),
-                Font = new Font("Segoe UI Semibold", 9.6f, FontStyle.Bold),
+                UseMnemonic = false,
+                Font = new Font("Segoe UI Semibold", Fp(9.6f), FontStyle.Bold),
                 ForeColor = AssistTheme.OrangeSoft
             };
-            cardKb.Controls.Add(_lblCardKbTitle);
+            _cardKb.Controls.Add(_lblCardKbTitle);
 
-            _lblHotkey = new Label { Location = new Point(16, 40), Size = new Size(176, 26), TextAlign = ContentAlignment.MiddleLeft, ForeColor = AssistTheme.Muted };
-            cardKb.Controls.Add(_lblHotkey);
+            _lblHotkey = new Label { UseMnemonic = false, TextAlign = ContentAlignment.MiddleLeft, ForeColor = AssistTheme.Muted, Font = new Font("Segoe UI", Fp(9.0f)) };
+            _cardKb.Controls.Add(_lblHotkey);
 
             _cmbHotkey = new ComboBox
             {
-                Location = new Point(200, 39), Size = new Size(264, 26),
                 DropDownStyle = ComboBoxStyle.DropDownList,
-                BackColor = AssistTheme.Input, ForeColor = AssistTheme.Text,
-                Font = new Font("Segoe UI Semibold", 9.0f)
+                Font = new Font("Segoe UI Semibold", Fp(9.0f))
             };
+            DpiHelper.StyleDarkComboBox(_cmbHotkey, _scale);
             _cmbHotkey.Items.AddRange(new object[] { "Ctrl + ~ (ذ)", "Ctrl + Shift + ~ (ذ)", "Alt + ~ (ذ)", "Pause / Break" });
-            _cmbHotkey.SelectedIndex = Math.Max(0, Math.Min(3, AssistSettings.HotkeyIndex));
             _cmbHotkey.SelectedIndexChanged += (s, e) =>
             {
                 if (_syncingUi) return;
@@ -1761,86 +2714,91 @@ namespace iBogyAssist
                 AssistSettings.Save();
                 if (_enabled && IsHandleCreated) RegisterGlobalShortcut(true, false);
             };
-            cardKb.Controls.Add(_cmbHotkey);
+            _cardKb.Controls.Add(_cmbHotkey);
+            _syncingUi = true;
+            try { _cmbHotkey.SelectedIndex = Math.Max(0, Math.Min(3, AssistSettings.HotkeyIndex)); } finally { _syncingUi = false; }
 
             _txtTest = new TextBox
             {
-                Location = new Point(16, 74), Size = new Size(370, 30),
-                Font = new Font("Segoe UI", 11.2f, FontStyle.Bold),
+                Font = new Font("Segoe UI", Fp(11.0f), FontStyle.Bold),
                 BackColor = AssistTheme.Input, ForeColor = AssistTheme.Text,
                 BorderStyle = BorderStyle.FixedSingle, Text = "hgsghl ugd;l"
             };
-            cardKb.Controls.Add(_txtTest);
+            _cardKb.Controls.Add(_txtTest);
 
             _btnTry = new Button
             {
-                Location = new Point(394, 73), Size = new Size(70, 30),
+                UseMnemonic = false,
                 FlatStyle = FlatStyle.Flat, BackColor = AssistTheme.Teal,
-                ForeColor = Color.White, Font = new Font("Segoe UI Semibold", 9.0f, FontStyle.Bold),
+                ForeColor = Color.White, Font = new Font("Segoe UI Semibold", Fp(9.0f), FontStyle.Bold),
                 Cursor = Cursors.Hand
             };
             _btnTry.FlatAppearance.BorderSize = 0;
             _btnTry.Click += (s, e) => ConvertTestBoxDirectly();
-            cardKb.Controls.Add(_btnTry);
+            _cardKb.Controls.Add(_btnTry);
 
             _lblTestHint = new Label
             {
-                Location = new Point(16, 106), Size = new Size(448, 18),
-                ForeColor = AssistTheme.Muted, Font = new Font("Segoe UI", 8.2f)
+                UseMnemonic = false,
+                ForeColor = AssistTheme.Muted, Font = new Font("Segoe UI", Fp(8.2f))
             };
-            cardKb.Controls.Add(_lblTestHint);
+            _cardKb.Controls.Add(_lblTestHint);
 
-            _chkEnabled = new CheckBox { Location = new Point(16, 128), Size = new Size(216, 24), Checked = true, ForeColor = AssistTheme.Text };
+            _chkEnabled = new CheckBox { UseMnemonic = false, Checked = true, ForeColor = AssistTheme.Text, Font = new Font("Segoe UI", Fp(9.0f)) };
             _chkEnabled.CheckedChanged += (s, e) => { if (!_syncingUi) SetEnabledState(_chkEnabled.Checked); };
-            cardKb.Controls.Add(_chkEnabled);
+            _cardKb.Controls.Add(_chkEnabled);
 
-            _chkAutoLang = new CheckBox { Location = new Point(238, 128), Size = new Size(226, 24), Checked = AssistSettings.AutoSwitchLang, ForeColor = AssistTheme.Text };
+            _chkAutoLang = new CheckBox { UseMnemonic = false, Checked = AssistSettings.AutoSwitchLang, ForeColor = AssistTheme.Text, Font = new Font("Segoe UI", Fp(9.0f)) };
             _chkAutoLang.CheckedChanged += (s, e) => { if (!_syncingUi) { AssistSettings.AutoSwitchLang = _chkAutoLang.Checked; AssistSettings.Save(); SyncCheckStates(); } };
-            cardKb.Controls.Add(_chkAutoLang);
+            _cardKb.Controls.Add(_chkAutoLang);
 
-            // --- Card 2: Taskbar Internet Speed ---
-            Panel cardNet = MakeCard(20, 256, 480, 166);
+            // --- Card 2: Taskbar System & Net Monitor ---
+            _cardNet = MakeCard(20, 256, 480, 198);
             _lblCardNetTitle = new Label
             {
-                Location = new Point(16, 12), Size = new Size(448, 22),
-                Font = new Font("Segoe UI Semibold", 9.6f, FontStyle.Bold),
+                UseMnemonic = false,
+                Font = new Font("Segoe UI Semibold", Fp(9.6f), FontStyle.Bold),
                 ForeColor = AssistTheme.OrangeSoft
             };
-            cardNet.Controls.Add(_lblCardNetTitle);
+            _cardNet.Controls.Add(_lblCardNetTitle);
 
-            _chkNetMon = new CheckBox { Location = new Point(16, 38), Size = new Size(448, 24), Checked = AssistSettings.ShowNetMonitor, ForeColor = AssistTheme.Text };
+            _chkNetMon = new CheckBox { UseMnemonic = false, Checked = AssistSettings.ShowNetMonitor, ForeColor = AssistTheme.Text, Font = new Font("Segoe UI", Fp(9.0f)) };
             _chkNetMon.CheckedChanged += (s, e) => { if (!_syncingUi) { AssistSettings.ShowNetMonitor = _chkNetMon.Checked; AssistSettings.Save(); if (_netForm != null) _netForm.SetMonitorActive(_chkNetMon.Checked); SyncCheckStates(); } };
-            cardNet.Controls.Add(_chkNetMon);
+            _cardNet.Controls.Add(_chkNetMon);
 
-            _chkNetLeft = new CheckBox { Location = new Point(16, 64), Size = new Size(448, 24), Checked = AssistSettings.NetMonitorLeft, ForeColor = AssistTheme.Text };
+            _chkHwMon = new CheckBox { UseMnemonic = false, Checked = AssistSettings.ShowHwMonitor, ForeColor = AssistTheme.Text, Font = new Font("Segoe UI", Fp(9.0f)) };
+            _chkHwMon.CheckedChanged += (s, e) => { if (!_syncingUi) { AssistSettings.ShowHwMonitor = _chkHwMon.Checked; AssistSettings.Save(); if (_netForm != null) _netForm.ApplyAppearance(); SyncCheckStates(); } };
+            _cardNet.Controls.Add(_chkHwMon);
+
+            _chkNetLeft = new CheckBox { UseMnemonic = false, Checked = AssistSettings.NetMonitorLeft, ForeColor = AssistTheme.Text, Font = new Font("Segoe UI", Fp(9.0f)) };
             _chkNetLeft.CheckedChanged += (s, e) => { if (!_syncingUi) { AssistSettings.NetMonitorLeft = _chkNetLeft.Checked; AssistSettings.Save(); if (_netForm != null) _netForm.RepositionOnTaskbar(); SyncCheckStates(); } };
-            cardNet.Controls.Add(_chkNetLeft);
+            _cardNet.Controls.Add(_chkNetLeft);
 
-            _lblUnit = new Label { Location = new Point(16, 94), Size = new Size(176, 24), TextAlign = ContentAlignment.MiddleLeft, ForeColor = AssistTheme.Muted };
-            cardNet.Controls.Add(_lblUnit);
+            _lblUnit = new Label { UseMnemonic = false, TextAlign = ContentAlignment.MiddleLeft, ForeColor = AssistTheme.Muted, Font = new Font("Segoe UI", Fp(9.0f)) };
+            _cardNet.Controls.Add(_lblUnit);
 
             _cmbUnit = new ComboBox
             {
-                Location = new Point(200, 92), Size = new Size(264, 26),
                 DropDownStyle = ComboBoxStyle.DropDownList,
-                BackColor = AssistTheme.Input, ForeColor = AssistTheme.Text
+                Font = new Font("Segoe UI", Fp(9.0f))
             };
+            DpiHelper.StyleDarkComboBox(_cmbUnit, _scale);
             _cmbUnit.Items.AddRange(new object[] { "Fixed (KB/s)", "Auto (KB/s - MB/s)" });
-            _cmbUnit.SelectedIndex = AssistSettings.AutoUnit ? 1 : 0;
-            _cmbUnit.SelectedIndexChanged += (s, e) => { if (!_syncingUi) { AssistSettings.AutoUnit = (_cmbUnit.SelectedIndex == 1); AssistSettings.Save(); } };
-            cardNet.Controls.Add(_cmbUnit);
+            _cmbUnit.SelectedIndexChanged += (s, e) => { if (!_syncingUi) { AssistSettings.AutoUnit = (_cmbUnit.SelectedIndex == 1); AssistSettings.Save(); if (_netForm != null) _netForm.ApplyAppearance(); } };
+            _cardNet.Controls.Add(_cmbUnit);
+            _syncingUi = true;
+            try { _cmbUnit.SelectedIndex = AssistSettings.AutoUnit ? 1 : 0; } finally { _syncingUi = false; }
 
-            _lblColor = new Label { Location = new Point(16, 128), Size = new Size(74, 24), TextAlign = ContentAlignment.MiddleLeft, ForeColor = AssistTheme.Muted };
-            cardNet.Controls.Add(_lblColor);
+            _lblColor = new Label { UseMnemonic = false, TextAlign = ContentAlignment.MiddleLeft, ForeColor = AssistTheme.Muted, Font = new Font("Segoe UI", Fp(9.0f)) };
+            _cardNet.Controls.Add(_lblColor);
 
             _cmbColor = new ComboBox
             {
-                Location = new Point(92, 126), Size = new Size(184, 26),
                 DropDownStyle = ComboBoxStyle.DropDownList,
-                BackColor = AssistTheme.Input, ForeColor = AssistTheme.Text
+                Font = new Font("Segoe UI", Fp(9.0f))
             };
+            DpiHelper.StyleDarkComboBox(_cmbColor, _scale);
             _cmbColor.Items.AddRange(new object[] { "Auto (Match Taskbar)", "White", "Black", "Orange", "Custom..." });
-            _cmbColor.SelectedIndex = AssistSettings.ColorModeToIndex(AssistSettings.NetColorMode);
             _cmbColor.SelectedIndexChanged += (s, e) =>
             {
                 if (_syncingUi) return;
@@ -1861,11 +2819,12 @@ namespace iBogyAssist
                 }
                 RefreshNetAppearanceUi();
             };
-            cardNet.Controls.Add(_cmbColor);
+            _cardNet.Controls.Add(_cmbColor);
+            _syncingUi = true;
+            try { _cmbColor.SelectedIndex = AssistSettings.ColorModeToIndex(AssistSettings.NetColorMode); } finally { _syncingUi = false; }
 
             _pnlColorSwatch = new Panel
             {
-                Location = new Point(282, 127), Size = new Size(24, 24),
                 BackColor = AssistSettings.ResolveNetTextColor(AssistSettings.IsLightTaskbar()),
                 Cursor = Cursors.Hand
             };
@@ -1879,20 +2838,19 @@ namespace iBogyAssist
                     RefreshNetAppearanceUi();
                 }
             };
-            cardNet.Controls.Add(_pnlColorSwatch);
+            _cardNet.Controls.Add(_pnlColorSwatch);
 
-            _lblFontSize = new Label { Location = new Point(316, 128), Size = new Size(74, 24), TextAlign = ContentAlignment.MiddleLeft, ForeColor = AssistTheme.Muted };
-            cardNet.Controls.Add(_lblFontSize);
+            _lblFontSize = new Label { UseMnemonic = false, TextAlign = ContentAlignment.MiddleLeft, ForeColor = AssistTheme.Muted, Font = new Font("Segoe UI", Fp(9.0f)) };
+            _cardNet.Controls.Add(_lblFontSize);
 
             _cmbFontSize = new ComboBox
             {
-                Location = new Point(394, 126), Size = new Size(70, 26),
                 DropDownStyle = ComboBoxStyle.DropDownList,
-                BackColor = AssistTheme.Input, ForeColor = AssistTheme.Text
+                Font = new Font("Segoe UI", Fp(9.0f))
             };
+            DpiHelper.StyleDarkComboBox(_cmbFontSize, _scale);
             _cmbFontSize.Items.AddRange(new object[] { "7", "8", "9", "10", "11", "12", "13", "14" });
             int fsIdx = Math.Max(0, Math.Min(7, (int)Math.Round(AssistSettings.NetFontSize) - 7));
-            _cmbFontSize.SelectedIndex = fsIdx;
             _cmbFontSize.SelectedIndexChanged += (s, e) =>
             {
                 if (_syncingUi) return;
@@ -1904,51 +2862,54 @@ namespace iBogyAssist
                     RefreshNetAppearanceUi();
                 }
             };
-            cardNet.Controls.Add(_cmbFontSize);
+            _cardNet.Controls.Add(_cmbFontSize);
+            _syncingUi = true;
+            try { _cmbFontSize.SelectedIndex = fsIdx; } finally { _syncingUi = false; }
 
             // --- Card 3: Startup & Support ---
-            Panel cardSup = MakeCard(20, 434, 480, 82);
+            _cardSup = MakeCard(20, 466, 480, 82);
             _lblCardSupTitle = new Label
             {
-                Location = new Point(16, 10), Size = new Size(448, 20),
-                Font = new Font("Segoe UI Semibold", 9.4f, FontStyle.Bold),
+                Font = new Font("Segoe UI Semibold", Fp(9.4f), FontStyle.Bold),
                 ForeColor = AssistTheme.OrangeSoft,
                 UseMnemonic = false
             };
-            cardSup.Controls.Add(_lblCardSupTitle);
+            _cardSup.Controls.Add(_lblCardSupTitle);
 
-            _chkStartup = new CheckBox { Location = new Point(16, 32), Size = new Size(310, 24), Checked = IsStartupEnabled(), ForeColor = AssistTheme.Text };
+            _chkStartup = new CheckBox { UseMnemonic = false, Checked = IsStartupEnabled(), ForeColor = AssistTheme.Text, Font = new Font("Segoe UI", Fp(9.0f)) };
             _chkStartup.CheckedChanged += (s, e) => { if (!_syncingUi) { SetStartupEnabled(_chkStartup.Checked); SyncCheckStates(); } };
-            cardSup.Controls.Add(_chkStartup);
+            _cardSup.Controls.Add(_chkStartup);
 
             _btnReport = new Button
             {
-                Location = new Point(332, 28), Size = new Size(132, 34),
+                UseMnemonic = false,
                 FlatStyle = FlatStyle.Flat, BackColor = AssistTheme.SlateBtn,
-                ForeColor = AssistTheme.Text, Font = new Font("Segoe UI Semibold", 8.6f),
+                ForeColor = AssistTheme.Text, Font = new Font("Segoe UI Semibold", Fp(8.6f)),
                 Cursor = Cursors.Hand
             };
             _btnReport.FlatAppearance.BorderSize = 1;
             _btnReport.FlatAppearance.BorderColor = AssistTheme.CardBorder;
             _btnReport.Click += (s, e) => OpenReportDialog("USER_REPORT", "");
-            cardSup.Controls.Add(_btnReport);
+            _cardSup.Controls.Add(_btnReport);
 
             _lblIdleNote = new Label
             {
-                Location = new Point(16, 56), Size = new Size(310, 18),
-                ForeColor = AssistTheme.Mint, Font = new Font("Segoe UI", 8.1f),
+                ForeColor = AssistTheme.Mint, Font = new Font("Segoe UI", Fp(8.1f)),
                 UseMnemonic = false
             };
-            cardSup.Controls.Add(_lblIdleNote);
+            _cardSup.Controls.Add(_lblIdleNote);
 
             // --- Bottom Action Buttons ---
-            _btnHide = MakeBtn("", 20, 530, 320, 40, AssistTheme.Orange);
-            _btnHide.Font = new Font("Segoe UI Semibold", 9.8f, FontStyle.Bold);
+            _btnHide = MakeBtn("", 20, 562, 320, 40, AssistTheme.Orange);
+            _btnHide.Font = new Font("Segoe UI Semibold", Fp(9.8f), FontStyle.Bold);
             _btnHide.Click += (s, e) => HideToTray(true);
 
-            _btnExit = MakeBtn("", 352, 530, 148, 40, AssistTheme.Slate);
-            _btnExit.Font = new Font("Segoe UI Semibold", 9.4f);
+            _btnExit = MakeBtn("", 352, 562, 148, 40, AssistTheme.Slate);
+            _btnExit.Font = new Font("Segoe UI Semibold", Fp(9.4f));
             _btnExit.Click += (s, e) => ExitCleanly();
+
+            // Apply DPI-scaled coordinates to 100% of controls
+            ApplyScaledBounds();
 
             // --- System Tray Menu ---
             _menu = new ContextMenuStrip();
@@ -1957,7 +2918,9 @@ namespace iBogyAssist
             _miToggle = new ToolStripMenuItem("", null, (s, e) => SetEnabledState(!_enabled)) { Checked = true };
             _miAutoLang = new ToolStripMenuItem("", null, (s, e) => { AssistSettings.AutoSwitchLang = !AssistSettings.AutoSwitchLang; AssistSettings.Save(); SyncCheckStates(); }) { Checked = AssistSettings.AutoSwitchLang };
             _miNetMon = new ToolStripMenuItem("", null, (s, e) => { AssistSettings.ShowNetMonitor = !AssistSettings.ShowNetMonitor; AssistSettings.Save(); if (_netForm != null) _netForm.SetMonitorActive(AssistSettings.ShowNetMonitor); SyncCheckStates(); }) { Checked = AssistSettings.ShowNetMonitor };
+            _miHwMon = new ToolStripMenuItem("", null, (s, e) => { AssistSettings.ShowHwMonitor = !AssistSettings.ShowHwMonitor; AssistSettings.Save(); if (_netForm != null) _netForm.ApplyAppearance(); SyncCheckStates(); }) { Checked = AssistSettings.ShowHwMonitor };
             _miNetLeft = new ToolStripMenuItem("", null, (s, e) => { AssistSettings.NetMonitorLeft = !AssistSettings.NetMonitorLeft; AssistSettings.Save(); if (_netForm != null) _netForm.RepositionOnTaskbar(); SyncCheckStates(); }) { Checked = AssistSettings.NetMonitorLeft };
+            _miTaskMgr = new ToolStripMenuItem("", null, (s, e) => { try { Process.Start(new ProcessStartInfo("taskmgr.exe") { UseShellExecute = true }); } catch { } });
             _miStartup = new ToolStripMenuItem("", null, (s, e) => { SetStartupEnabled(!IsStartupEnabled()); SyncCheckStates(); }) { Checked = IsStartupEnabled() };
             _miUpdate = new ToolStripMenuItem("", null, async (s, e) => await CheckForUpdatesAsync(false));
             _miReport = new ToolStripMenuItem("", null, (s, e) => OpenReportDialog("USER_REPORT", ""));
@@ -1971,7 +2934,9 @@ namespace iBogyAssist
             _menu.Items.Add(_miAutoLang);
             _menu.Items.Add(new ToolStripSeparator());
             _menu.Items.Add(_miNetMon);
+            _menu.Items.Add(_miHwMon);
             _menu.Items.Add(_miNetLeft);
+            _menu.Items.Add(_miTaskMgr);
             _menu.Items.Add(new ToolStripSeparator());
             _menu.Items.Add(_miStartup);
             _menu.Items.Add(_miUpdate);
@@ -2237,6 +3202,7 @@ namespace iBogyAssist
             _chkAutoLang.RightToLeft = rtl;
             _lblCardNetTitle.RightToLeft = rtl;
             _chkNetMon.RightToLeft = rtl;
+            _chkHwMon.RightToLeft = rtl;
             _chkNetLeft.RightToLeft = rtl;
             _lblUnit.RightToLeft = rtl;
             _lblColor.RightToLeft = rtl;
@@ -2267,8 +3233,9 @@ namespace iBogyAssist
                 _btnTry.Text = "جرّب";
                 _chkEnabled.Text = "تفعيل مصحح الكيبورد";
                 _chkAutoLang.Text = "تبديل لغة الكيبورد تلقائياً";
-                _lblCardNetTitle.Text = "عداد سرعة الإنترنت في شريط المهام";
+                _lblCardNetTitle.Text = "مراقب السرعة والجهاز في شريط المهام";
                 _chkNetMon.Text = "إظهار سرعة الإنترنت في شريط المهام";
+                _chkHwMon.Text = "إظهار استهلاك وحرارة المعالج والرام وكارت الشاشة";
                 _chkNetLeft.Text = "الوضع على يسار شريط المهام (مناسب لويندوز 11)";
                 _lblUnit.Text = "وحدة السرعة:";
                 _lblColor.Text = "اللون:";
@@ -2284,7 +3251,9 @@ namespace iBogyAssist
                 _miOpen.Text = "فتح الإعدادات والتجربة...";
                 _miAutoLang.Text = "تبديل لغة الكيبورد تلقائياً";
                 _miNetMon.Text = "إظهار سرعة الإنترنت في شريط المهام";
+                _miHwMon.Text = "إظهار استهلاك وحرارة المعالج والرام والكارت";
                 _miNetLeft.Text = "الوضع على يسار شريط المهام (ويندوز 11)";
+                _miTaskMgr.Text = "فتح مدير المهام (Task Manager)";
                 _miStartup.Text = "التشغيل مع الويندوز (موصى به)";
                 _miUpdate.Text = "التحقق من التحديثات...";
                 _miReport.Text = "إبلاغ عن مشكلة...";
@@ -2293,7 +3262,7 @@ namespace iBogyAssist
             }
             else
             {
-                Text = "iBOGY Assist v" + AssistSettings.Version + " — Keyboard Fixer & Net Speed";
+                Text = "iBOGY Assist v" + AssistSettings.Version + " — Keyboard Fixer & System Monitor";
                 _btnUpdate.Text = "Update";
                 _btnLang.Text = "العربية";
                 _lblCardKbTitle.Text = "Smart Keyboard Fixer";
@@ -2301,8 +3270,9 @@ namespace iBogyAssist
                 _btnTry.Text = "Try";
                 _chkEnabled.Text = "Enable Keyboard Fixer";
                 _chkAutoLang.Text = "Auto-switch language";
-                _lblCardNetTitle.Text = "Taskbar Internet Speed";
+                _lblCardNetTitle.Text = "Taskbar System & Net Monitor";
                 _chkNetMon.Text = "Show Internet speed on taskbar";
+                _chkHwMon.Text = "Show CPU, RAM & GPU usage + temperature";
                 _chkNetLeft.Text = "Place on left side of taskbar (Windows 11)";
                 _lblUnit.Text = "Speed Unit:";
                 _lblColor.Text = "Color:";
@@ -2318,7 +3288,9 @@ namespace iBogyAssist
                 _miOpen.Text = "Open Settings & Test...";
                 _miAutoLang.Text = "Auto-switch keyboard language";
                 _miNetMon.Text = "Show Internet speed on taskbar";
+                _miHwMon.Text = "Show CPU, RAM & GPU usage + temp";
                 _miNetLeft.Text = "Place on left side of taskbar (Win 11)";
+                _miTaskMgr.Text = "Open Task Manager";
                 _miStartup.Text = "Start with Windows (Recommended)";
                 _miUpdate.Text = "Check for Updates...";
                 _miReport.Text = "Report a Problem...";
@@ -2344,11 +3316,7 @@ namespace iBogyAssist
             }
             finally { _syncingUi = false; }
 
-            // Align Start with Windows checkbox right beside label in Arabic without covering Report button
-            _chkStartup.Size = new Size(306, 24);
-            _chkStartup.Location = new Point(16, 32);
-            _lblIdleNote.Size = new Size(306, 18);
-            _lblIdleNote.Location = new Point(16, 56);
+            ApplyScaledBounds();
             if (ar)
             {
                 _lblCardKbTitle.TextAlign = ContentAlignment.MiddleRight;
@@ -2359,6 +3327,25 @@ namespace iBogyAssist
             }
             UpdateStatusUi();
             RefreshUpdateButtonUi();
+            if (Visible) EnsureComboBoxesVisible();
+        }
+
+        private void EnsureComboBoxesVisible()
+        {
+            ComboBox[] cmbs = new ComboBox[] { _cmbHotkey, _cmbUnit, _cmbColor, _cmbFontSize };
+            for (int i = 0; i < cmbs.Length; i++)
+            {
+                if (cmbs[i] == null) continue;
+                cmbs[i].Visible = true;
+                if (IsHandleCreated && Visible) ShowWindow(cmbs[i].Handle, 5);
+                cmbs[i].Invalidate();
+            }
+        }
+
+        protected override void OnShown(EventArgs e)
+        {
+            base.OnShown(e);
+            EnsureComboBoxesVisible();
         }
 
         protected override void SetVisibleCore(bool value)
@@ -2375,6 +3362,7 @@ namespace iBogyAssist
         protected override void OnHandleCreated(EventArgs e)
         {
             base.OnHandleCreated(e);
+            try { if (WM_SHOW_ASSIST != 0) ChangeWindowMessageFilterEx(Handle, WM_SHOW_ASSIST, 1, IntPtr.Zero); } catch { }
             RegisterGlobalShortcut(_silentStart, true);
         }
 
@@ -2383,20 +3371,19 @@ namespace iBogyAssist
             try { if (WM_SHOW_ASSIST != 0) PostMessage(HWND_BROADCAST, WM_SHOW_ASSIST, IntPtr.Zero, IntPtr.Zero); } catch { }
         }
 
-        private void ShowStatusWindow()
+        internal void ShowStatusWindow()
         {
             _allowShow = true;
-            ShowInTaskbar = true;
             SyncCheckStates();
             if (!Visible) Show();
             if (WindowState == FormWindowState.Minimized) WindowState = FormWindowState.Normal;
+            EnsureComboBoxesVisible();
             Activate(); BringToFront(); TopMost = true; TopMost = false;
         }
 
         private void HideToTray(bool showBalloon)
         {
             _allowShow = false;
-            ShowInTaskbar = false;
             Hide();
             if (showBalloon)
             {
@@ -2424,6 +3411,7 @@ namespace iBogyAssist
                 _chkEnabled.Checked = _enabled; _miToggle.Checked = _enabled;
                 _chkAutoLang.Checked = AssistSettings.AutoSwitchLang; _miAutoLang.Checked = AssistSettings.AutoSwitchLang;
                 _chkNetMon.Checked = AssistSettings.ShowNetMonitor; _miNetMon.Checked = AssistSettings.ShowNetMonitor;
+                _chkHwMon.Checked = AssistSettings.ShowHwMonitor; _miHwMon.Checked = AssistSettings.ShowHwMonitor;
                 _chkNetLeft.Checked = AssistSettings.NetMonitorLeft; _miNetLeft.Checked = AssistSettings.NetMonitorLeft;
                 _chkStartup.Checked = st; _miStartup.Checked = st;
             }
@@ -2559,7 +3547,27 @@ namespace iBogyAssist
 
         protected override void WndProc(ref Message m)
         {
-            if (WM_SHOW_ASSIST != 0 && (uint)m.Msg == WM_SHOW_ASSIST) { ShowStatusWindow(); return; }
+            if (WM_SHOW_ASSIST != 0 && (uint)m.Msg == WM_SHOW_ASSIST)
+            {
+                if (IsHandleCreated) BeginInvoke(new Action(ShowStatusWindow));
+                return;
+            }
+            if (m.Msg == WM_DPICHANGED)
+            {
+                int newDpi = m.WParam.ToInt32() & 0xFFFF;
+                if (newDpi >= 72 && newDpi <= 480)
+                {
+                    _scale = newDpi / 96.0;
+                    int ih = Math.Max(18, S(20));
+                    _cmbHotkey.ItemHeight = ih;
+                    _cmbUnit.ItemHeight = ih;
+                    _cmbColor.ItemHeight = ih;
+                    _cmbFontSize.ItemHeight = ih;
+                    ApplyScaledBounds();
+                    EnsureComboBoxesVisible();
+                }
+                return;
+            }
             if (m.Msg == WM_HOTKEY && m.WParam.ToInt32() == HOTKEY_ID)
             {
                 if (_enabled && !_busy) BeginInvoke(new Action(ProcessSelectedTextSwap));
@@ -2821,12 +3829,25 @@ namespace iBogyAssist
                 if (t + 1 < tries) Thread.Sleep(250);
             }
 
+            EventWaitHandle wakeEvt = null;
+            try
+            {
+                wakeEvt = new EventWaitHandle(false, EventResetMode.AutoReset, @"Local\iBogyAssist_WakeEvent_v41");
+            }
+            catch { }
+
             if (!createdNew)
             {
-                if (!silent) AssistTrayWindow.BroadcastShowExisting();
+                if (!silent)
+                {
+                    try { if (wakeEvt != null) wakeEvt.Set(); } catch { }
+                    AssistTrayWindow.BroadcastShowExisting();
+                }
+                try { if (wakeEvt != null) wakeEvt.Dispose(); } catch { }
                 return 0;
             }
 
+            RegisteredWaitHandle rwh = null;
             try
             {
                 Application.EnableVisualStyles();
@@ -2858,11 +3879,26 @@ namespace iBogyAssist
                     catch { }
                 };
 
-                Application.Run(new AssistTrayWindow(silent, isFirstRun));
+                AssistTrayWindow mainWin = new AssistTrayWindow(silent, isFirstRun);
+                if (wakeEvt != null)
+                {
+                    rwh = ThreadPool.RegisterWaitForSingleObject(wakeEvt, (st, timedOut) =>
+                    {
+                        try
+                        {
+                            if (!timedOut && mainWin != null && !mainWin.IsDisposed && mainWin.IsHandleCreated)
+                                mainWin.BeginInvoke(new Action(mainWin.ShowStatusWindow));
+                        }
+                        catch { }
+                    }, null, -1, false);
+                }
+                Application.Run(mainWin);
                 return 0;
             }
             finally
             {
+                try { if (rwh != null) rwh.Unregister(null); } catch { }
+                try { if (wakeEvt != null) wakeEvt.Dispose(); } catch { }
                 ReleaseSingleInstanceMutex();
             }
         }

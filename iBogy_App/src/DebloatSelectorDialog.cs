@@ -1,6 +1,10 @@
 using System;
 using System.Collections.Generic;
 using System.Drawing;
+using System.Drawing.Drawing2D;
+using System.Drawing.Imaging;
+using System.IO;
+using System.Runtime.InteropServices;
 using System.Threading.Tasks;
 using System.Windows.Forms;
 
@@ -8,6 +12,50 @@ namespace iBogy
 {
     public class DebloatSelectorDialog : Form
     {
+        [StructLayout(LayoutKind.Sequential)]
+        private struct SIZE { public int cx, cy; public SIZE(int x, int y) { cx = x; cy = y; } }
+
+        [StructLayout(LayoutKind.Sequential)]
+        private struct BITMAP { public int bmType, bmWidth, bmHeight, bmWidthBytes; public ushort bmPlanes, bmBitsPixel; public IntPtr bmBits; }
+
+        [StructLayout(LayoutKind.Sequential)]
+        private struct BITMAPINFOHEADER
+        {
+            public uint biSize;
+            public int biWidth, biHeight;
+            public ushort biPlanes, biBitCount;
+            public uint biCompression, biSizeImage;
+            public int biXPelsPerMeter, biYPelsPerMeter;
+            public uint biClrUsed, biClrImportant;
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
+        private struct BITMAPINFO { public BITMAPINFOHEADER bmiHeader; public uint bmiColors; }
+
+        [ComImport, Guid("43826d1e-e718-42ee-bc55-a1e261c37bfe"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+        private interface IShellItem
+        {
+            void BindToHandler(IntPtr pbc, [MarshalAs(UnmanagedType.LPStruct)] Guid bhid, [MarshalAs(UnmanagedType.LPStruct)] Guid riid, out IntPtr ppv);
+            void GetParent(out IShellItem ppsi);
+            void GetDisplayName(uint sigdnName, [MarshalAs(UnmanagedType.LPWStr)] out string ppszName);
+            void GetAttributes(uint sfgaoMask, out uint psfgaoAttribs);
+            void Compare(IShellItem psi, uint hint, out int piOrder);
+        }
+
+        [ComImport, Guid("bcc18b79-ba16-442f-80c4-8a59c30c463b"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+        private interface IShellItemImageFactory
+        {
+            [PreserveSig] int GetImage(SIZE size, int flags, out IntPtr phbm);
+        }
+
+        [DllImport("shell32.dll", CharSet = CharSet.Unicode, PreserveSig = true)]
+        private static extern int SHCreateItemFromParsingName(string pszPath, IntPtr pbc, [MarshalAs(UnmanagedType.LPStruct)] Guid riid, out IShellItem ppv);
+        [DllImport("gdi32.dll")] private static extern bool DeleteObject(IntPtr hObject);
+        [DllImport("gdi32.dll")] private static extern int GetObject(IntPtr hObject, int nCount, out BITMAP lpObject);
+        [DllImport("gdi32.dll")] private static extern int GetDIBits(IntPtr hdc, IntPtr hbmp, uint uStartScan, uint cScanLines, [Out] byte[] lpvBits, ref BITMAPINFO lpbmi, uint uUsage);
+        [DllImport("user32.dll")] private static extern IntPtr GetDC(IntPtr hWnd);
+        [DllImport("user32.dll")] private static extern int ReleaseDC(IntPtr hWnd, IntPtr hDC);
+
         private readonly bool _dark;
         private readonly bool _ar;
         private readonly Color _cBg, _cCard, _cBorder, _cText, _cMuted, _cSlate;
@@ -24,6 +72,7 @@ namespace iBogy
 
         private TextBox _txtSearch;
         private ListView _lv;
+        private ImageList _imgList;
         private CheckBox _chkDeepClean;
         private Label _lblStatus, _lblCount;
         private Button _btnSelectRec, _btnClearAll, _btnRemove, _btnCancel;
@@ -58,6 +107,7 @@ namespace iBogy
             RightToLeftLayout = _ar;
 
             BuildUi();
+            FormClosed += (s, e) => { try { if (_imgList != null) _imgList.Dispose(); } catch { } };
             Shown += async (s, e) => await LoadAppsAsync();
         }
 
@@ -111,6 +161,7 @@ namespace iBogy
             Label lblTitle = new Label
             {
                 Text = T("Interactive Windows Apps Remover", "اختيار وحذف تطبيقات الويندوز الزائدة يدوياً"),
+                UseMnemonic = false,
                 Location = new Point(16, 8),
                 Size = new Size(728, 22),
                 Font = new Font("Segoe UI Semibold", 11.2f, FontStyle.Bold),
@@ -123,6 +174,7 @@ namespace iBogy
             {
                 Text = T("Check the apps you want to remove (bloatware is pre-selected; Paint, Snipping Tool, Store, Calculator & Photos are marked Safe).",
                          "علّم على البرامج التي تريد حذفها فقط (تم تحديد الزوائد تلقائياً، والرسام وأداة القص والمتجر والآلة الحاسبة والصور محمية)."),
+                UseMnemonic = false,
                 Location = new Point(16, 33),
                 Size = new Size(728, 20),
                 Font = new Font("Segoe UI", 8.3f),
@@ -135,6 +187,7 @@ namespace iBogy
             Label lblSearch = new Label
             {
                 Text = T("Filter:", "بحث:"),
+                UseMnemonic = false,
                 Location = new Point(16, 77),
                 Size = new Size(46, 20),
                 ForeColor = _cMuted,
@@ -170,6 +223,12 @@ namespace iBogy
                 PopulateList();
             };
 
+            _imgList = new ImageList
+            {
+                ImageSize = new Size(22, 22),
+                ColorDepth = ColorDepth.Depth32Bit
+            };
+
             // ListView
             _lv = new ListView
             {
@@ -182,11 +241,12 @@ namespace iBogy
                 BackColor = _cCard,
                 ForeColor = _cText,
                 BorderStyle = BorderStyle.FixedSingle,
-                Font = new Font("Segoe UI", 8.8f)
+                Font = new Font("Segoe UI", 8.9f),
+                SmallImageList = _imgList
             };
-            _lv.Columns.Add(T("Application Name", "اسم البرنامج"), 255);
-            _lv.Columns.Add(T("Status / Category", "التصنيف"), 185);
-            _lv.Columns.Add(T("Package ID", "معرّف الحزمة"), 260);
+            _lv.Columns.Add(T("Application Name", "اسم البرنامج"), 285);
+            _lv.Columns.Add(T("Status / Category", "التصنيف"), 180);
+            _lv.Columns.Add(T("Package ID", "معرّف الحزمة"), 238);
             _lv.ItemCheck += (s, e) =>
             {
                 if (_busy && !_loadingItems) e.NewValue = e.CurrentValue;
@@ -214,6 +274,7 @@ namespace iBogy
             {
                 Text = T("Deep Clean — Permanently delete Provisioned system packages, leftover policies & block Windows auto-reinstall",
                          "تنظيف عميق (Deep Clean) — حذف حزمة النظام الأصلية وسياسات التطبيق ومنع الويندوز من إرجاعه نهائياً"),
+                UseMnemonic = false,
                 Location = new Point(12, 12),
                 Size = new Size(704, 24),
                 Checked = true,
@@ -227,6 +288,7 @@ namespace iBogy
             _lblStatus = new Label
             {
                 Text = T("Scanning installed Windows apps ...", "جاري فحص التطبيقات المثبّتة على الجهاز ..."),
+                UseMnemonic = false,
                 Location = new Point(16, 516),
                 Size = new Size(250, 22),
                 ForeColor = _cMuted,
@@ -237,6 +299,7 @@ namespace iBogy
             _lblCount = new Label
             {
                 Text = "",
+                UseMnemonic = false,
                 Location = new Point(272, 516),
                 Size = new Size(165, 22),
                 ForeColor = _cOrange,
@@ -250,6 +313,153 @@ namespace iBogy
 
             _btnCancel = MakeBtn(this, T("Cancel", "إلغاء"), 646, 510, 98, 34, _cSlate);
             _btnCancel.Click += (s, e) => { DialogResult = DialogResult.Cancel; Close(); };
+        }
+
+        private Bitmap CompositeHbitmapToCard(IntPtr hbm, int size, Color bg)
+        {
+            BITMAP bm;
+            if (GetObject(hbm, Marshal.SizeOf(typeof(BITMAP)), out bm) == 0 || bm.bmWidth <= 0 || bm.bmHeight <= 0)
+                return null;
+
+            int w = bm.bmWidth;
+            int h = bm.bmHeight;
+            BITMAPINFO bi = new BITMAPINFO();
+            bi.bmiHeader.biSize = (uint)Marshal.SizeOf(typeof(BITMAPINFOHEADER));
+            bi.bmiHeader.biWidth = w;
+            bi.bmiHeader.biHeight = -h; // top-down
+            bi.bmiHeader.biPlanes = 1;
+            bi.bmiHeader.biBitCount = 32;
+            bi.bmiHeader.biCompression = 0; // BI_RGB
+
+            byte[] pixels = new byte[w * h * 4];
+            IntPtr hdc = GetDC(IntPtr.Zero);
+            int lines = 0;
+            try { lines = GetDIBits(hdc, hbm, 0, (uint)h, pixels, ref bi, 0); }
+            finally { ReleaseDC(IntPtr.Zero, hdc); }
+            if (lines <= 0) return null;
+
+            bool hasAlpha = false;
+            for (int i = 3; i < pixels.Length; i += 4) { if (pixels[i] != 0) { hasAlpha = true; break; } }
+
+            Bitmap raw = new Bitmap(w, h, PixelFormat.Format32bppArgb);
+            BitmapData bd = raw.LockBits(new Rectangle(0, 0, w, h), ImageLockMode.WriteOnly, PixelFormat.Format32bppArgb);
+            try
+            {
+                if (!hasAlpha)
+                {
+                    // Treat all-zero alpha as opaque RGB bitmap
+                    for (int i = 3; i < pixels.Length; i += 4) pixels[i] = 255;
+                }
+                Marshal.Copy(pixels, 0, bd.Scan0, pixels.Length);
+            }
+            finally { raw.UnlockBits(bd); }
+
+            Bitmap outBmp = new Bitmap(size, size, PixelFormat.Format32bppArgb);
+            using (Graphics g = Graphics.FromImage(outBmp))
+            {
+                g.Clear(bg);
+                g.InterpolationMode = InterpolationMode.HighQualityBicubic;
+                g.SmoothingMode = SmoothingMode.HighQuality;
+                g.PixelOffsetMode = PixelOffsetMode.HighQuality;
+                g.DrawImage(raw, new Rectangle(0, 0, size, size));
+            }
+            raw.Dispose();
+            return outBmp;
+        }
+
+        private Bitmap ExtractAppIconBitmap(SystemTasks.InstalledBloatItem it, Color bg)
+        {
+            const int iconSize = 22;
+            Guid iid = new Guid("43826d1e-e718-42ee-bc55-a1e261c37bfe");
+            string appId = "", mfDisp = "", mfLogo = "";
+            if (!it.IsOneDrive)
+                SystemTasks.ReadAppxManifestMeta(it.InstallLocation, out appId, out mfDisp, out mfLogo);
+
+            string parseTarget = it.IsOneDrive
+                ? (it.ExeIconPath ?? "")
+                : ((!string.IsNullOrEmpty(it.PackageFamilyName) && !string.IsNullOrEmpty(appId))
+                    ? (@"shell:AppsFolder\" + it.PackageFamilyName + "!" + appId)
+                    : "");
+
+            if (!string.IsNullOrEmpty(parseTarget))
+            {
+                try
+                {
+                    IShellItem item;
+                    if (SHCreateItemFromParsingName(parseTarget, IntPtr.Zero, iid, out item) == 0 && item != null)
+                    {
+                        try
+                        {
+                            IShellItemImageFactory fac = item as IShellItemImageFactory;
+                            IntPtr hbm = IntPtr.Zero;
+                            if (fac != null && fac.GetImage(new SIZE(iconSize, iconSize), 0x00, out hbm) == 0 && hbm != IntPtr.Zero)
+                            {
+                                try
+                                {
+                                    Bitmap bmp = CompositeHbitmapToCard(hbm, iconSize, bg);
+                                    if (bmp != null) return bmp;
+                                }
+                                finally { DeleteObject(hbm); }
+                            }
+                        }
+                        finally { try { Marshal.ReleaseComObject(item); } catch { } }
+                    }
+                }
+                catch { }
+            }
+
+            // Fallback 1: AppxManifest <Logo> PNG (supports *.scale-*.png)
+            if (!string.IsNullOrEmpty(it.InstallLocation) && !string.IsNullOrEmpty(mfLogo))
+            {
+                try
+                {
+                    string candidate = Path.Combine(it.InstallLocation, mfLogo);
+                    string chosen = File.Exists(candidate) ? candidate : "";
+                    if (string.IsNullOrEmpty(chosen))
+                    {
+                        string dir = Path.GetDirectoryName(candidate);
+                        string stem = Path.GetFileNameWithoutExtension(candidate);
+                        string ext = Path.GetExtension(candidate);
+                        if (!string.IsNullOrEmpty(dir) && Directory.Exists(dir))
+                        {
+                            string[] hits = Directory.GetFiles(dir, stem + "*" + ext);
+                            if (hits.Length > 0) chosen = hits[0];
+                        }
+                    }
+                    if (!string.IsNullOrEmpty(chosen) && File.Exists(chosen))
+                    {
+                        using (Image src = Image.FromFile(chosen))
+                        {
+                            Bitmap outBmp = new Bitmap(iconSize, iconSize, PixelFormat.Format32bppArgb);
+                            using (Graphics g = Graphics.FromImage(outBmp))
+                            {
+                                g.Clear(bg);
+                                g.InterpolationMode = InterpolationMode.HighQualityBicubic;
+                                g.DrawImage(src, new Rectangle(0, 0, iconSize, iconSize));
+                            }
+                            return outBmp;
+                        }
+                    }
+                }
+                catch { }
+            }
+
+            // Fallback 2: Crisp GDI+ badge with app initial letter
+            Bitmap badge = new Bitmap(iconSize, iconSize, PixelFormat.Format32bppArgb);
+            using (Graphics g = Graphics.FromImage(badge))
+            {
+                g.Clear(bg);
+                g.SmoothingMode = SmoothingMode.AntiAlias;
+                Color accent = it.RecommendedRemove ? _cOrange : (it.IsProtected ? _cGreen : _cTeal);
+                using (SolidBrush br = new SolidBrush(accent))
+                    g.FillRectangle(br, 1, 1, iconSize - 2, iconSize - 2);
+                string ch = !string.IsNullOrEmpty(it.DisplayName) ? it.DisplayName.Substring(0, 1).ToUpperInvariant() : "A";
+                using (Font f = new Font("Segoe UI Semibold", 8.5f, FontStyle.Bold))
+                using (SolidBrush tb = new SolidBrush(Color.White))
+                using (StringFormat sf = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center })
+                    g.DrawString(ch, f, tb, new RectangleF(0, 0, iconSize, iconSize), sf);
+            }
+            return badge;
         }
 
         private async Task LoadAppsAsync()
@@ -267,6 +477,11 @@ namespace iBogy
                 foreach (SystemTasks.InstalledBloatItem it in _allItems)
                 {
                     if (it.RecommendedRemove) _checkedKeys.Add(it.PackageName);
+                    if (!_imgList.Images.ContainsKey(it.PackageName))
+                    {
+                        Bitmap iconBmp = ExtractAppIconBitmap(it, _cCard);
+                        _imgList.Images.Add(it.PackageName, iconBmp);
+                    }
                 }
                 PopulateList();
                 _lblStatus.Text = T(string.Format("Found {0} removable Windows apps.", _allItems.Count),
@@ -310,6 +525,8 @@ namespace iBogy
                             : T("Optional App", "تطبيق اختياري"));
 
                     ListViewItem lvi = new ListViewItem(it.DisplayName);
+                    if (_imgList.Images.ContainsKey(it.PackageName))
+                        lvi.ImageKey = it.PackageName;
                     lvi.SubItems.Add(tag);
                     lvi.SubItems.Add(it.PackageName);
                     lvi.Tag = it;
@@ -355,8 +572,8 @@ namespace iBogy
             if (protectedPicked > 0)
             {
                 DialogResult warn = MessageBox.Show(
-                    T(string.Format("You selected {0} Protected Essential app(s) (such as Paint, Store, Calculator, Photos, or Snipping Tool).\r\n\r\nAre you sure you want to remove them?", protectedPicked),
-                      string.Format("لقد حدّدت {0} تطبيقاً من التطبيقات الأساسية المحمية (مثل الرسام أو المتجر أو الآلة الحاسبة أو الصور أو أداة القص).\r\n\r\nهل أنت متأكد أنك تريد حذفها؟", protectedPicked)),
+                    T(string.Format("You selected {0} Protected Essential app(s) (such as Paint, Store, Calculator, Photos, Snipping Tool, or hardware drivers).\r\n\r\nAre you sure you want to remove them?", protectedPicked),
+                      string.Format("لقد حدّدت {0} تطبيقاً من التطبيقات الأساسية أو تعريفات الجهاز المحمية (مثل الرسام أو المتجر أو الآلة الحاسبة أو الصور أو أداة القص أو AMD/Realtek).\r\n\r\nهل أنت متأكد أنك تريد حذفها؟", protectedPicked)),
                     T("Confirm Protected App Removal", "تأكيد حذف تطبيق أساسي"),
                     MessageBoxButtons.YesNo,
                     MessageBoxIcon.Warning,
