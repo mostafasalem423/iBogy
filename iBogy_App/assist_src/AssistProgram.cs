@@ -1,4 +1,4 @@
-// iBOGY Assist — Everyday Keyboard Fixer & Taskbar System/Net Monitor (iBogyAssist.exe) — v4.1.5
+// iBOGY Assist — Everyday Keyboard Fixer & Taskbar System/Net Monitor (iBogyAssist.exe) — v4.1.6
 // GNU General Public License v3.0 (GPL-3.0)
 // Copyright (C) 2026 Mostafa Salem (BOGY)
 
@@ -31,9 +31,9 @@ using Microsoft.Win32;
 [assembly: AssemblyCopyright("Copyright (C) 2026 Mostafa Salem (BOGY) - GPL-3.0")]
 [assembly: AssemblyTrademark("iBOGY")]
 [assembly: ComVisible(false)]
-[assembly: AssemblyVersion("4.1.5.0")]
-[assembly: AssemblyFileVersion("4.1.5.0")]
-[assembly: AssemblyInformationalVersion("4.1.5")]
+[assembly: AssemblyVersion("4.1.6.0")]
+[assembly: AssemblyFileVersion("4.1.6.0")]
+[assembly: AssemblyInformationalVersion("4.1.6")]
 
 namespace iBogyAssist
 {
@@ -58,13 +58,21 @@ namespace iBogyAssist
 
     internal static class AssistSettings
     {
-        public const string Version = "4.1.5";
+        public const string Version = "4.1.6";
         public const string GitHubRepoUrl = "https://github.com/mostafasalem423/iBogy";
         public const string LogUploadUrl = "https://script.google.com/macros/s/AKfycbxQ2iq3-HJEpDz8C3zEyPkQostZsDqOCvLciK6_LJRDAT9TxTQGOHvsJ23cXqFjI4O5/exec";
         public const string LogUploadToken = "iBogy-Beta-2026";
 
         public static bool ShowNetMonitor = true;
         public static bool ShowHwMonitor = false;
+        public static bool HwCustomMode = false;
+        public static bool HwShowCpuUsage = true;
+        public static bool HwShowCpuTemp = true;
+        public static bool HwShowMemUsage = true;
+        public static bool HwShowMemGb = true;
+        public static bool HwShowDiskUsage = false;
+        public static bool HwShowGpuUsage = false;
+        public static bool HwShowGpuTemp = false;
         public static bool NetMonitorLeft = false;
         public static bool AutoUnit = false;
         public static bool AutoSwitchLang = true;
@@ -220,6 +228,14 @@ namespace iBogyAssist
             {
                 ShowNetMonitor = true;
                 ShowHwMonitor = false;
+                HwCustomMode = false;
+                HwShowCpuUsage = true;
+                HwShowCpuTemp = true;
+                HwShowMemUsage = true;
+                HwShowMemGb = true;
+                HwShowDiskUsage = false;
+                HwShowGpuUsage = false;
+                HwShowGpuTemp = false;
                 NetMonitorLeft = DetectWin11CenteredTaskbar();
                 AutoUnit = false;
                 AutoSwitchLang = true;
@@ -241,6 +257,14 @@ namespace iBogyAssist
                     string val = line.Substring(eq + 1).Trim();
                     if (key == "ShowNetMonitor") ShowNetMonitor = (val == "1");
                     else if (key == "ShowHwMonitor") ShowHwMonitor = (val == "1");
+                    else if (key == "HwCustomMode") HwCustomMode = (val == "1");
+                    else if (key == "HwShowCpuUsage") HwShowCpuUsage = (val == "1");
+                    else if (key == "HwShowCpuTemp") HwShowCpuTemp = (val == "1");
+                    else if (key == "HwShowMemUsage") HwShowMemUsage = (val == "1");
+                    else if (key == "HwShowMemGb") HwShowMemGb = (val == "1");
+                    else if (key == "HwShowDiskUsage") HwShowDiskUsage = (val == "1");
+                    else if (key == "HwShowGpuUsage") HwShowGpuUsage = (val == "1");
+                    else if (key == "HwShowGpuTemp") HwShowGpuTemp = (val == "1");
                     else if (key == "NetMonitorLeft") NetMonitorLeft = (val == "1");
                     else if (key == "AutoUnit") AutoUnit = (val == "1");
                     else if (key == "AutoSwitchLang") AutoSwitchLang = (val == "1");
@@ -263,6 +287,18 @@ namespace iBogyAssist
             catch { }
         }
 
+        public static void ResetHwItemsToAutoDefaults()
+        {
+            bool hasDgpu = HardwareMonitorEngine.HasDiscreteGpu;
+            HwShowCpuUsage = true;
+            HwShowCpuTemp = true;
+            HwShowMemUsage = true;
+            HwShowMemGb = true;
+            HwShowDiskUsage = false;
+            HwShowGpuUsage = hasDgpu;
+            HwShowGpuTemp = hasDgpu;
+        }
+
         public static void Save()
         {
             try
@@ -271,6 +307,14 @@ namespace iBogyAssist
                 sb.AppendLine("FirstRunInitialized=1");
                 sb.AppendLine("ShowNetMonitor=" + (ShowNetMonitor ? "1" : "0"));
                 sb.AppendLine("ShowHwMonitor=" + (ShowHwMonitor ? "1" : "0"));
+                sb.AppendLine("HwCustomMode=" + (HwCustomMode ? "1" : "0"));
+                sb.AppendLine("HwShowCpuUsage=" + (HwShowCpuUsage ? "1" : "0"));
+                sb.AppendLine("HwShowCpuTemp=" + (HwShowCpuTemp ? "1" : "0"));
+                sb.AppendLine("HwShowMemUsage=" + (HwShowMemUsage ? "1" : "0"));
+                sb.AppendLine("HwShowMemGb=" + (HwShowMemGb ? "1" : "0"));
+                sb.AppendLine("HwShowDiskUsage=" + (HwShowDiskUsage ? "1" : "0"));
+                sb.AppendLine("HwShowGpuUsage=" + (HwShowGpuUsage ? "1" : "0"));
+                sb.AppendLine("HwShowGpuTemp=" + (HwShowGpuTemp ? "1" : "0"));
                 sb.AppendLine("NetMonitorLeft=" + (NetMonitorLeft ? "1" : "0"));
                 sb.AppendLine("AutoUnit=" + (AutoUnit ? "1" : "0"));
                 sb.AppendLine("AutoSwitchLang=" + (AutoSwitchLang ? "1" : "0"));
@@ -419,7 +463,7 @@ namespace iBogyAssist
             sb.AppendLine("OS        : " + osTag + " (Build " + osBuild + ")");
             sb.AppendLine("Antivirus : " + avName);
             sb.AppendLine("Language  : " + (AssistSettings.ArabicUi ? "ar" : "en"));
-            sb.AppendLine("NetMonitor: " + (AssistSettings.ShowNetMonitor ? "ON" : "OFF") + " | Left=" + (AssistSettings.NetMonitorLeft ? "1" : "0") + " | AutoUnit=" + (AssistSettings.AutoUnit ? "1" : "0"));
+            sb.AppendLine("NetMonitor: " + (AssistSettings.ShowNetMonitor ? "ON" : "OFF") + " | HwMon=" + (AssistSettings.ShowHwMonitor ? (AssistSettings.HwCustomMode ? "CUSTOM" : "AUTO") : "OFF") + " | Left=" + (AssistSettings.NetMonitorLeft ? "1" : "0") + " | AutoUnit=" + (AssistSettings.AutoUnit ? "1" : "0"));
             sb.AppendLine("Startup   : " + (AssistTrayWindow.IsStartupEnabled() ? "ON" : "OFF"));
 
             if (!string.IsNullOrWhiteSpace(userNote))
@@ -1213,6 +1257,7 @@ namespace iBogyAssist
         public int CpuPercent;
         public int MemPercent;
         public double MemUsedGb;
+        public int DiskPercent;
         public int GpuPercent = -1;
         public int CpuTempC = -1;
         public int GpuTempC = -1;
@@ -1296,8 +1341,11 @@ namespace iBogyAssist
 
         private static volatile int _bgGpuPct = -1;
         private static volatile int _bgCpuTempC = -1;
+        private static volatile int _bgDiskPct = 0;
         private static volatile bool _bgLoopRunning = false;
+        private static volatile bool _diskLoopRunning = false;
         private static readonly object _bgLock = new object();
+        private static readonly object _diskLock = new object();
         private static int _discreteGpuState = -1;
 
         public static bool HasDiscreteGpu
@@ -1489,10 +1537,86 @@ namespace iBogyAssist
             });
         }
 
+        private static void EnsureDiskMonitorLoop()
+        {
+            if (!AssistSettings.ShowNetMonitor || !AssistSettings.ShowHwMonitor) return;
+            lock (_diskLock)
+            {
+                if (_diskLoopRunning) return;
+                _diskLoopRunning = true;
+            }
+            Task.Run(() =>
+            {
+                PerformanceCounter diskPc = null;
+                bool useWmiFallback = false;
+                try
+                {
+                    try
+                    {
+                        diskPc = new PerformanceCounter("PhysicalDisk", "% Idle Time", "_Total", true);
+                        diskPc.NextValue(); // prime baseline
+                    }
+                    catch
+                    {
+                        useWmiFallback = true;
+                        try { if (diskPc != null) { diskPc.Dispose(); diskPc = null; } } catch { }
+                    }
+
+                    while (AssistSettings.ShowNetMonitor && AssistSettings.ShowHwMonitor)
+                    {
+                        if (!useWmiFallback && diskPc != null)
+                        {
+                            try
+                            {
+                                float idle = diskPc.NextValue();
+                                _bgDiskPct = Math.Max(0, Math.Min(100, (int)Math.Round(100.0 - idle)));
+                            }
+                            catch
+                            {
+                                useWmiFallback = true;
+                                try { diskPc.Dispose(); diskPc = null; } catch { }
+                            }
+                            Thread.Sleep(1000);
+                        }
+                        else
+                        {
+                            try
+                            {
+                                using (ManagementObjectSearcher s = new ManagementObjectSearcher(
+                                    @"root\cimv2",
+                                    "SELECT PercentIdleTime FROM Win32_PerfFormattedData_PerfDisk_PhysicalDisk WHERE Name='_Total'"))
+                                {
+                                    foreach (ManagementObject mo in s.Get())
+                                    {
+                                        using (mo)
+                                        {
+                                            double idle = Convert.ToDouble(mo["PercentIdleTime"] ?? 100);
+                                            _bgDiskPct = Math.Max(0, Math.Min(100, (int)Math.Round(100.0 - idle)));
+                                            break;
+                                        }
+                                    }
+                                }
+                            }
+                            catch { }
+                            Thread.Sleep(2000);
+                        }
+                    }
+                }
+                finally
+                {
+                    try { if (diskPc != null) diskPc.Dispose(); } catch { }
+                    lock (_diskLock) { _diskLoopRunning = false; }
+                }
+            });
+        }
+
         public static HardwareSnapshot Sample()
         {
             HardwareSnapshot snap = new HardwareSnapshot();
             EnsureVendorApisInitialized();
+            if (AssistSettings.ShowNetMonitor && AssistSettings.ShowHwMonitor)
+                EnsureDiskMonitorLoop();
+            snap.DiskPercent = _bgDiskPct;
 
             // 1. CPU % via GetSystemTimes
             try
@@ -1740,7 +1864,7 @@ namespace iBogyAssist
             public string lfFaceName;
         }
 
-        private struct CellPair
+        internal struct CellPair
         {
             public string LabelTop, ValTop, SampleTop;
             public string LabelBot, ValBot, SampleBot;
@@ -1958,15 +2082,25 @@ namespace iBogyAssist
                 for (int i = 0; i < _cols.Count; i++)
                 {
                     CellPair c = _cols[i];
-                    RECT rLblTop = new RECT { Left = x, Top = 0, Right = x + c.LabelW + 2, Bottom = halfH };
-                    RECT rValTop = new RECT { Left = x + c.LabelW, Top = 0, Right = x + c.ColW + 4, Bottom = halfH };
-                    DrawTextW(memDc, c.LabelTop, c.LabelTop.Length, ref rLblTop, fl);
-                    DrawTextW(memDc, c.ValTop, c.ValTop.Length, ref rValTop, fl);
+                    if (string.IsNullOrEmpty(c.LabelBot))
+                    {
+                        RECT rLblMid = new RECT { Left = x, Top = 0, Right = x + c.LabelW + 2, Bottom = Height };
+                        RECT rValMid = new RECT { Left = x + c.LabelW, Top = 0, Right = x + c.ColW + 4, Bottom = Height };
+                        DrawTextW(memDc, c.LabelTop, c.LabelTop.Length, ref rLblMid, fl);
+                        DrawTextW(memDc, c.ValTop, c.ValTop.Length, ref rValMid, fl);
+                    }
+                    else
+                    {
+                        RECT rLblTop = new RECT { Left = x, Top = 0, Right = x + c.LabelW + 2, Bottom = halfH };
+                        RECT rValTop = new RECT { Left = x + c.LabelW, Top = 0, Right = x + c.ColW + 4, Bottom = halfH };
+                        DrawTextW(memDc, c.LabelTop, c.LabelTop.Length, ref rLblTop, fl);
+                        DrawTextW(memDc, c.ValTop, c.ValTop.Length, ref rValTop, fl);
 
-                    RECT rLblBot = new RECT { Left = x, Top = halfH, Right = x + c.LabelW + 2, Bottom = Height };
-                    RECT rValBot = new RECT { Left = x + c.LabelW, Top = halfH, Right = x + c.ColW + 4, Bottom = Height };
-                    DrawTextW(memDc, c.LabelBot, c.LabelBot.Length, ref rLblBot, fl);
-                    DrawTextW(memDc, c.ValBot, c.ValBot.Length, ref rValBot, fl);
+                        RECT rLblBot = new RECT { Left = x, Top = halfH, Right = x + c.LabelW + 2, Bottom = Height };
+                        RECT rValBot = new RECT { Left = x + c.LabelW, Top = halfH, Right = x + c.ColW + 4, Bottom = Height };
+                        DrawTextW(memDc, c.LabelBot, c.LabelBot.Length, ref rLblBot, fl);
+                        DrawTextW(memDc, c.ValBot, c.ValBot.Length, ref rValBot, fl);
+                    }
 
                     x += c.ColW + gap;
                 }
@@ -2054,6 +2188,80 @@ namespace iBogyAssist
             return GetTextExtentPoint32W(hdc, s, s.Length, out sz) ? sz.cx : 0;
         }
 
+        internal static List<CellPair> BuildMetricColumns(HardwareSnapshot snap, bool customMode, bool showCpuPct, bool showCpuTmp, bool showGpuPct, bool showGpuTmp, bool showMemPct, bool showMemGb, bool showDiskPct, bool hasDiscreteGpu)
+        {
+            List<CellPair> list = new List<CellPair>();
+            string cpuPctStr = snap.CpuPercent + " %";
+            string memPctStr = snap.MemPercent + " %";
+            string memGbStr = snap.MemUsedGb.ToString("0.0", CultureInfo.InvariantCulture) + " GB";
+            string diskPctStr = snap.DiskPercent + " %";
+            string gpuPctStr = (snap.GpuPercent >= 0 ? snap.GpuPercent : 0) + " %";
+            bool hasCpuT = snap.CpuTempC > 0;
+            bool hasGpuT = snap.GpuTempC > 0;
+
+            if (customMode)
+            {
+                List<string[]> items = new List<string[]>(7);
+                if (showCpuPct) items.Add(new string[] { "CPU: ", cpuPctStr, "100 %" });
+                if (showCpuTmp) items.Add(new string[] { "CPU: ", hasCpuT ? (snap.CpuTempC + " °C") : "-- °C", "100 °C" });
+                if (showGpuPct) items.Add(new string[] { "GPU: ", gpuPctStr, "100 %" });
+                if (showGpuTmp) items.Add(new string[] { "GPU: ", hasGpuT ? (snap.GpuTempC + " °C") : "-- °C", "100 °C" });
+                if (showMemPct) items.Add(new string[] { "MEM: ", memPctStr, "100 %" });
+                if (showMemGb)  items.Add(new string[] { "RAM: ", memGbStr, "99.9 GB" });
+                if (showDiskPct) items.Add(new string[] { "DSK: ", diskPctStr, "100 %" });
+
+                for (int i = 0; i < items.Count; i += 2)
+                {
+                    string[] top = items[i];
+                    if (i + 1 < items.Count)
+                    {
+                        string[] bot = items[i + 1];
+                        list.Add(new CellPair
+                        {
+                            LabelTop = top[0], ValTop = top[1], SampleTop = top[2],
+                            LabelBot = bot[0], ValBot = bot[1], SampleBot = bot[2]
+                        });
+                    }
+                    else
+                    {
+                        list.Add(new CellPair
+                        {
+                            LabelTop = top[0], ValTop = top[1], SampleTop = top[2],
+                            LabelBot = "", ValBot = "", SampleBot = ""
+                        });
+                    }
+                }
+                return list;
+            }
+
+            if (hasDiscreteGpu && hasCpuT && hasGpuT)
+            {
+                list.Add(new CellPair { LabelTop = "CPU: ", ValTop = cpuPctStr, SampleTop = "100 %", LabelBot = "CPU: ", ValBot = snap.CpuTempC + " °C", SampleBot = "100 °C" });
+                list.Add(new CellPair { LabelTop = "GPU: ", ValTop = gpuPctStr, SampleTop = "100 %", LabelBot = "GPU: ", ValBot = snap.GpuTempC + " °C", SampleBot = "100 °C" });
+                list.Add(new CellPair { LabelTop = "MEM: ", ValTop = memPctStr, SampleTop = "100 %", LabelBot = "RAM: ", ValBot = memGbStr, SampleBot = "99.9 GB" });
+            }
+            else if (hasDiscreteGpu)
+            {
+                list.Add(new CellPair { LabelTop = "CPU: ", ValTop = cpuPctStr, SampleTop = "100 %", LabelBot = "MEM: ", ValBot = memPctStr, SampleBot = "100 %" });
+                if (hasGpuT)
+                    list.Add(new CellPair { LabelTop = "GPU: ", ValTop = gpuPctStr, SampleTop = "100 %", LabelBot = "GPU: ", ValBot = snap.GpuTempC + " °C", SampleBot = "100 °C" });
+                else if (hasCpuT)
+                    list.Add(new CellPair { LabelTop = "GPU: ", ValTop = gpuPctStr, SampleTop = "100 %", LabelBot = "CPU: ", ValBot = snap.CpuTempC + " °C", SampleBot = "100 °C" });
+                else
+                    list.Add(new CellPair { LabelTop = "GPU: ", ValTop = gpuPctStr, SampleTop = "100 %", LabelBot = "RAM: ", ValBot = memGbStr, SampleBot = "99.9 GB" });
+            }
+            else if (hasCpuT)
+            {
+                list.Add(new CellPair { LabelTop = "CPU: ", ValTop = cpuPctStr, SampleTop = "100 %", LabelBot = "CPU: ", ValBot = snap.CpuTempC + " °C", SampleBot = "100 °C" });
+                list.Add(new CellPair { LabelTop = "MEM: ", ValTop = memPctStr, SampleTop = "100 %", LabelBot = "RAM: ", ValBot = memGbStr, SampleBot = "99.9 GB" });
+            }
+            else
+            {
+                list.Add(new CellPair { LabelTop = "CPU: ", ValTop = cpuPctStr, SampleTop = "100 %", LabelBot = "MEM: ", ValBot = memPctStr, SampleBot = "100 %" });
+            }
+            return list;
+        }
+
         private void RebuildColumnsList()
         {
             _cols.Clear();
@@ -2061,6 +2269,7 @@ namespace iBogyAssist
             if (_upVal.Length > spdSample.Length) spdSample = _upVal;
             if (_downVal.Length > spdSample.Length) spdSample = _downVal;
 
+            // Upload & Download are ALWAYS displayed whenever taskbar monitor is active
             _cols.Add(new CellPair
             {
                 LabelTop = "↑: ", ValTop = _upVal, SampleTop = spdSample,
@@ -2069,86 +2278,18 @@ namespace iBogyAssist
 
             if (AssistSettings.ShowHwMonitor)
             {
-                string cpuPctStr = _hwSnap.CpuPercent + " %";
-                string memPctStr = _hwSnap.MemPercent + " %";
-                string memGbStr = _hwSnap.MemUsedGb.ToString("0.0", CultureInfo.InvariantCulture) + " GB";
-                string gpuPctStr = (_hwSnap.GpuPercent >= 0 ? _hwSnap.GpuPercent : 0) + " %";
-                bool hasCpuT = _hwSnap.CpuTempC > 0;
-                bool hasGpuT = _hwSnap.GpuTempC > 0;
-                bool showGpuCol = HardwareMonitorEngine.HasDiscreteGpu;
-
-                if (showGpuCol && hasCpuT && hasGpuT)
-                {
-                    _cols.Add(new CellPair
-                    {
-                        LabelTop = "CPU: ", ValTop = cpuPctStr, SampleTop = "100 %",
-                        LabelBot = "CPU: ", ValBot = _hwSnap.CpuTempC + " °C", SampleBot = "100 °C"
-                    });
-                    _cols.Add(new CellPair
-                    {
-                        LabelTop = "GPU: ", ValTop = gpuPctStr, SampleTop = "100 %",
-                        LabelBot = "GPU: ", ValBot = _hwSnap.GpuTempC + " °C", SampleBot = "100 °C"
-                    });
-                    _cols.Add(new CellPair
-                    {
-                        LabelTop = "MEM: ", ValTop = memPctStr, SampleTop = "100 %",
-                        LabelBot = "RAM: ", ValBot = memGbStr, SampleBot = "99.9 GB"
-                    });
-                }
-                else if (showGpuCol)
-                {
-                    _cols.Add(new CellPair
-                    {
-                        LabelTop = "CPU: ", ValTop = cpuPctStr, SampleTop = "100 %",
-                        LabelBot = "MEM: ", ValBot = memPctStr, SampleBot = "100 %"
-                    });
-                    if (hasGpuT)
-                    {
-                        _cols.Add(new CellPair
-                        {
-                            LabelTop = "GPU: ", ValTop = gpuPctStr, SampleTop = "100 %",
-                            LabelBot = "GPU: ", ValBot = _hwSnap.GpuTempC + " °C", SampleBot = "100 °C"
-                        });
-                    }
-                    else if (hasCpuT)
-                    {
-                        _cols.Add(new CellPair
-                        {
-                            LabelTop = "GPU: ", ValTop = gpuPctStr, SampleTop = "100 %",
-                            LabelBot = "CPU: ", ValBot = _hwSnap.CpuTempC + " °C", SampleBot = "100 °C"
-                        });
-                    }
-                    else
-                    {
-                        _cols.Add(new CellPair
-                        {
-                            LabelTop = "GPU: ", ValTop = gpuPctStr, SampleTop = "100 %",
-                            LabelBot = "RAM: ", ValBot = memGbStr, SampleBot = "99.9 GB"
-                        });
-                    }
-                }
-                else if (hasCpuT)
-                {
-                    // Integrated graphics only (no discrete external GPU): clean compact 3-column taskbar layout!
-                    _cols.Add(new CellPair
-                    {
-                        LabelTop = "CPU: ", ValTop = cpuPctStr, SampleTop = "100 %",
-                        LabelBot = "CPU: ", ValBot = _hwSnap.CpuTempC + " °C", SampleBot = "100 °C"
-                    });
-                    _cols.Add(new CellPair
-                    {
-                        LabelTop = "MEM: ", ValTop = memPctStr, SampleTop = "100 %",
-                        LabelBot = "RAM: ", ValBot = memGbStr, SampleBot = "99.9 GB"
-                    });
-                }
-                else
-                {
-                    _cols.Add(new CellPair
-                    {
-                        LabelTop = "CPU: ", ValTop = cpuPctStr, SampleTop = "100 %",
-                        LabelBot = "MEM: ", ValBot = memPctStr, SampleBot = "100 %"
-                    });
-                }
+                List<CellPair> hwCols = BuildMetricColumns(
+                    _hwSnap,
+                    AssistSettings.HwCustomMode,
+                    AssistSettings.HwShowCpuUsage,
+                    AssistSettings.HwShowCpuTemp,
+                    AssistSettings.HwShowGpuUsage,
+                    AssistSettings.HwShowGpuTemp,
+                    AssistSettings.HwShowMemUsage,
+                    AssistSettings.HwShowMemGb,
+                    AssistSettings.HwShowDiskUsage,
+                    HardwareMonitorEngine.HasDiscreteGpu);
+                _cols.AddRange(hwCols);
             }
         }
 
@@ -2428,10 +2569,10 @@ namespace iBogyAssist
                     {
                         hwTip = string.Format(
                             CultureInfo.InvariantCulture,
-                            "\r\nCPU: {0}%{1}  |  GPU: {2}%{3}  |  RAM: {4}% ({5:0.0} GB)",
+                            "\r\nCPU: {0}%{1}  |  GPU: {2}%{3}  |  RAM: {4}% ({5:0.0} GB)  |  Disk: {6}%",
                             _hwSnap.CpuPercent, _hwSnap.CpuTempC > 0 ? (" / " + _hwSnap.CpuTempC + "°C") : "",
                             _hwSnap.GpuPercent >= 0 ? _hwSnap.GpuPercent : 0, _hwSnap.GpuTempC > 0 ? (" / " + _hwSnap.GpuTempC + "°C") : "",
-                            _hwSnap.MemPercent, _hwSnap.MemUsedGb);
+                            _hwSnap.MemPercent, _hwSnap.MemUsedGb, _hwSnap.DiskPercent);
                     }
                     _cachedTipText = string.Format(
                         CultureInfo.InvariantCulture,
@@ -2595,12 +2736,12 @@ namespace iBogyAssist
 
         private readonly NotifyIcon _tray;
         private readonly ContextMenuStrip _menu;
-        private readonly ToolStripMenuItem _miHeader, _miOpen, _miToggle, _miAutoLang, _miStartup, _miNetMon, _miHwMon, _miNetLeft, _miTaskMgr, _miUpdate, _miReport, _miLang, _miExit;
-        private readonly Panel _topAccent, _statusPill, _cardKb, _cardNet, _cardSup, _pnlColorSwatch;
+        private readonly ToolStripMenuItem _miHeader, _miOpen, _miToggle, _miAutoLang, _miStartup, _miNetMon, _miHwMon, _miHwItemsMenu, _miHwAuto, _miHwCustom, _miHwCpuPct, _miHwCpuTmp, _miHwMemPct, _miHwMemGb, _miHwDiskPct, _miHwGpuPct, _miHwGpuTmp, _miNetLeft, _miTaskMgr, _miUpdate, _miReport, _miLang, _miExit;
+        private readonly Panel _topAccent, _statusPill, _cardKb, _cardNet, _pnlHwItems, _cardSup, _pnlColorSwatch;
         private readonly Label _lblBrand, _lblStatus, _lblCardKbTitle, _lblHotkey, _lblTestHint, _lblCardNetTitle, _lblUnit, _lblColor, _lblFontSize, _lblCardSupTitle, _lblIdleNote;
         private readonly Button _btnUpdate, _btnLang, _btnTry, _btnReport, _btnHide, _btnExit;
-        private readonly ComboBox _cmbHotkey, _cmbUnit, _cmbColor, _cmbFontSize;
-        private readonly CheckBox _chkEnabled, _chkAutoLang, _chkStartup, _chkNetMon, _chkHwMon, _chkNetLeft;
+        private readonly ComboBox _cmbHotkey, _cmbHwMode, _cmbUnit, _cmbColor, _cmbFontSize;
+        private readonly CheckBox _chkEnabled, _chkAutoLang, _chkStartup, _chkNetMon, _chkHwMon, _chkHwCpuPct, _chkHwCpuTmp, _chkHwMemPct, _chkHwMemGb, _chkHwDiskPct, _chkHwGpuPct, _chkHwGpuTmp, _chkNetLeft;
         private readonly TextBox _txtTest;
         private readonly TaskbarNetSpeedForm _netForm;
 
@@ -2622,7 +2763,7 @@ namespace iBogyAssist
         private void ApplyScaledBounds()
         {
             const int baseW = 520;
-            const int baseH = 618;
+            const int baseH = 696;
             Rectangle wa = Screen.FromPoint(Cursor.Position).WorkingArea;
             if (IsHandleCreated) wa = Screen.FromHandle(Handle).WorkingArea;
 
@@ -2658,27 +2799,36 @@ namespace iBogyAssist
             _chkEnabled.SetBounds(S(16), S(130), S(218), S(24));
             _chkAutoLang.SetBounds(S(240), S(130), S(224), S(24));
 
-            _cardNet.SetBounds(S(20), S(256), S(480), S(198));
+            _cardNet.SetBounds(S(20), S(256), S(480), S(276));
             _lblCardNetTitle.SetBounds(S(16), S(12), S(448), S(22));
             _chkNetMon.SetBounds(S(16), S(38), S(448), S(24));
-            _chkHwMon.SetBounds(S(16), S(65), S(448), S(24));
-            _chkNetLeft.SetBounds(S(16), S(92), S(448), S(24));
-            _lblUnit.SetBounds(S(16), S(124), S(176), S(24));
-            _cmbUnit.SetBounds(S(200), S(122), S(264), S(26));
-            _lblColor.SetBounds(S(16), S(158), S(74), S(24));
-            _cmbColor.SetBounds(S(92), S(156), S(184), S(26));
-            _pnlColorSwatch.SetBounds(S(282), S(157), S(24), S(24));
-            _lblFontSize.SetBounds(S(314), S(158), S(76), S(24));
-            _cmbFontSize.SetBounds(S(394), S(156), S(70), S(26));
+            _chkHwMon.SetBounds(S(16), S(65), S(268), S(24));
+            _cmbHwMode.SetBounds(S(292), S(64), S(172), S(26));
+            _pnlHwItems.SetBounds(S(16), S(96), S(448), S(64));
+            _chkHwCpuPct.SetBounds(S(10), S(6), S(104), S(24));
+            _chkHwCpuTmp.SetBounds(S(118), S(6), S(106), S(24));
+            _chkHwMemPct.SetBounds(S(228), S(6), S(106), S(24));
+            _chkHwMemGb.SetBounds(S(338), S(6), S(102), S(24));
+            _chkHwDiskPct.SetBounds(S(10), S(34), S(104), S(24));
+            _chkHwGpuPct.SetBounds(S(118), S(34), S(106), S(24));
+            _chkHwGpuTmp.SetBounds(S(228), S(34), S(106), S(24));
+            _chkNetLeft.SetBounds(S(16), S(170), S(448), S(24));
+            _lblUnit.SetBounds(S(16), S(202), S(176), S(24));
+            _cmbUnit.SetBounds(S(200), S(200), S(264), S(26));
+            _lblColor.SetBounds(S(16), S(236), S(74), S(24));
+            _cmbColor.SetBounds(S(92), S(234), S(184), S(26));
+            _pnlColorSwatch.SetBounds(S(282), S(235), S(24), S(24));
+            _lblFontSize.SetBounds(S(314), S(236), S(76), S(24));
+            _cmbFontSize.SetBounds(S(394), S(234), S(70), S(26));
 
-            _cardSup.SetBounds(S(20), S(466), S(480), S(82));
+            _cardSup.SetBounds(S(20), S(544), S(480), S(82));
             _lblCardSupTitle.SetBounds(S(16), S(10), S(448), S(20));
             _chkStartup.SetBounds(S(16), S(32), S(306), S(24));
             _btnReport.SetBounds(S(330), S(26), S(134), S(34));
             _lblIdleNote.SetBounds(S(16), S(56), S(306), S(18));
 
-            _btnHide.SetBounds(S(20), S(562), S(320), S(40));
-            _btnExit.SetBounds(S(352), S(562), S(148), S(40));
+            _btnHide.SetBounds(S(20), S(640), S(320), S(40));
+            _btnExit.SetBounds(S(352), S(640), S(148), S(40));
         }
 
         public AssistTrayWindow(bool silentStart, bool isFirstRun)
@@ -2812,7 +2962,7 @@ namespace iBogyAssist
             _cardKb.Controls.Add(_chkAutoLang);
 
             // --- Card 2: Taskbar System & Net Monitor ---
-            _cardNet = MakeCard(20, 256, 480, 198);
+            _cardNet = MakeCard(20, 256, 480, 276);
             _lblCardNetTitle = new Label
             {
                 UseMnemonic = false,
@@ -2828,6 +2978,34 @@ namespace iBogyAssist
             _chkHwMon = new CheckBox { UseMnemonic = false, Checked = AssistSettings.ShowHwMonitor, ForeColor = AssistTheme.Text, Font = new Font("Segoe UI", Fp(9.0f)) };
             _chkHwMon.CheckedChanged += (s, e) => { if (!_syncingUi) { AssistSettings.ShowHwMonitor = _chkHwMon.Checked; AssistSettings.Save(); if (_netForm != null) _netForm.ApplyAppearance(); SyncCheckStates(); } };
             _cardNet.Controls.Add(_chkHwMon);
+
+            _cmbHwMode = new ComboBox
+            {
+                DropDownStyle = ComboBoxStyle.DropDownList,
+                Font = new Font("Segoe UI", Fp(8.6f))
+            };
+            DpiHelper.StyleDarkComboBox(_cmbHwMode, _scale);
+            _cmbHwMode.Items.AddRange(new object[] { "Auto (Default)", "Custom (Manual)" });
+            _cmbHwMode.SelectedIndexChanged += (s, e) =>
+            {
+                if (_syncingUi) return;
+                SetHwCustomMode(_cmbHwMode.SelectedIndex == 1);
+            };
+            _cardNet.Controls.Add(_cmbHwMode);
+            _syncingUi = true;
+            try { _cmbHwMode.SelectedIndex = AssistSettings.HwCustomMode ? 1 : 0; } finally { _syncingUi = false; }
+
+            _pnlHwItems = new Panel { BackColor = AssistTheme.Input };
+            _pnlHwItems.Paint += (s, e) => { using (Pen pen = new Pen(AssistTheme.CardBorder)) e.Graphics.DrawRectangle(pen, 0, 0, _pnlHwItems.Width - 1, _pnlHwItems.Height - 1); };
+            _cardNet.Controls.Add(_pnlHwItems);
+
+            _chkHwCpuPct = MakeHwItemCheck("cpu_pct");
+            _chkHwCpuTmp = MakeHwItemCheck("cpu_tmp");
+            _chkHwMemPct = MakeHwItemCheck("mem_pct");
+            _chkHwMemGb  = MakeHwItemCheck("mem_gb");
+            _chkHwDiskPct = MakeHwItemCheck("disk_pct");
+            _chkHwGpuPct = MakeHwItemCheck("gpu_pct");
+            _chkHwGpuTmp = MakeHwItemCheck("gpu_tmp");
 
             _chkNetLeft = new CheckBox { UseMnemonic = false, Checked = AssistSettings.NetMonitorLeft, ForeColor = AssistTheme.Text, Font = new Font("Segoe UI", Fp(9.0f)) };
             _chkNetLeft.CheckedChanged += (s, e) => { if (!_syncingUi) { AssistSettings.NetMonitorLeft = _chkNetLeft.Checked; AssistSettings.Save(); if (_netForm != null) _netForm.RepositionOnTaskbar(); SyncCheckStates(); } };
@@ -2978,6 +3156,26 @@ namespace iBogyAssist
             _miAutoLang = new ToolStripMenuItem("", null, (s, e) => { AssistSettings.AutoSwitchLang = !AssistSettings.AutoSwitchLang; AssistSettings.Save(); SyncCheckStates(); }) { Checked = AssistSettings.AutoSwitchLang };
             _miNetMon = new ToolStripMenuItem("", null, (s, e) => { AssistSettings.ShowNetMonitor = !AssistSettings.ShowNetMonitor; AssistSettings.Save(); if (_netForm != null) _netForm.SetMonitorActive(AssistSettings.ShowNetMonitor); SyncCheckStates(); }) { Checked = AssistSettings.ShowNetMonitor };
             _miHwMon = new ToolStripMenuItem("", null, (s, e) => { AssistSettings.ShowHwMonitor = !AssistSettings.ShowHwMonitor; AssistSettings.Save(); if (_netForm != null) _netForm.ApplyAppearance(); SyncCheckStates(); }) { Checked = AssistSettings.ShowHwMonitor };
+            _miHwItemsMenu = new ToolStripMenuItem("");
+            _miHwAuto = new ToolStripMenuItem("", null, (s, e) => SetHwCustomMode(false));
+            _miHwCustom = new ToolStripMenuItem("", null, (s, e) => SetHwCustomMode(true));
+            _miHwCpuPct = new ToolStripMenuItem("", null, (s, e) => ToggleHwMetric("cpu_pct", !GetDisplayedMetricFlag("cpu_pct")));
+            _miHwCpuTmp = new ToolStripMenuItem("", null, (s, e) => ToggleHwMetric("cpu_tmp", !GetDisplayedMetricFlag("cpu_tmp")));
+            _miHwMemPct = new ToolStripMenuItem("", null, (s, e) => ToggleHwMetric("mem_pct", !GetDisplayedMetricFlag("mem_pct")));
+            _miHwMemGb  = new ToolStripMenuItem("", null, (s, e) => ToggleHwMetric("mem_gb", !GetDisplayedMetricFlag("mem_gb")));
+            _miHwDiskPct = new ToolStripMenuItem("", null, (s, e) => ToggleHwMetric("disk_pct", !GetDisplayedMetricFlag("disk_pct")));
+            _miHwGpuPct = new ToolStripMenuItem("", null, (s, e) => ToggleHwMetric("gpu_pct", !GetDisplayedMetricFlag("gpu_pct")));
+            _miHwGpuTmp = new ToolStripMenuItem("", null, (s, e) => ToggleHwMetric("gpu_tmp", !GetDisplayedMetricFlag("gpu_tmp")));
+            _miHwItemsMenu.DropDownItems.Add(_miHwAuto);
+            _miHwItemsMenu.DropDownItems.Add(_miHwCustom);
+            _miHwItemsMenu.DropDownItems.Add(new ToolStripSeparator());
+            _miHwItemsMenu.DropDownItems.Add(_miHwCpuPct);
+            _miHwItemsMenu.DropDownItems.Add(_miHwCpuTmp);
+            _miHwItemsMenu.DropDownItems.Add(_miHwMemPct);
+            _miHwItemsMenu.DropDownItems.Add(_miHwMemGb);
+            _miHwItemsMenu.DropDownItems.Add(_miHwDiskPct);
+            _miHwItemsMenu.DropDownItems.Add(_miHwGpuPct);
+            _miHwItemsMenu.DropDownItems.Add(_miHwGpuTmp);
             _miNetLeft = new ToolStripMenuItem("", null, (s, e) => { AssistSettings.NetMonitorLeft = !AssistSettings.NetMonitorLeft; AssistSettings.Save(); if (_netForm != null) _netForm.RepositionOnTaskbar(); SyncCheckStates(); }) { Checked = AssistSettings.NetMonitorLeft };
             _miTaskMgr = new ToolStripMenuItem("", null, (s, e) => { try { Process.Start(new ProcessStartInfo("taskmgr.exe") { UseShellExecute = true }); } catch { } });
             _miStartup = new ToolStripMenuItem("", null, (s, e) => { SetStartupEnabled(!IsStartupEnabled()); SyncCheckStates(); }) { Checked = IsStartupEnabled() };
@@ -2994,6 +3192,7 @@ namespace iBogyAssist
             _menu.Items.Add(new ToolStripSeparator());
             _menu.Items.Add(_miNetMon);
             _menu.Items.Add(_miHwMon);
+            _menu.Items.Add(_miHwItemsMenu);
             _menu.Items.Add(_miNetLeft);
             _menu.Items.Add(_miTaskMgr);
             _menu.Items.Add(new ToolStripSeparator());
@@ -3029,6 +3228,7 @@ namespace iBogyAssist
             _updatePeriodicTimer.Start();
 
             ApplyLanguage();
+            SyncCheckStates();
 
             FormClosing += (s, e) =>
             {
@@ -3047,6 +3247,76 @@ namespace iBogyAssist
                 _tray.Visible = false;
                 _tray.Dispose();
             };
+        }
+
+        private CheckBox MakeHwItemCheck(string metricKey)
+        {
+            CheckBox chk = new CheckBox
+            {
+                UseMnemonic = false,
+                ForeColor = AssistTheme.Text,
+                Font = new Font("Segoe UI", Fp(8.2f)),
+                BackColor = Color.Transparent
+            };
+            chk.CheckedChanged += (s, e) =>
+            {
+                if (_syncingUi) return;
+                ToggleHwMetric(metricKey, chk.Checked);
+            };
+            _pnlHwItems.Controls.Add(chk);
+            return chk;
+        }
+
+        private static bool GetDisplayedMetricFlag(string key)
+        {
+            if (AssistSettings.HwCustomMode)
+            {
+                if (key == "cpu_pct") return AssistSettings.HwShowCpuUsage;
+                if (key == "cpu_tmp") return AssistSettings.HwShowCpuTemp;
+                if (key == "mem_pct") return AssistSettings.HwShowMemUsage;
+                if (key == "mem_gb") return AssistSettings.HwShowMemGb;
+                if (key == "disk_pct") return AssistSettings.HwShowDiskUsage;
+                if (key == "gpu_pct") return AssistSettings.HwShowGpuUsage;
+                if (key == "gpu_tmp") return AssistSettings.HwShowGpuTemp;
+                return false;
+            }
+            bool hasDgpu = HardwareMonitorEngine.HasDiscreteGpu;
+            if (key == "cpu_pct" || key == "cpu_tmp" || key == "mem_pct" || key == "mem_gb") return true;
+            if (key == "gpu_pct" || key == "gpu_tmp") return hasDgpu;
+            return false;
+        }
+
+        private void SetHwCustomMode(bool custom)
+        {
+            if (custom && !AssistSettings.HwCustomMode)
+                AssistSettings.ResetHwItemsToAutoDefaults();
+            AssistSettings.HwCustomMode = custom;
+            if (custom && !AssistSettings.ShowHwMonitor)
+                AssistSettings.ShowHwMonitor = true;
+            AssistSettings.Save();
+            if (_netForm != null) _netForm.ApplyAppearance();
+            SyncCheckStates();
+        }
+
+        private void ToggleHwMetric(string key, bool val)
+        {
+            if (!AssistSettings.ShowHwMonitor)
+                AssistSettings.ShowHwMonitor = true;
+            if (!AssistSettings.HwCustomMode)
+            {
+                AssistSettings.ResetHwItemsToAutoDefaults();
+                AssistSettings.HwCustomMode = true;
+            }
+            if (key == "cpu_pct") AssistSettings.HwShowCpuUsage = val;
+            else if (key == "cpu_tmp") AssistSettings.HwShowCpuTemp = val;
+            else if (key == "mem_pct") AssistSettings.HwShowMemUsage = val;
+            else if (key == "mem_gb") AssistSettings.HwShowMemGb = val;
+            else if (key == "disk_pct") AssistSettings.HwShowDiskUsage = val;
+            else if (key == "gpu_pct") AssistSettings.HwShowGpuUsage = val;
+            else if (key == "gpu_tmp") AssistSettings.HwShowGpuTemp = val;
+            AssistSettings.Save();
+            if (_netForm != null) _netForm.ApplyAppearance();
+            SyncCheckStates();
         }
 
         private Panel MakeCard(int x, int y, int w, int h)
@@ -3245,6 +3515,7 @@ namespace iBogyAssist
             AssistSettings.ArabicUi = !AssistSettings.ArabicUi;
             AssistSettings.Save();
             ApplyLanguage();
+            SyncCheckStates();
         }
 
         private void ApplyLanguage()
@@ -3262,6 +3533,13 @@ namespace iBogyAssist
             _lblCardNetTitle.RightToLeft = rtl;
             _chkNetMon.RightToLeft = rtl;
             _chkHwMon.RightToLeft = rtl;
+            _chkHwCpuPct.RightToLeft = rtl;
+            _chkHwCpuTmp.RightToLeft = rtl;
+            _chkHwMemPct.RightToLeft = rtl;
+            _chkHwMemGb.RightToLeft = rtl;
+            _chkHwDiskPct.RightToLeft = rtl;
+            _chkHwGpuPct.RightToLeft = rtl;
+            _chkHwGpuTmp.RightToLeft = rtl;
             _chkNetLeft.RightToLeft = rtl;
             _lblUnit.RightToLeft = rtl;
             _lblColor.RightToLeft = rtl;
@@ -3294,7 +3572,14 @@ namespace iBogyAssist
                 _chkAutoLang.Text = "تبديل لغة الكيبورد تلقائياً";
                 _lblCardNetTitle.Text = "مراقب السرعة والجهاز في شريط المهام";
                 _chkNetMon.Text = "إظهار سرعة الإنترنت في شريط المهام";
-                _chkHwMon.Text = "إظهار استهلاك وحرارة المعالج والرام وكارت الشاشة";
+                _chkHwMon.Text = "إظهار استهلاك وحرارة الجهاز";
+                _chkHwCpuPct.Text = "معالج %";
+                _chkHwCpuTmp.Text = "حرارة CPU";
+                _chkHwMemPct.Text = "رام %";
+                _chkHwMemGb.Text = "رام GB";
+                _chkHwDiskPct.Text = "هارد %";
+                _chkHwGpuPct.Text = "كارت %";
+                _chkHwGpuTmp.Text = "حرارة GPU";
                 _chkNetLeft.Text = "الوضع على يسار شريط المهام (مناسب لويندوز 11)";
                 _lblUnit.Text = "وحدة السرعة:";
                 _lblColor.Text = "اللون:";
@@ -3310,7 +3595,17 @@ namespace iBogyAssist
                 _miOpen.Text = "فتح الإعدادات والتجربة...";
                 _miAutoLang.Text = "تبديل لغة الكيبورد تلقائياً";
                 _miNetMon.Text = "إظهار سرعة الإنترنت في شريط المهام";
-                _miHwMon.Text = "إظهار استهلاك وحرارة المعالج والرام والكارت";
+                _miHwMon.Text = "إظهار مراقب الجهاز";
+                _miHwItemsMenu.Text = "تخصيص عناصر المراقبة";
+                _miHwAuto.Text = "تلقائي (الافتراضي)";
+                _miHwCustom.Text = "يدوي (اختيار مخصص)";
+                _miHwCpuPct.Text = "المعالج (CPU %)";
+                _miHwCpuTmp.Text = "حرارة المعالج (CPU °C)";
+                _miHwMemPct.Text = "الرام (MEM %)";
+                _miHwMemGb.Text = "الرام المستخدمة (GB)";
+                _miHwDiskPct.Text = "استهلاك الهارد (Disk %)";
+                _miHwGpuPct.Text = "كارت الشاشة (GPU %)";
+                _miHwGpuTmp.Text = "حرارة الكارت (GPU °C)";
                 _miNetLeft.Text = "الوضع على يسار شريط المهام (ويندوز 11)";
                 _miTaskMgr.Text = "فتح مدير المهام (Task Manager)";
                 _miStartup.Text = "التشغيل مع الويندوز (موصى به)";
@@ -3331,7 +3626,14 @@ namespace iBogyAssist
                 _chkAutoLang.Text = "Auto-switch language";
                 _lblCardNetTitle.Text = "Taskbar System & Net Monitor";
                 _chkNetMon.Text = "Show Internet speed on taskbar";
-                _chkHwMon.Text = "Show CPU, RAM & GPU usage + temperature";
+                _chkHwMon.Text = "Show hardware monitor";
+                _chkHwCpuPct.Text = "CPU %";
+                _chkHwCpuTmp.Text = "CPU °C";
+                _chkHwMemPct.Text = "RAM %";
+                _chkHwMemGb.Text = "RAM GB";
+                _chkHwDiskPct.Text = "Disk %";
+                _chkHwGpuPct.Text = "GPU %";
+                _chkHwGpuTmp.Text = "GPU °C";
                 _chkNetLeft.Text = "Place on left side of taskbar (Windows 11)";
                 _lblUnit.Text = "Speed Unit:";
                 _lblColor.Text = "Color:";
@@ -3347,7 +3649,17 @@ namespace iBogyAssist
                 _miOpen.Text = "Open Settings & Test...";
                 _miAutoLang.Text = "Auto-switch keyboard language";
                 _miNetMon.Text = "Show Internet speed on taskbar";
-                _miHwMon.Text = "Show CPU, RAM & GPU usage + temp";
+                _miHwMon.Text = "Show hardware monitor";
+                _miHwItemsMenu.Text = "Customize monitor items";
+                _miHwAuto.Text = "Auto (Default)";
+                _miHwCustom.Text = "Custom (Manual)";
+                _miHwCpuPct.Text = "CPU Usage (%)";
+                _miHwCpuTmp.Text = "CPU Temp (°C)";
+                _miHwMemPct.Text = "RAM Usage (%)";
+                _miHwMemGb.Text = "RAM Used (GB)";
+                _miHwDiskPct.Text = "Disk Usage (%)";
+                _miHwGpuPct.Text = "GPU Usage (%)";
+                _miHwGpuTmp.Text = "GPU Temp (°C)";
                 _miNetLeft.Text = "Place on left side of taskbar (Win 11)";
                 _miTaskMgr.Text = "Open Task Manager";
                 _miStartup.Text = "Start with Windows (Recommended)";
@@ -3360,6 +3672,12 @@ namespace iBogyAssist
             _syncingUi = true;
             try
             {
+                int hwModeIdx = AssistSettings.HwCustomMode ? 1 : 0;
+                _cmbHwMode.Items.Clear();
+                if (ar) _cmbHwMode.Items.AddRange(new object[] { "تلقائي (الافتراضي)", "يدوي (مخصص)" });
+                else _cmbHwMode.Items.AddRange(new object[] { "Auto (Default)", "Custom (Manual)" });
+                _cmbHwMode.SelectedIndex = hwModeIdx;
+
                 int unitIdx = _cmbUnit.SelectedIndex < 0 ? (AssistSettings.AutoUnit ? 1 : 0) : _cmbUnit.SelectedIndex;
                 _cmbUnit.Items.Clear();
                 if (ar) _cmbUnit.Items.AddRange(new object[] { "ثابت (KB/s)", "تلقائي (KB/s - MB/s)" });
@@ -3391,13 +3709,14 @@ namespace iBogyAssist
 
         private void EnsureComboBoxesVisible()
         {
-            ComboBox[] cmbs = new ComboBox[] { _cmbHotkey, _cmbUnit, _cmbColor, _cmbFontSize };
+            ComboBox[] cmbs = new ComboBox[] { _cmbHotkey, _cmbHwMode, _cmbUnit, _cmbColor, _cmbFontSize };
             for (int i = 0; i < cmbs.Length; i++)
             {
                 if (cmbs[i] == null) continue;
                 cmbs[i].Visible = true;
                 if (IsHandleCreated && Visible) ShowWindow(cmbs[i].Handle, 5);
                 cmbs[i].Invalidate();
+                cmbs[i].Update();
             }
         }
 
@@ -3471,6 +3790,25 @@ namespace iBogyAssist
                 _chkAutoLang.Checked = AssistSettings.AutoSwitchLang; _miAutoLang.Checked = AssistSettings.AutoSwitchLang;
                 _chkNetMon.Checked = AssistSettings.ShowNetMonitor; _miNetMon.Checked = AssistSettings.ShowNetMonitor;
                 _chkHwMon.Checked = AssistSettings.ShowHwMonitor; _miHwMon.Checked = AssistSettings.ShowHwMonitor;
+                _cmbHwMode.SelectedIndex = AssistSettings.HwCustomMode ? 1 : 0;
+                _miHwAuto.Checked = !AssistSettings.HwCustomMode;
+                _miHwCustom.Checked = AssistSettings.HwCustomMode;
+
+                bool cPct = GetDisplayedMetricFlag("cpu_pct");
+                bool cTmp = GetDisplayedMetricFlag("cpu_tmp");
+                bool mPct = GetDisplayedMetricFlag("mem_pct");
+                bool mGb  = GetDisplayedMetricFlag("mem_gb");
+                bool dPct = GetDisplayedMetricFlag("disk_pct");
+                bool gPct = GetDisplayedMetricFlag("gpu_pct");
+                bool gTmp = GetDisplayedMetricFlag("gpu_tmp");
+                _chkHwCpuPct.Checked = cPct; _miHwCpuPct.Checked = cPct;
+                _chkHwCpuTmp.Checked = cTmp; _miHwCpuTmp.Checked = cTmp;
+                _chkHwMemPct.Checked = mPct; _miHwMemPct.Checked = mPct;
+                _chkHwMemGb.Checked  = mGb;  _miHwMemGb.Checked  = mGb;
+                _chkHwDiskPct.Checked = dPct; _miHwDiskPct.Checked = dPct;
+                _chkHwGpuPct.Checked = gPct; _miHwGpuPct.Checked = gPct;
+                _chkHwGpuTmp.Checked = gTmp; _miHwGpuTmp.Checked = gTmp;
+
                 _chkNetLeft.Checked = AssistSettings.NetMonitorLeft; _miNetLeft.Checked = AssistSettings.NetMonitorLeft;
                 _chkStartup.Checked = st; _miStartup.Checked = st;
             }
@@ -3619,6 +3957,7 @@ namespace iBogyAssist
                     _scale = newDpi / 96.0;
                     int ih = Math.Max(18, S(20));
                     _cmbHotkey.ItemHeight = ih;
+                    _cmbHwMode.ItemHeight = ih;
                     _cmbUnit.ItemHeight = ih;
                     _cmbColor.ItemHeight = ih;
                     _cmbFontSize.ItemHeight = ih;
@@ -4001,6 +4340,23 @@ namespace iBogyAssist
                 if (actual != expected) { Console.WriteLine("FAIL [speed" + i + "]: expected '" + expected + "' got '" + actual + "'"); failed++; }
                 else Console.WriteLine("PASS [speed" + i + "]: '" + actual + "'");
             }
+            // Hardware custom metric column pairing tests (even, odd, disk %)
+            HardwareSnapshot snap = new HardwareSnapshot { CpuPercent = 18, CpuTempC = 52, MemPercent = 64, MemUsedGb = 10.2, DiskPercent = 47, GpuPercent = 12, GpuTempC = 44 };
+            var colsEven = TaskbarNetSpeedForm.BuildMetricColumns(snap, true, true, true, false, false, true, false, true, false);
+            if (colsEven.Count != 2 || colsEven[0].ValTop != "18 %" || colsEven[0].ValBot != "52 °C" || colsEven[1].ValTop != "64 %" || colsEven[1].LabelBot != "DSK: " || colsEven[1].ValBot != "47 %")
+            { Console.WriteLine("FAIL [hw_even]"); failed++; }
+            else Console.WriteLine("PASS [hw_even]: 2 cols (CPU/Temp + MEM/DSK 47%)");
+
+            var colsOdd = TaskbarNetSpeedForm.BuildMetricColumns(snap, true, false, true, false, false, false, false, false, false);
+            if (colsOdd.Count != 1 || colsOdd[0].LabelTop != "CPU: " || colsOdd[0].ValTop != "52 °C" || !string.IsNullOrEmpty(colsOdd[0].LabelBot))
+            { Console.WriteLine("FAIL [hw_odd]"); failed++; }
+            else Console.WriteLine("PASS [hw_odd]: 1 centered item (CPU 52 °C)");
+
+            var colsAuto = TaskbarNetSpeedForm.BuildMetricColumns(snap, false, false, false, false, false, false, false, false, false);
+            if (colsAuto.Count != 2)
+            { Console.WriteLine("FAIL [hw_auto_igpu]"); failed++; }
+            else Console.WriteLine("PASS [hw_auto_igpu]: 2 cols (CPU + MEM/RAM)");
+
             return failed == 0 ? 0 : 1;
         }
     }

@@ -9,7 +9,7 @@ namespace iBogy
     {
         public const string ProductName = "iBogy";
         public const string Brand = "by BOGY";
-        public const string Version = "4.1.5";
+        public const string Version = "4.1.6";
 
         // =========================================================================
         // EDIT THESE URLS BEFORE PUBLIC RELEASE (or override via iBogy.config.json)
@@ -35,7 +35,6 @@ namespace iBogy
         public string KoFiUrl = "https://ko-fi.com/bogystation";
         public string InstaPayHandle = "mostafasalem423@instapay";
         public string InstaPayUrl = "https://ipn.eg/S/mostafasalem423/instapay/9E2k73";
-        public string WhatsAppActivationUrl = "https://wa.me/201063185078";
         public string GitHubRepoUrl = "https://github.com/mostafasalem423/iBogy";
 
         public static AppConfig Load(string appDir)
@@ -63,7 +62,6 @@ namespace iBogy
                         cfg.KoFiUrl = ReadStr(map, "KoFiUrl", cfg.KoFiUrl);
                         cfg.InstaPayHandle = ReadStr(map, "InstaPayHandle", cfg.InstaPayHandle);
                         cfg.InstaPayUrl = ReadStr(map, "InstaPayUrl", cfg.InstaPayUrl);
-                        cfg.WhatsAppActivationUrl = ReadStr(map, "WhatsAppActivationUrl", cfg.WhatsAppActivationUrl);
                         cfg.GitHubRepoUrl = ReadStr(map, "GitHubRepoUrl", cfg.GitHubRepoUrl);
                     }
                 }

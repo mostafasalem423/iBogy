@@ -40,7 +40,6 @@ namespace iBogy
         private bool _running = false;
         private bool _checkingUpdate = false;
         private bool _exitingForSelfUpdate = false;
-        private bool _exitActivationPromptShown = false;
         private bool _exitDonatePromptShown = false;
         private UpdateCheckResult _latestUpdateInfo;
 
@@ -454,20 +453,6 @@ namespace iBogy
                     "توجد عملية قيد التنفيذ حالياً، برجاء الانتظار حتى تنتهي.",
                     "iBOGY", "تنبيه", MessageBoxButtons.OK, MessageBoxIcon.Information);
                 return;
-            }
-
-            // If Windows is verified NOT activated, offer the genuine Activation dialog ONCE on close (with official Windows Settings verify button!)
-            if (!_exitingForSelfUpdate && !_exitActivationPromptShown
-                && e.CloseReason != CloseReason.WindowsShutDown && e.CloseReason != CloseReason.TaskManagerClosing
-                && _profile != null && _profile.ActivationChecked && !_profile.IsActivated)
-            {
-                _exitActivationPromptShown = true;
-                try
-                {
-                    using (ActivationDialog adlg = new ActivationDialog(_config, false, Icon, _darkMode, _arabicMode, true))
-                        adlg.ShowDialog(this);
-                }
-                catch { }
             }
 
             // Show optional Support/Donate window for 5 seconds on normal user close (pauses automatically while mouse is inside window!)
