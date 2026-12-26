@@ -11,7 +11,7 @@ namespace iBogy
     public class DonateDialog : Form
     {
         private readonly bool _ar;
-        private readonly Image _imgVf;
+        private readonly Image _imgKofi;
         private readonly Image _imgIp;
         private Timer _autoCloseTimer;
         private Label _lblBottom;
@@ -29,11 +29,12 @@ namespace iBogy
             Color txt     = darkMode ? Color.FromArgb(242, 244, 248) : Color.FromArgb(24, 27, 34);
             Color muted   = darkMode ? Color.FromArgb(166, 174, 190) : Color.FromArgb(90, 98, 114);
             Color border  = darkMode ? Color.FromArgb(52, 56, 68) : Color.FromArgb(222, 226, 235);
-            Color orange  = Color.FromArgb(255, 102, 0);
-            Color vfRed   = Color.FromArgb(214, 28, 36);
-            Color vfTitle = darkMode ? Color.FromArgb(255, 92, 98) : vfRed;
-            Color ipPurp  = Color.FromArgb(108, 48, 182);
-            Color ipTitle = darkMode ? Color.FromArgb(182, 136, 255) : ipPurp;
+            Color orange    = Color.FromArgb(255, 102, 0);
+            Color kofiBar   = Color.FromArgb(41, 171, 224);
+            Color kofiBtn   = Color.FromArgb(14, 125, 176);
+            Color kofiTitle = darkMode ? Color.FromArgb(98, 204, 248) : Color.FromArgb(11, 114, 162);
+            Color ipPurp    = Color.FromArgb(108, 48, 182);
+            Color ipTitle   = darkMode ? Color.FromArgb(182, 136, 255) : ipPurp;
 
             const int formW = 684;
             Text = _ar ? "ادعم تطوير البرنامج — مجاني للأبد" : "Support iBOGY - Free Forever";
@@ -69,8 +70,8 @@ namespace iBogy
             });
             header.Controls.Add(new Label
             {
-                Text = _ar ? "دعم اختياري بالكامل  |  امسح الرمز بكاميرا الهاتف أو انسخ الرقم مباشرة"
-                           : "Completely optional support  |  Scan the QR code with your phone or copy the details below",
+                Text = _ar ? "دعم اختياري بالكامل  |  امسح الرمز بكاميرا الهاتف أو افتح رابط الدعم مباشرة"
+                           : "Completely optional support  |  Scan the QR code with your phone or open the support link below",
                 UseMnemonic = false,
                 RightToLeft = _ar ? RightToLeft.Yes : RightToLeft.No,
                 TextAlign = ContentAlignment.MiddleLeft,
@@ -110,8 +111,8 @@ namespace iBogy
             msgCard.Controls.Add(new Label
             {
                 Text = _ar
-                    ? "الدعم اختياري تماماً؛ أي مساهمة بسيطة — حتى لو جنيه أو خمسة جنيه — هي مجرد تقدير للمجهود وتشجيع للاستمرار وتطوير مميزات جديدة."
-                    : "Support is completely optional; any small contribution — even 1 or 5 EGP — is simply a gesture of appreciation that encourages ongoing updates and new features.",
+                    ? "الدعم اختياري تماماً؛ أي مساهمة بسيطة — عبر Ko-fi من أي مكان أو إنستاباي داخل مصر — هي تقدير للمجهود وتشجيع للاستمرار وتطوير مميزات جديدة."
+                    : "Support is completely optional; any small contribution — via Ko-fi worldwide or InstaPay in Egypt — is a gesture of appreciation that encourages ongoing updates.",
                 UseMnemonic = false,
                 RightToLeft = _ar ? RightToLeft.Yes : RightToLeft.No,
                 TextAlign = ContentAlignment.TopLeft,
@@ -135,77 +136,63 @@ namespace iBogy
                 ForeColor = muted
             });
 
-            // ---- Side-by-Side Payment Cards (Vodafone Cash + InstaPay) ----
+            // ---- Side-by-Side Payment Cards (Ko-fi + InstaPay) ----
             int cardY = 192;
             int cardW = 316;
             int cardH = 352;
             int gap = 16;
 
-            // === CARD 1 (LEFT): VODAFONE CASH ===
-            Panel vfCard = BuildPaymentCard(18, cardY, cardW, cardH, card, border, vfRed, vfTitle, _ar ? "فودافون كاش" : "Vodafone Cash", _ar);
-            Controls.Add(vfCard);
+            // === CARD 1 (LEFT): KO-FI ===
+            Panel kofiCard = BuildPaymentCard(18, cardY, cardW, cardH, card, border, kofiBar, kofiTitle, _ar ? "Ko-fi (دعم عالمي)" : "Ko-fi (Global Support)", _ar);
+            Controls.Add(kofiCard);
 
-            Panel vfQrFrame = new Panel { Location = new Point((cardW - 170) / 2, 38), Size = new Size(170, 170), BackColor = Color.White };
-            vfQrFrame.Paint += (s, e) => { using (Pen p = new Pen(border, 1)) e.Graphics.DrawRectangle(p, 0, 0, vfQrFrame.Width - 1, vfQrFrame.Height - 1); };
-            _imgVf = LoadResImage("qr_vfcash.png");
-            PictureBox picVf = new PictureBox { Location = new Point(5, 5), Size = new Size(160, 160), SizeMode = PictureBoxSizeMode.Zoom, BackColor = Color.White, Image = _imgVf };
-            vfQrFrame.Controls.Add(picVf);
-            vfCard.Controls.Add(vfQrFrame);
+            Panel kofiQrFrame = new Panel { Location = new Point((cardW - 170) / 2, 38), Size = new Size(170, 170), BackColor = Color.White };
+            kofiQrFrame.Paint += (s, e) => { using (Pen p = new Pen(border, 1)) e.Graphics.DrawRectangle(p, 0, 0, kofiQrFrame.Width - 1, kofiQrFrame.Height - 1); };
+            _imgKofi = LoadResImage("qr_kofi.png");
+            PictureBox picKofi = new PictureBox { Location = new Point(5, 5), Size = new Size(160, 160), SizeMode = PictureBoxSizeMode.Zoom, BackColor = Color.White, Image = _imgKofi };
+            kofiQrFrame.Controls.Add(picKofi);
+            kofiCard.Controls.Add(kofiQrFrame);
 
-            string cleanVf = (cfg.VodafoneCashNumber ?? "01063185078").Replace(" ", "").Replace("-", "").Replace("+2", "");
-            if (cleanVf.StartsWith("20") && cleanVf.Length == 12) cleanVf = cleanVf.Substring(1);
-            string[] enParts = SplitEgyptianMobile(cleanVf, false);
-            string[] arParts = SplitEgyptianMobile(cleanVf, true);
+            string kofiUrl = string.IsNullOrWhiteSpace(cfg.KoFiUrl) ? "https://ko-fi.com/bogystation" : cfg.KoFiUrl.Trim();
+            string kofiDisplay = kofiUrl;
+            if (kofiDisplay.StartsWith("https://", StringComparison.OrdinalIgnoreCase)) kofiDisplay = kofiDisplay.Substring(8);
+            else if (kofiDisplay.StartsWith("http://", StringComparison.OrdinalIgnoreCase)) kofiDisplay = kofiDisplay.Substring(7);
+            kofiDisplay = kofiDisplay.TrimEnd('/');
 
-            Panel vfNumBox = new Panel { Location = new Point(14, 216), Size = new Size(cardW - 28, 66), BackColor = subBox };
-            Color enNumCol = darkMode ? Color.FromArgb(255, 224, 150) : Color.FromArgb(185, 20, 28);
-            vfNumBox.Paint += (s, e) =>
+            Panel kofiBox = new Panel { Location = new Point(14, 216), Size = new Size(cardW - 28, 66), BackColor = subBox };
+            kofiBox.Paint += (s, e) => { using (Pen p = new Pen(border, 1)) e.Graphics.DrawRectangle(p, 0, 0, kofiBox.Width - 1, kofiBox.Height - 1); };
+            kofiCard.Controls.Add(kofiBox);
+
+            kofiBox.Controls.Add(new Label
             {
-                using (Pen p = new Pen(border, 1)) e.Graphics.DrawRectangle(p, 0, 0, vfNumBox.Width - 1, vfNumBox.Height - 1);
-                TextFormatFlags tf = TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix | TextFormatFlags.NoPadding;
-                using (Font fEn = new Font("Consolas", 13.8f, FontStyle.Bold))
-                using (Font fAr = new Font("Tahoma", 13.5f, FontStyle.Bold))
-                using (Font fDash = new Font("Consolas", 12.0f, FontStyle.Bold))
-                {
-                    if (enParts.Length == 3 && arParts.Length == 3)
-                    {
-                        int w = vfNumBox.Width;
-                        int x1 = 18, w1 = 74;
-                        int d1 = x1 + w1, dw = 18;
-                        int x2 = d1 + dw, w2 = 58;
-                        int d2 = x2 + w2;
-                        int x3 = d2 + dw, w3 = 74;
-                        int padLeft = Math.Max(4, (w - (x3 + w3 - x1)) / 2 - x1);
-                        x1 += padLeft; d1 += padLeft; x2 += padLeft; d2 += padLeft; x3 += padLeft;
+                Text = kofiDisplay,
+                UseMnemonic = false,
+                RightToLeft = RightToLeft.No,
+                TextAlign = ContentAlignment.MiddleCenter,
+                Location = new Point(4, 7),
+                Size = new Size(kofiBox.Width - 8, 28),
+                Font = new Font("Consolas", 11.2f, FontStyle.Bold),
+                ForeColor = darkMode ? Color.FromArgb(130, 216, 255) : Color.FromArgb(11, 114, 162)
+            });
+            kofiBox.Controls.Add(new Label
+            {
+                Text = _ar ? "امسح الرمز أو ادعم عبر PayPal أو البطاقة" : "Scan QR code or support via PayPal / Card",
+                UseMnemonic = false,
+                RightToLeft = _ar ? RightToLeft.Yes : RightToLeft.No,
+                TextAlign = ContentAlignment.MiddleCenter,
+                Location = new Point(4, 38),
+                Size = new Size(kofiBox.Width - 8, 22),
+                Font = new Font("Segoe UI", 8.1f),
+                ForeColor = muted
+            });
 
-                        TextRenderer.DrawText(e.Graphics, enParts[0], fEn, new Rectangle(x1, 5, w1, 26), enNumCol, tf);
-                        TextRenderer.DrawText(e.Graphics, "-",        fDash, new Rectangle(d1, 5, dw, 26), muted, tf);
-                        TextRenderer.DrawText(e.Graphics, enParts[1], fEn, new Rectangle(x2, 5, w2, 26), enNumCol, tf);
-                        TextRenderer.DrawText(e.Graphics, "-",        fDash, new Rectangle(d2, 5, dw, 26), muted, tf);
-                        TextRenderer.DrawText(e.Graphics, enParts[2], fEn, new Rectangle(x3, 5, w3, 26), enNumCol, tf);
+            Button btnKofiOpen = MakeCardBtn(_ar ? "فتح صفحة الدعم على Ko-fi" : "Open Ko-fi Support Page", 14, 290, cardW - 28, 27, kofiBtn, 8.8f, _ar);
+            btnKofiOpen.Click += (s, e) => OpenUrlSafe(kofiUrl);
+            kofiCard.Controls.Add(btnKofiOpen);
 
-                        TextRenderer.DrawText(e.Graphics, arParts[0], fAr, new Rectangle(x1, 34, w1, 26), txt, tf);
-                        TextRenderer.DrawText(e.Graphics, "-",        fDash, new Rectangle(d1, 34, dw, 26), muted, tf);
-                        TextRenderer.DrawText(e.Graphics, arParts[1], fAr, new Rectangle(x2, 34, w2, 26), txt, tf);
-                        TextRenderer.DrawText(e.Graphics, "-",        fDash, new Rectangle(d2, 34, dw, 26), muted, tf);
-                        TextRenderer.DrawText(e.Graphics, arParts[2], fAr, new Rectangle(x3, 34, w3, 26), txt, tf);
-                    }
-                    else
-                    {
-                        TextRenderer.DrawText(e.Graphics, cleanVf, fEn, new Rectangle(4, 5, vfNumBox.Width - 8, 26), enNumCol, tf);
-                        TextRenderer.DrawText(e.Graphics, ToArabicIndicDigits(cleanVf), fAr, new Rectangle(4, 34, vfNumBox.Width - 8, 26), txt, tf);
-                    }
-                }
-            };
-            vfCard.Controls.Add(vfNumBox);
-
-            Button btnVfCopy = MakeCardBtn(_ar ? "نسخ رقم المحفظة" : "Copy Wallet Number", 14, 290, cardW - 28, 27, vfRed, 8.8f, _ar);
-            btnVfCopy.Click += (s, e) => CopyWithToast(cleanVf, _ar ? "رقم فودافون كاش" : "Vodafone Cash number");
-            vfCard.Controls.Add(btnVfCopy);
-
-            Button btnVfLink = MakeCardBtn(_ar ? "فتح رابط فودافون كاش السريع" : "Open Vodafone Cash Quick Link", 14, 321, cardW - 28, 25, darkMode ? Color.FromArgb(62, 66, 80) : Color.FromArgb(72, 78, 92), 8.3f, _ar);
-            btnVfLink.Click += (s, e) => OpenUrlSafe(cfg.VodafoneCashUrl);
-            vfCard.Controls.Add(btnVfLink);
+            Button btnKofiCopy = MakeCardBtn(_ar ? "نسخ رابط Ko-fi" : "Copy Ko-fi Link", 14, 321, cardW - 28, 25, darkMode ? Color.FromArgb(62, 66, 80) : Color.FromArgb(72, 78, 92), 8.3f, _ar);
+            btnKofiCopy.Click += (s, e) => CopyWithToast(kofiUrl, _ar ? "رابط Ko-fi" : "Ko-fi link");
+            kofiCard.Controls.Add(btnKofiCopy);
 
             // === CARD 2 (RIGHT): INSTAPAY ===
             Panel ipCard = BuildPaymentCard(18 + cardW + gap, cardY, cardW, cardH, card, border, ipPurp, ipTitle, _ar ? "إنستاباي" : "InstaPay", _ar);
@@ -343,7 +330,7 @@ namespace iBogy
             if (disposing)
             {
                 try { if (_autoCloseTimer != null) { _autoCloseTimer.Stop(); _autoCloseTimer.Dispose(); } } catch { }
-                try { if (_imgVf != null) _imgVf.Dispose(); } catch { }
+                try { if (_imgKofi != null) _imgKofi.Dispose(); } catch { }
                 try { if (_imgIp != null) _imgIp.Dispose(); } catch { }
             }
             base.Dispose(disposing);
@@ -388,26 +375,6 @@ namespace iBogy
             };
             b.FlatAppearance.BorderSize = 0;
             return b;
-        }
-
-        private static string[] SplitEgyptianMobile(string digits, bool arabicIndic)
-        {
-            string d = arabicIndic ? ToArabicIndicDigits(digits) : digits;
-            if (d.Length == 11)
-                return new string[] { d.Substring(0, 4), d.Substring(4, 3), d.Substring(7, 4) };
-            return new string[] { d };
-        }
-
-        private static string ToArabicIndicDigits(string input)
-        {
-            StringBuilder sb = new StringBuilder(input.Length);
-            for (int i = 0; i < input.Length; i++)
-            {
-                char ch = input[i];
-                if (ch >= '0' && ch <= '9') sb.Append((char)('\u0660' + (ch - '0')));
-                else sb.Append(ch);
-            }
-            return sb.ToString();
         }
 
         private static Image LoadResImage(string resName)

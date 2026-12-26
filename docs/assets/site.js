@@ -1,7 +1,7 @@
 (function () {
   "use strict";
 
-  // 1) Copy-to-clipboard buttons (SHA-256, Vodafone Cash, InstaPay)
+  // 1) Copy-to-clipboard buttons (SHA-256, Ko-fi, InstaPay)
   document.addEventListener("click", function (e) {
     var btn = e.target.closest("[data-copy]");
     if (!btn) return;

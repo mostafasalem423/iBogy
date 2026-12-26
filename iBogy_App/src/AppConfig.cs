@@ -9,7 +9,7 @@ namespace iBogy
     {
         public const string ProductName = "iBogy";
         public const string Brand = "by BOGY";
-        public const string Version = "4.1.4";
+        public const string Version = "4.1.5";
 
         // =========================================================================
         // EDIT THESE URLS BEFORE PUBLIC RELEASE (or override via iBogy.config.json)
@@ -32,11 +32,9 @@ namespace iBogy
         // 3) Optional Donation / Support & Activation Links (iBogy stays 100% Free Forever)
         public string BuyMeACoffeeUrl = "";
         public string PayPalUrl = "";
-        public string KoFiUrl = "";
+        public string KoFiUrl = "https://ko-fi.com/bogystation";
         public string InstaPayHandle = "mostafasalem423@instapay";
         public string InstaPayUrl = "https://ipn.eg/S/mostafasalem423/instapay/9E2k73";
-        public string VodafoneCashNumber = "01063185078";
-        public string VodafoneCashUrl = "http://vf.eg/vfcash?id=mt&qrId=IL2XtF";
         public string WhatsAppActivationUrl = "https://wa.me/201063185078";
         public string GitHubRepoUrl = "https://github.com/mostafasalem423/iBogy";
 
@@ -65,8 +63,6 @@ namespace iBogy
                         cfg.KoFiUrl = ReadStr(map, "KoFiUrl", cfg.KoFiUrl);
                         cfg.InstaPayHandle = ReadStr(map, "InstaPayHandle", cfg.InstaPayHandle);
                         cfg.InstaPayUrl = ReadStr(map, "InstaPayUrl", cfg.InstaPayUrl);
-                        cfg.VodafoneCashNumber = ReadStr(map, "VodafoneCashNumber", cfg.VodafoneCashNumber);
-                        cfg.VodafoneCashUrl = ReadStr(map, "VodafoneCashUrl", cfg.VodafoneCashUrl);
                         cfg.WhatsAppActivationUrl = ReadStr(map, "WhatsAppActivationUrl", cfg.WhatsAppActivationUrl);
                         cfg.GitHubRepoUrl = ReadStr(map, "GitHubRepoUrl", cfg.GitHubRepoUrl);
                     }

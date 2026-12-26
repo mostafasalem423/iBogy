@@ -24,7 +24,7 @@ echo ========================================================
     /resource:"%~dp0assets\logo_dark_hd.png",logo_dark.png ^
     /resource:"%~dp0assets\bg_light.png",bg_light.png ^
     /resource:"%~dp0assets\bg_dark.png",bg_dark.png ^
-    /resource:"%~dp0assets\qr_vfcash.png",qr_vfcash.png ^
+    /resource:"%~dp0assets\qr_kofi.png",qr_kofi.png ^
     /resource:"%~dp0assets\qr_instapay.png",qr_instapay.png ^
     /resource:"%~dp0assets\wallpaper_logo_hd.png",wallpaper_logo_hd.png ^
     /resource:"%~dp0assets\wallpaper_contact_hd.png",wallpaper_contact_hd.png ^

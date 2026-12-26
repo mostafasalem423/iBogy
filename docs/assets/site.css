@@ -13,9 +13,10 @@
   --teal-hover: #0c5b67;
   --slate: #2c3345;
   --slate-hover: #384158;
-  --vf-red: #d61c24;
-  --vf-red-hover: #b8151c;
-  --vf-title: #ff6b72;
+  --kofi-bar: #29abe0;
+  --kofi-btn: #0e7db0;
+  --kofi-btn-hover: #0b6792;
+  --kofi-title: #62ccf8;
   --ip-purple: #6c30b6;
   --ip-purple-hover: #5a269a;
   --ip-title: #c39cff;
@@ -150,8 +151,8 @@ bdi, .ltr {
 .btn-teal:hover { background: var(--teal-hover); }
 .btn-slate { background: var(--slate); border-color: #3d465e; }
 .btn-slate:hover { background: var(--slate-hover); }
-.btn-vf { background: var(--vf-red); }
-.btn-vf:hover { background: var(--vf-red-hover); }
+.btn-kofi { background: var(--kofi-btn); }
+.btn-kofi:hover { background: var(--kofi-btn-hover); }
 .btn-ip { background: var(--ip-purple); }
 .btn-ip:hover { background: var(--ip-purple-hover); }
 
@@ -530,7 +531,7 @@ tr:nth-child(even) td { background: rgba(255, 255, 255, 0.015); }
   line-height: 1.6;
 }
 
-/* ---- Donate Section (Vodafone Cash + InstaPay) ---- */
+/* ---- Donate Section (Ko-fi + InstaPay) ---- */
 .donate-banner {
   background: var(--card);
   border: 1px solid var(--border);
@@ -552,10 +553,10 @@ tr:nth-child(even) td { background: rgba(255, 255, 255, 0.015); }
   align-items: center;
   text-align: center;
 }
-.pay-card-vf { border-top: 4px solid var(--vf-red); }
+.pay-card-kofi { border-top: 4px solid var(--kofi-bar); }
 .pay-card-ip { border-top: 4px solid var(--ip-purple); }
 .pay-card h3 { margin: 0 0 14px; font-size: 1.15rem; }
-.pay-card-vf h3 { color: var(--vf-title); }
+.pay-card-kofi h3 { color: var(--kofi-title); }
 .pay-card-ip h3 { color: var(--ip-title); }
 
 .qr-frame {
@@ -576,26 +577,6 @@ tr:nth-child(even) td { background: rgba(255, 255, 255, 0.015); }
   padding: 10px 12px;
   margin-bottom: 14px;
 }
-.pay-num-en, .pay-num-ar {
-  display: flex;
-  justify-content: center;
-  align-items: center;
-  gap: 7px;
-  direction: ltr;
-  unicode-bidi: isolate;
-}
-.pay-num-en {
-  font-family: Consolas, "Courier New", monospace;
-  font-size: 1.16rem;
-  font-weight: 700;
-  color: #ffe096;
-}
-.pay-num-ar {
-  font-size: 1.08rem;
-  font-weight: 700;
-  color: #eef1f7;
-  margin-top: 4px;
-}
 .pay-handle {
   font-family: Consolas, "Courier New", monospace;
   font-size: 1.02rem;
@@ -605,6 +586,7 @@ tr:nth-child(even) td { background: rgba(255, 255, 255, 0.015); }
   direction: ltr;
   unicode-bidi: isolate;
 }
+.pay-handle-kofi { color: var(--kofi-title); }
 .pay-actions {
   display: flex;
   flex-direction: column;
