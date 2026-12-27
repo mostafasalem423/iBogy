@@ -2,7 +2,9 @@ using System;
 using System.Collections.Generic;
 using System.Drawing;
 using System.IO;
+using System.Linq;
 using System.Text.RegularExpressions;
+using System.Threading;
 using System.Threading.Tasks;
 using System.Windows.Forms;
 
@@ -17,6 +19,27 @@ namespace iBogy
             public string CurrentVer;
             public string AvailableVer;
             public bool Sensitive;
+        }
+
+        private enum WorkPhase
+        {
+            Queued,
+            Downloading,
+            ReadyToInstall,
+            Installing,
+            Done
+        }
+
+        private sealed class PipelineWorkItem
+        {
+            public ListViewItem Row;
+            public AppUpgradeItem Item;
+            public string StageDir;
+            public string InstallerPath;
+            public string YamlPath;
+            public bool DownloadOk;
+            public WorkPhase Phase;
+            public DateTime InstallStartUtc;
         }
 
         private static readonly Regex SensitiveRegex = new Regex(
@@ -101,11 +124,11 @@ namespace iBogy
                 Font = new Font("Segoe UI", 8.9f),
                 BorderStyle = BorderStyle.FixedSingle
             };
-            _lv.Columns.Add(_ar ? "البرنامج" : "Application", 250);
-            _lv.Columns.Add("ID", 210);
-            _lv.Columns.Add(_ar ? "الحالي" : "Current", 90);
-            _lv.Columns.Add(_ar ? "الجديد" : "Available", 90);
-            _lv.Columns.Add(_ar ? "الحالة" : "Note", 80);
+            _lv.Columns.Add(_ar ? "البرنامج" : "Application", 215);
+            _lv.Columns.Add("ID", 175);
+            _lv.Columns.Add(_ar ? "الحالي" : "Current", 82);
+            _lv.Columns.Add(_ar ? "الجديد" : "Available", 82);
+            _lv.Columns.Add(_ar ? "الحالة" : "Status", 152);
             _lv.ItemCheck += (s, e) =>
             {
                 if (_busy && !_loadingItems) e.NewValue = e.CurrentValue;
@@ -136,11 +159,11 @@ namespace iBogy
             _lblStatus = new Label
             {
                 Location = new Point(16, 448),
-                Size = new Size(440, 44),
+                Size = new Size(444, 44),
                 RightToLeft = _ar ? RightToLeft.Yes : RightToLeft.No,
                 TextAlign = ContentAlignment.MiddleLeft,
                 ForeColor = cMuted,
-                Font = new Font("Segoe UI", 8.5f),
+                Font = new Font("Segoe UI", 8.4f),
                 Text = _ar ? "جاري فحص التحديثات المتاحة..." : "Checking available updates..."
             };
             Controls.Add(_lblStatus);
@@ -251,18 +274,16 @@ namespace iBogy
                 }
                 finally
                 {
+                    _lv.EndUpdate();
                     _loadingItems = false;
-                    if (IsAlive()) _lv.EndUpdate();
                 }
 
-                if (!IsAlive()) return;
                 _bar.Style = ProgressBarStyle.Continuous;
                 _bar.Value = 0;
                 _lblStatus.Text = _items.Count == 0
-                    ? (_ar ? "كل برامجك محدّثة لأحدث إصدار!" : "All installed winget apps are up to date!")
-                    : (_ar
-                        ? ("تم العثور على " + _items.Count + " تحديث متاح. راجع الاختيارات ثم اضغط تحديث المحدد.")
-                        : ("Found " + _items.Count + " available update(s). Review selections, then click Update Selected."));
+                    ? (_ar ? "ممتاز! جميع برامجك محدثة لأحدث إصدار." : "All apps are up to date!")
+                    : (_ar ? ("تم العثور على " + _items.Count + " تحديث. اضغط تحديث المحدد للبدء (تنزيل متوازي + تثبيت متسلسل مثل Ninite).")
+                           : ("Found " + _items.Count + " update(s). Parallel downloads + sequential installs (Ninite-style)."));
             }
             catch (ObjectDisposedException)
             {
@@ -330,16 +351,111 @@ namespace iBogy
             return list;
         }
 
+        private static string ReadYamlScalar(string yamlText, string key)
+        {
+            if (string.IsNullOrWhiteSpace(yamlText)) return "";
+            Match m = Regex.Match(yamlText, @"^\s*" + Regex.Escape(key) + @":\s*(.+?)\s*$", RegexOptions.Multiline | RegexOptions.IgnoreCase);
+            if (!m.Success) return "";
+            string val = m.Groups[1].Value.Trim();
+            if (val.Length >= 2 && ((val.StartsWith("'") && val.EndsWith("'")) || (val.StartsWith("\"") && val.EndsWith("\""))))
+                val = val.Substring(1, val.Length - 2).Trim();
+            return val;
+        }
+
+        internal static bool BuildSilentInstallCommand(string yamlPath, string installerPath, out string fileName, out string arguments)
+        {
+            fileName = "";
+            arguments = "";
+            if (string.IsNullOrWhiteSpace(installerPath)) return false;
+
+            string ext = (Path.GetExtension(installerPath) ?? "").ToLowerInvariant();
+            if (ext != ".exe" && ext != ".msi") return false;
+
+            string yaml = "";
+            try { if (!string.IsNullOrWhiteSpace(yamlPath) && File.Exists(yamlPath)) yaml = File.ReadAllText(yamlPath); } catch { }
+
+            string instType = ReadYamlScalar(yaml, "InstallerType").ToLowerInvariant();
+            string swSilent = ReadYamlScalar(yaml, "Silent");
+            string swCustom = ReadYamlScalar(yaml, "Custom");
+
+            if (ext == ".msi" || instType == "msi" || instType == "wix")
+            {
+                fileName = Path.Combine(Environment.SystemDirectory, "msiexec.exe");
+                string args = "/i \"" + installerPath + "\" /qn /norestart";
+                if (!string.IsNullOrWhiteSpace(swCustom)) args += " " + swCustom;
+                arguments = args;
+                return true;
+            }
+
+            if (ext == ".exe")
+            {
+                fileName = installerPath;
+                if (!string.IsNullOrWhiteSpace(swSilent))
+                {
+                    arguments = (swSilent + (string.IsNullOrWhiteSpace(swCustom) ? "" : (" " + swCustom))).Trim();
+                    return true;
+                }
+                if (instType == "nullsoft") { arguments = "/S"; return true; }
+                if (instType == "inno") { arguments = "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /SP-"; return true; }
+                if (instType == "burn") { arguments = "/install /quiet /norestart"; return true; }
+            }
+
+            return false;
+        }
+
+        private static long GetDirSizeSafe(string dir)
+        {
+            long sum = 0;
+            try
+            {
+                if (!Directory.Exists(dir)) return 0;
+                foreach (FileInfo fi in new DirectoryInfo(dir).GetFiles("*", SearchOption.AllDirectories))
+                {
+                    try { sum += fi.Length; } catch { }
+                }
+            }
+            catch { }
+            return sum;
+        }
+
+        private void SafeSetRow(ListViewItem row, string statusText, Color color)
+        {
+            if (!IsAlive()) return;
+            try
+            {
+                if (InvokeRequired)
+                {
+                    BeginInvoke(new Action(() => SafeSetRow(row, statusText, color)));
+                    return;
+                }
+                row.SubItems[4].Text = statusText;
+                row.ForeColor = color;
+            }
+            catch { }
+        }
+
         private async Task RunSelectedUpdatesAsync()
         {
             if (_busy) return;
-            List<ListViewItem> selectedRows = new List<ListViewItem>();
+            List<PipelineWorkItem> work = new List<PipelineWorkItem>();
+            string sessionRoot = Path.Combine(Path.GetTempPath(), "iBogy_upd_" + Guid.NewGuid().ToString("N").Substring(0, 8));
+
             foreach (ListViewItem li in _lv.Items)
             {
                 if (li.Checked && li.Tag is AppUpgradeItem)
-                    selectedRows.Add(li);
+                {
+                    AppUpgradeItem u = (AppUpgradeItem)li.Tag;
+                    string safeId = Regex.Replace(u.Id, @"[^A-Za-z0-9._-]", "_");
+                    work.Add(new PipelineWorkItem
+                    {
+                        Row = li,
+                        Item = u,
+                        StageDir = Path.Combine(sessionRoot, safeId),
+                        Phase = WorkPhase.Queued
+                    });
+                }
             }
-            if (selectedRows.Count == 0)
+            if (work.Count == 0)
             {
                 MessageBox.Show(this,
                     _ar ? "اختر برنامجاً واحداً على الأقل للتحديث." : "Select at least one app to update.",
@@ -353,55 +469,204 @@ namespace iBogy
             SetBusy(true);
             _bar.Style = ProgressBarStyle.Continuous;
             _bar.Value = 0;
-            int ok = 0, fail = 0;
+
+            Color cQueued = _dark ? Color.FromArgb(160, 170, 186) : Color.FromArgb(95, 102, 116);
+            Color cDl = _dark ? Color.FromArgb(96, 185, 255) : Color.FromArgb(0, 102, 190);
+            Color cReady = _dark ? Color.FromArgb(190, 210, 255) : Color.FromArgb(42, 85, 165);
+            Color cInst = Color.FromArgb(255, 165, 55);
+            Color cOk = _dark ? Color.FromArgb(95, 226, 150) : Color.FromArgb(20, 135, 75);
+            Color cSelf = _dark ? Color.FromArgb(100, 215, 220) : Color.FromArgb(10, 128, 136);
+            Color cWarn = _dark ? Color.FromArgb(255, 185, 100) : Color.FromArgb(175, 85, 0);
+
+            foreach (PipelineWorkItem w in work)
+            {
+                w.Row.SubItems[4].Text = _ar ? "في الانتظار" : "Queued";
+                w.Row.ForeColor = cQueued;
+            }
+
+            int total = work.Count;
+            int dlDone = 0, instDone = 0, ok = 0, selfUpd = 0, fail = 0;
+            object qLock = new object();
+            Queue<PipelineWorkItem> readyQueue = new Queue<PipelineWorkItem>();
+            SemaphoreSlim readySignal = new SemaphoreSlim(0);
+            SemaphoreSlim dlSlots = new SemaphoreSlim(2, 2); // Ninite-style: up to 2 parallel downloads ahead of serialized installs!
+            PipelineWorkItem currentInstalling = null;
+
+            System.Windows.Forms.Timer uiTimer = new System.Windows.Forms.Timer { Interval = 400 };
+            uiTimer.Tick += (s, e) =>
+            {
+                if (!IsAlive()) return;
+                int dlActive = 0;
+                foreach (PipelineWorkItem w in work)
+                {
+                    if (w.Phase == WorkPhase.Downloading)
+                    {
+                        dlActive++;
+                        long bytes = GetDirSizeSafe(w.StageDir);
+                        string sz = bytes > 0 ? NativeHelpers.FormatSize(bytes) : "0 KB";
+                        w.Row.SubItems[4].Text = _ar ? ("تنزيل (" + sz + ")") : ("Downloading " + sz);
+                        w.Row.ForeColor = cDl;
+                    }
+                    else if (w.Phase == WorkPhase.Installing)
+                    {
+                        TimeSpan el = DateTime.UtcNow - w.InstallStartUtc;
+                        string tm = string.Format("{0:00}:{1:00}", (int)el.TotalMinutes, el.Seconds);
+                        w.Row.SubItems[4].Text = _ar ? ("تثبيت... " + tm) : ("Installing... " + tm);
+                        w.Row.ForeColor = cInst;
+                    }
+                }
+                int pct = (int)Math.Round(((dlDone + instDone) * 100.0) / Math.Max(1.0, 2.0 * total));
+                if (pct > 100) pct = 100;
+                _bar.Value = pct;
+                string instName = currentInstalling != null ? currentInstalling.Item.Name : (_ar ? "بانتظار التنزيل" : "Waiting for download");
+                _lblStatus.Text = _ar
+                    ? string.Format("التنزيلات: {0}/{1} مكتمل ({2} نشط)  |  التثبيت [{3}/{1}]: {4}", dlDone, total, dlActive, Math.Min(total, instDone + (currentInstalling != null ? 1 : 0)), instName)
+                    : string.Format("Downloads: {0}/{1} done ({2} active)  |  Installing [{3}/{1}]: {4}", dlDone, total, dlActive, Math.Min(total, instDone + (currentInstalling != null ? 1 : 0)), instName);
+            };
 
             try
             {
-                for (int i = 0; i < selectedRows.Count; i++)
+                Directory.CreateDirectory(sessionRoot);
+                uiTimer.Start();
+
+                // Producer: start downloads in list order (max 2 concurrent) — immediately feeds install queue!
+                Task downloadAllTask = Task.Run(async () =>
                 {
-                    ListViewItem row = selectedRows[i];
-                    AppUpgradeItem u = (AppUpgradeItem)row.Tag;
-                    row.SubItems[4].Text = _ar ? "جاري التحديث..." : "Updating...";
-                    row.ForeColor = Color.FromArgb(255, 170, 70);
-                    row.EnsureVisible();
-                    _lblStatus.Text = _ar
-                        ? ("[" + (i + 1) + "/" + selectedRows.Count + "] جاري تحديث " + u.Name + " ...")
-                        : ("[" + (i + 1) + "/" + selectedRows.Count + "] Updating " + u.Name + " ...");
-                    if (_logger != null) _logger.Info("Selective update: " + u.Name + " (" + u.Id + ")");
+                    List<Task> dlTasks = new List<Task>();
+                    foreach (PipelineWorkItem wItem in work)
+                    {
+                        PipelineWorkItem w = wItem;
+                        await dlSlots.WaitAsync();
+                        if (!IsAlive()) { dlSlots.Release(); break; }
 
-                    string args = string.Format("upgrade --id \"{0}\" -e --silent --accept-package-agreements --accept-source-agreements --disable-interactivity", u.Id);
-                    ProcResult r = await NativeHelpers.RunProcessAsync(wg, args, 600, null, null, true);
-                    if (!IsAlive()) return;
+                        Task t = Task.Run(async () =>
+                        {
+                            try
+                            {
+                                Directory.CreateDirectory(w.StageDir);
+                                w.Phase = WorkPhase.Downloading;
+                                SafeSetRow(w.Row, _ar ? "جاري التنزيل..." : "Downloading...", cDl);
+                                if (_logger != null) _logger.Info("Pipeline download: " + w.Item.Name + " (" + w.Item.Id + ")");
 
-                    if (r.ExitCode == 0)
+                                string dlArgs = string.Format("download --id \"{0}\" -e --source winget --download-directory \"{1}\" --accept-package-agreements --accept-source-agreements --disable-interactivity", w.Item.Id, w.StageDir);
+                                ProcResult dr = await NativeHelpers.RunProcessAsync(wg, dlArgs, 600, null, null, true);
+
+                                if (dr.ExitCode == 0 && Directory.Exists(w.StageDir))
+                                {
+                                    FileInfo[] files = new DirectoryInfo(w.StageDir).GetFiles();
+                                    FileInfo inst = files
+                                        .Where(f => !f.Extension.Equals(".yaml", StringComparison.OrdinalIgnoreCase) && !f.Extension.Equals(".yml", StringComparison.OrdinalIgnoreCase) && f.Length > 0)
+                                        .OrderByDescending(f => f.Length)
+                                        .FirstOrDefault();
+                                    FileInfo yml = files
+                                        .FirstOrDefault(f => f.Extension.Equals(".yaml", StringComparison.OrdinalIgnoreCase) || f.Extension.Equals(".yml", StringComparison.OrdinalIgnoreCase));
+                                    if (inst != null)
+                                    {
+                                        w.InstallerPath = inst.FullName;
+                                        w.YamlPath = yml != null ? yml.FullName : "";
+                                        w.DownloadOk = true;
+                                    }
+                                }
+                            }
+                            catch { }
+                            finally
+                            {
+                                Interlocked.Increment(ref dlDone);
+                                w.Phase = WorkPhase.ReadyToInstall;
+                                SafeSetRow(w.Row, w.DownloadOk ? (_ar ? "جاهز للتثبيت" : "Ready to install") : (_ar ? "في طابور winget" : "Queued (direct)"), cReady);
+                                lock (qLock) { readyQueue.Enqueue(w); }
+                                readySignal.Release();
+                                dlSlots.Release();
+                            }
+                        });
+                        dlTasks.Add(t);
+                    }
+                    await Task.WhenAll(dlTasks);
+                });
+
+                // Consumer: strictly serialized single installer loop — installs item 1 while items 2 & 3 download!
+                for (int processed = 0; processed < total; processed++)
+                {
+                    await readySignal.WaitAsync();
+                    if (!IsAlive()) break;
+
+                    PipelineWorkItem w;
+                    lock (qLock) { w = readyQueue.Dequeue(); }
+                    currentInstalling = w;
+                    w.InstallStartUtc = DateTime.UtcNow;
+                    w.Phase = WorkPhase.Installing;
+                    try { w.Row.EnsureVisible(); } catch { }
+                    SafeSetRow(w.Row, _ar ? "جاري التثبيت..." : "Installing...", cInst);
+
+                    long exitCode = -1;
+                    bool installedOk = false;
+                    string usedMode = "file";
+
+                    if (w.DownloadOk && !string.IsNullOrEmpty(w.InstallerPath))
+                    {
+                        string cmdFile, cmdArgs;
+                        if (BuildSilentInstallCommand(w.YamlPath, w.InstallerPath, out cmdFile, out cmdArgs))
+                        {
+                            if (_logger != null) _logger.Info("Pipeline install (local): " + w.Item.Name + " (" + Path.GetFileName(w.InstallerPath) + ")");
+                            ProcResult ir = await NativeHelpers.RunProcessAsync(cmdFile, cmdArgs, 900, null, null, true);
+                            exitCode = ir.ExitCode;
+                            if (!ir.TimedOut && (ir.ExitCode == 0 || ir.ExitCode == 3010 || ir.ExitCode == 1641))
+                                installedOk = true;
+                        }
+                    }
+
+                    if (!installedOk && IsAlive())
+                    {
+                        usedMode = "winget";
+                        if (_logger != null) _logger.Info("Pipeline install (winget fallback): " + w.Item.Name + " (" + w.Item.Id + ")");
+                        string upArgs = string.Format("upgrade --id \"{0}\" -e --silent --accept-package-agreements --accept-source-agreements --disable-interactivity", w.Item.Id);
+                        ProcResult wr = await NativeHelpers.RunProcessAsync(wg, upArgs, 600, null, null, true);
+                        exitCode = wr.ExitCode;
+                        if (!wr.TimedOut && (wr.ExitCode == 0 || wr.ExitCode == 3010 || wr.ExitCode == 1641))
+                            installedOk = true;
+                    }
+
+                    try { if (Directory.Exists(w.StageDir)) Directory.Delete(w.StageDir, true); } catch { }
+                    w.Phase = WorkPhase.Done;
+                    Interlocked.Increment(ref instDone);
+
+                    if (installedOk)
                     {
                         ok++;
-                        row.SubItems[4].Text = _ar ? "تم التحديث ✓" : "Updated ✓";
-                        row.ForeColor = _dark ? Color.FromArgb(95, 226, 150) : Color.FromArgb(20, 135, 75);
-                        if (_logger != null) _logger.Ok("Updated: " + u.Name + " -> " + u.AvailableVer);
-                        if (u.Id.IndexOf("WinRAR", StringComparison.OrdinalIgnoreCase) >= 0)
+                        SafeSetRow(w.Row, _ar ? "تم التحديث ✓" : "Updated ✓", cOk);
+                        if (_logger != null) _logger.Ok("Updated (" + usedMode + "): " + w.Item.Name + " -> " + w.Item.AvailableVer);
+                        if (w.Item.Id.IndexOf("WinRAR", StringComparison.OrdinalIgnoreCase) >= 0)
                         {
                             SystemTasks.CopyWinRarKeyIfPresent(_appDir, _logger);
                             SystemTasks.CopyWinRarKeyIfPresent(Path.Combine(_appDir, "Installers"), _logger);
                         }
                     }
+                    else if (exitCode == 2316632107L || exitCode == 2316632161L)
+                    {
+                        selfUpd++;
+                        SafeSetRow(w.Row, _ar ? "يحدّث نفسه تلقائياً" : "App self-updates", cSelf);
+                        if (_logger != null) _logger.Info("Update not applicable (app self-updates): " + w.Item.Name + " (exit " + exitCode + ")");
+                    }
                     else
                     {
                         fail++;
-                        row.SubItems[4].Text = _ar ? "تخطي / يدوي" : "Skipped";
-                        row.ForeColor = _dark ? Color.FromArgb(255, 185, 100) : Color.FromArgb(175, 85, 0);
-                        if (_logger != null) _logger.Warn("Update skipped/failed for " + u.Name + " (exit " + r.ExitCode + ")");
+                        SafeSetRow(w.Row, _ar ? "تخطي / يدوي" : "Manual / Skipped", cWarn);
+                        if (_logger != null) _logger.Warn("Update skipped/failed for " + w.Item.Name + " (exit " + exitCode + ")");
                     }
-                    _bar.Value = (int)Math.Round(((i + 1) * 100.0) / selectedRows.Count);
                 }
 
+                currentInstalling = null;
+                await downloadAllTask;
+                uiTimer.Stop();
+
                 if (!IsAlive()) return;
+                _bar.Value = 100;
                 _lblStatus.Text = _ar
-                    ? ("انتهى التحديث! نجح: " + ok + " | تعذّر: " + fail)
-                    : ("Update complete! Succeeded: " + ok + " | Failed/Skipped: " + fail);
+                    ? string.Format("انتهى التحديث! نجح: {0} | يحدّث نفسه: {1} | تعذّر: {2}", ok, selfUpd, fail)
+                    : string.Format("Done! Updated: {0} | Self-updates: {1} | Skipped: {2}", ok, selfUpd, fail);
                 MessageBox.Show(this,
-                    _ar ? ("انتهى تحديث البرامج المحددة.\r\nنجح: " + ok + "\r\nتعذّر أو يحتاج تدخل يدوي: " + fail)
-                        : ("Selective updates finished.\r\nSucceeded: " + ok + "\r\nFailed / Skipped: " + fail),
+                    _ar ? string.Format("انتهى تحديث البرامج المحددة.\r\nنجح: {0}\r\nيحدّث نفسه تلقائياً: {1}\r\nتعذّر أو يحتاج تدخل يدوي: {2}", ok, selfUpd, fail)
+                        : string.Format("Selective updates finished.\r\nUpdated: {0}\r\nSelf-updates automatically: {1}\r\nFailed / Manual: {2}", ok, selfUpd, fail),
                     Text, MessageBoxButtons.OK, MessageBoxIcon.Information);
             }
             catch (ObjectDisposedException)
@@ -409,6 +674,10 @@ namespace iBogy
             }
             finally
             {
+                try { uiTimer.Stop(); uiTimer.Dispose(); } catch { }
+                try { readySignal.Dispose(); } catch { }
+                try { dlSlots.Dispose(); } catch { }
+                try { if (Directory.Exists(sessionRoot)) Directory.Delete(sessionRoot, true); } catch { }
                 SetBusy(false);
             }
             if (IsAlive()) await LoadUpgradesAsync();

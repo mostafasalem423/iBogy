@@ -46,6 +46,7 @@ echo ========================================================
     "%~dp0src\LogUploadService.cs" ^
     "%~dp0src\UpdateService.cs" ^
     "%~dp0src\OnlinePackageManager.cs" ^
+    "%~dp0src\InstallersCache.cs" ^
     "%~dp0src\SystemTasks.cs" ^
     "%~dp0src\DonateDialog.cs" ^
     "%~dp0src\DebloatSelectorDialog.cs" ^

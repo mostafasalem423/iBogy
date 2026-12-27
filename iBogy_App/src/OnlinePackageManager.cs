@@ -318,9 +318,52 @@ namespace iBogy
                 || NativeHelpers.RegKeyExists(@"HKLM:\SOFTWARE\WOW6432Node\Microsoft\VSTO Runtime Setup\v4R");
         }
 
+        public static bool TestVc2015PlusInstalled(bool is64)
+        {
+            string archRx = is64 ? @"(?:x64|64-bit)" : @"(?:x86|32-bit)";
+            if (TestInstalledName(@"Visual C\+\+ (?:2015-\d{4}|2022|2026|v14)\b.*" + archRx, "")) return true;
+            try
+            {
+                string key = is64
+                    ? @"HKLM:\SOFTWARE\Microsoft\VisualStudio\14.0\VC\Runtimes\x64"
+                    : (Environment.Is64BitOperatingSystem
+                        ? @"HKLM:\SOFTWARE\WOW6432Node\Microsoft\VisualStudio\14.0\VC\Runtimes\x86"
+                        : @"HKLM:\SOFTWARE\Microsoft\VisualStudio\14.0\VC\Runtimes\x86");
+                object inst = NativeHelpers.GetRegValue(key, "Installed");
+                if (inst != null && Convert.ToInt32(inst) == 1) return true;
+            }
+            catch { }
+            return false;
+        }
+
         public static bool TestMsxml6Installed()
         {
-            return TestInstalledName(@"^MSXML 6\.0", "");
+            if (TestInstalledName(@"^MSXML 6\.0", "")) return true;
+            try
+            {
+                string sys = Environment.SystemDirectory;
+                bool ok = File.Exists(Path.Combine(sys, "msxml6.dll"));
+                if (ok && Environment.Is64BitOperatingSystem)
+                {
+                    string wow = Environment.GetFolderPath(Environment.SpecialFolder.SystemX86);
+                    if (!string.IsNullOrEmpty(wow)) ok = File.Exists(Path.Combine(wow, "msxml6.dll"));
+                }
+                return ok;
+            }
+            catch { return false; }
+        }
+
+        public static bool TestMsxml4Installed()
+        {
+            if (TestInstalledName(@"^MSXML 4\.0", "")) return true;
+            try
+            {
+                string sys = Environment.Is64BitOperatingSystem
+                    ? Environment.GetFolderPath(Environment.SpecialFolder.SystemX86)
+                    : Environment.SystemDirectory;
+                return !string.IsNullOrEmpty(sys) && File.Exists(Path.Combine(sys, "msxml4.dll"));
+            }
+            catch { return false; }
         }
 
         public static bool TestMySqlOdbc51Installed()
@@ -858,17 +901,30 @@ namespace iBogy
                         || NativeHelpers.RegKeyExists(@"HKLM:\SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}")
                 });
 
-            // 7. MSXML MSIs
+            // 7. MSXML MSIs (detect Windows built-in MSXML 6.0 / existing MSXML 4.0 to avoid pointless reinstalls)
             List<FileInfo> msxmls = new List<FileInfo>();
             foreach (FileInfo fi in allFiles) if (Regex.IsMatch(fi.Name, @"^msxml.*\.msi$", RegexOptions.IgnoreCase)) { used.Add(fi.Name); msxmls.Add(fi); }
             msxmls.Sort((a, b) => string.Compare(a.Name, b.Name, StringComparison.OrdinalIgnoreCase));
-            foreach (FileInfo mf in msxmls) plan.Add(new LocalInstallItem { Name = "MSXML (" + mf.Name + ")", File = mf.Name, Type = "Msi", Args = "/qn /norestart" });
+            foreach (FileInfo mf in msxmls)
+            {
+                bool isMsxml6 = mf.Name.IndexOf("msxml6", StringComparison.OrdinalIgnoreCase) >= 0;
+                bool isMsxml4 = !isMsxml6 && Regex.IsMatch(mf.Name, @"^msxml(4|\.)" , RegexOptions.IgnoreCase);
+                plan.Add(new LocalInstallItem
+                {
+                    Name = "MSXML (" + mf.Name + ")",
+                    File = mf.Name,
+                    Type = "Msi",
+                    Args = "/qn /norestart",
+                    Detect = isMsxml6 ? (Func<bool>)TestMsxml6Installed : (isMsxml4 ? (Func<bool>)TestMsxml4Installed : null)
+                });
+            }
 
-            // 8. MySQL MSIs (supports both legacy MySql.msi AND modern mysql-connector-odbc-*.msi side by side)
-            f = selectLatest(@"^MySql(?!.*connector).*\.msi$", true);
-            if (f != null) plan.Add(new LocalInstallItem { Name = "MySQL (" + f.Name + ")", File = f.Name, Type = "Msi", Args = "/qn /norestart" });
+            // 8. MySQL MSIs: Modern (64-bit) FIRST, Legacy 5.1 (32-bit) SECOND so both coexist cleanly!
+            // (Modern 26.7 shares UpgradeCode with 5.1 and removes 5.1 if run second; 5.1 has VersionMax=5.1.8 so it never removes 26.7!)
             f = selectLatest(@"^mysql-connector-odbc.*\.msi$", true);
-            if (f != null) plan.Add(new LocalInstallItem { Name = "MySQL Connector/ODBC (" + f.Name + ")", File = f.Name, Type = "Msi", Args = "/qn /norestart" });
+            if (f != null) plan.Add(new LocalInstallItem { Name = "MySQL Connector/ODBC (" + f.Name + ")", File = f.Name, Type = "Msi", Args = "/qn /norestart", Detect = TestMySqlOdbcModernInstalled });
+            f = selectLatest(@"^MySql(?!.*connector).*\.msi$", true);
+            if (f != null) plan.Add(new LocalInstallItem { Name = "MySQL (" + f.Name + ")", File = f.Name, Type = "Msi", Args = "/qn /norestart", Detect = TestMySqlOdbc51Installed });
 
             // 9. PhysX
             f = selectLatest(@"^PhysX.*Legacy.*\.msi$", true);
@@ -891,13 +947,14 @@ namespace iBogy
                 plan.Add(new LocalInstallItem { Name = ("UltraViewer " + uvStr).Trim(), File = f.Name, Type = "Exe", Args = "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /SP-", Detect = () => TestInstalledName("^UltraViewer", uvStr) });
             }
 
-            // 11. VLC
-            f = selectLatest(@"^vlc.*\.exe$", true);
+            // 11. VLC (supports both .exe and .msi from winget cache)
+            f = selectLatest(@"^vlc.*\.(exe|msi)$", true);
             if (f != null)
             {
+                bool isMsi = f.Extension.Equals(".msi", StringComparison.OrdinalIgnoreCase);
                 Version vv = NativeHelpers.GetFileBestVersion(f, true);
                 string vvStr = vv.Major > 0 ? string.Format("{0}.{1}.{2}", vv.Major, vv.Minor, vv.Build) : "";
-                plan.Add(new LocalInstallItem { Name = ("VLC media player " + vvStr).Trim(), File = f.Name, Type = "Exe", Args = "/S", Detect = () => TestInstalledName("^VLC media player", vvStr) });
+                plan.Add(new LocalInstallItem { Name = ("VLC media player " + vvStr).Trim(), File = f.Name, Type = isMsi ? "Msi" : "Exe", Args = isMsi ? "/qn /norestart" : "/S", Detect = () => TestInstalledName("^VLC media player", vvStr) });
             }
 
             // 12. .NET Desktop Runtimes (x64 & x86)
@@ -942,14 +999,15 @@ namespace iBogy
                 plan.Add(new LocalInstallItem { Name = ("WinRAR " + wvStr).Trim(), File = f.Name, Type = "Exe", Args = "/S", IsWinRar = true, Detect = () => TestInstalledName("^WinRAR", wvStr) });
             }
 
-            // 14. 7-Zip
-            f = selectLatest(@"^7z.*\.exe$", true);
+            // 14. 7-Zip (supports both .exe and .msi from winget cache)
+            f = selectLatest(@"^7z.*\.(exe|msi)$", true);
             if (f != null)
             {
+                bool isMsi = f.Extension.Equals(".msi", StringComparison.OrdinalIgnoreCase);
                 Version zv = NativeHelpers.GetFileBestVersion(f, true);
                 string zvStr = zv.Major > 0 ? string.Format("{0}.{1:00}", zv.Major, zv.Minor) : "";
                 string zvDet = zv.Major > 0 ? string.Format("{0}.{1}", zv.Major, zv.Minor) : "";
-                plan.Add(new LocalInstallItem { Name = ("7-Zip " + zvStr).Trim(), File = f.Name, Type = "Exe", Args = "/S", Detect = () => TestInstalledName("^7-Zip", zvDet) });
+                plan.Add(new LocalInstallItem { Name = ("7-Zip " + zvStr).Trim(), File = f.Name, Type = isMsi ? "Msi" : "Exe", Args = isMsi ? "/qn /norestart" : "/S", Detect = () => TestInstalledName("^7-Zip", zvDet) });
             }
 
             // 15. Internet Download Manager (IDM)
@@ -968,7 +1026,7 @@ namespace iBogy
                 plan.Add(new LocalInstallItem { Name = ("Telegram Desktop " + tvStr).Trim(), File = f.Name, Type = "Exe", Args = "/VERYSILENT /NORESTART", Detect = () => TestInstalledName("^Telegram Desktop", tvStr) });
             }
 
-            // 17. VisualCppRedist AIO (covers VC++ 2005-2022 x86/x64 + VSTO Runtime offline on USB flash drive)
+            // 17. VisualCppRedist AIO (covers VC++ 2005-2026 x86/x64 + VSTO Runtime offline on USB flash drive)
             f = selectLatest(@"^VisualCppRedist_AIO.*\.exe$", false);
             if (f != null)
             {
@@ -978,7 +1036,7 @@ namespace iBogy
                     File = f.Name,
                     Type = "Exe",
                     Args = "/ai /gm2",
-                    Detect = () => TestVstoInstalled() && TestInstalledName(@"Visual C\+\+ 2015-\d{4}.*(?:x64|64-bit)", "") && TestInstalledName(@"Visual C\+\+ 2005", "")
+                    Detect = () => TestVstoInstalled() && TestVc2015PlusInstalled(Environment.Is64BitOperatingSystem) && TestVc2015PlusInstalled(false) && TestInstalledName(@"Visual C\+\+ 2005", "")
                 });
             }
 
@@ -1005,14 +1063,14 @@ namespace iBogy
                 if (f != null)
                 {
                     bool isMsi = f.Extension.Equals(".msi", StringComparison.OrdinalIgnoreCase);
-                    plan.Add(new LocalInstallItem { Name = "Node.js (" + f.Name + ")", File = f.Name, Type = isMsi ? "Msi" : "Exe", Args = "/qn /norestart", Detect = () => TestInstalledName(@"^Node\.js", "") });
+                    plan.Add(new LocalInstallItem { Name = "Node.js (" + f.Name + ")", File = f.Name, Type = isMsi ? "Msi" : "Exe", Args = isMsi ? "/qn /norestart" : "/quiet /norestart", Detect = () => TestInstalledName(@"^Node\.js", "") });
                 }
 
                 f = selectLatest(@"^(OpenJDK|jdk).*\.(msi|exe)$", true);
                 if (f != null)
                 {
                     bool isMsi = f.Extension.Equals(".msi", StringComparison.OrdinalIgnoreCase);
-                    plan.Add(new LocalInstallItem { Name = "Java JDK (" + f.Name + ")", File = f.Name, Type = isMsi ? "Msi" : "Exe", Args = "/qn /norestart", Detect = () => TestInstalledName(@"(Temurin|OpenJDK|Java.*Development Kit)", "") });
+                    plan.Add(new LocalInstallItem { Name = "Java JDK (" + f.Name + ")", File = f.Name, Type = isMsi ? "Msi" : "Exe", Args = isMsi ? "/qn /norestart" : "/quiet /norestart", Detect = () => TestInstalledName(@"(Temurin|OpenJDK|Java.*Development Kit)", "") });
                 }
             }
 

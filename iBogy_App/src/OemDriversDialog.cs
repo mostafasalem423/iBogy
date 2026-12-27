@@ -518,12 +518,20 @@ namespace iBogy
                 Font = new Font("Segoe UI", 8.0f), ForeColor = _cMuted, AutoEllipsis = true
             });
 
-            // Buttons Row 1: Primary OEM Site
+            // Buttons Row 1: Primary OEM Site + Alt Search fallback (when OEM site is under maintenance!)
             Button btnOem = MakeBtn(
-                _ar ? ("فتح موقع تعريفات " + _info.BrandName + " الرسمي (Chrome)") : ("Open Official " + _info.BrandName + " Drivers Website (Chrome)"),
-                16, 326, 556, 38, _cOrange, 9.5f, _ar);
+                _ar ? ("موقع " + _info.BrandName + " الرسمي (Chrome)") : ("Official " + _info.BrandName + " Drivers (Chrome)"),
+                _ar ? 180 : 16, 326, 392, 38, _cOrange, 9.2f, _ar);
             btnOem.Click += (s, e) => OpenAndLog(_info.OfficialDriversUrl, _info.BrandName + " Official Drivers", true);
             Controls.Add(btnOem);
+
+            string searchTarget = (_info.BrandName + " " + (!string.IsNullOrEmpty(_info.CleanBoard) ? _info.CleanBoard : _info.CleanModel) + " official drivers support download").Trim();
+            string altSearchUrl = "https://www.google.com/search?q=" + Uri.EscapeDataString(searchTarget);
+            Button btnAlt = MakeBtn(
+                _ar ? "بحث بديل (لو صيانة)" : "Alt Search (Backup)",
+                _ar ? 16 : 416, 326, 156, 38, _cSlate, 8.3f, _ar);
+            btnAlt.Click += (s, e) => OpenAndLog(altSearchUrl, _info.BrandName + " Alt Search", true);
+            Controls.Add(btnAlt);
 
             // Buttons Row 2: Chipset + NVIDIA (if present) + uBlock Lite + Close
             bool showNv = _info.HasNvidiaGpu;

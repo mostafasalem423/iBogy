@@ -3,9 +3,12 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.Globalization;
 using System.IO;
+using System.Linq;
 using System.Management;
 using System.Net.NetworkInformation;
 using System.Runtime.InteropServices;
+using System.Security.AccessControl;
+using System.Security.Principal;
 using System.ServiceProcess;
 using System.Text;
 using System.Text.RegularExpressions;
@@ -19,6 +22,53 @@ namespace iBogy
 {
     public static class SystemTasks
     {
+        private static bool _vcAioInstalledThisSession = false;
+
+        internal static void ResetSessionInstallFlags()
+        {
+            _vcAioInstalledThisSession = false;
+        }
+
+        private static void EnsureUsersModifyDir(string dir)
+        {
+            if (!Directory.Exists(dir)) Directory.CreateDirectory(dir);
+            try
+            {
+                SecurityIdentifier usersSid = new SecurityIdentifier(WellKnownSidType.BuiltinUsersSid, null);
+                DirectorySecurity ds = Directory.GetAccessControl(dir);
+                FileSystemAccessRule rule = new FileSystemAccessRule(
+                    usersSid,
+                    FileSystemRights.Modify,
+                    InheritanceFlags.ContainerInherit | InheritanceFlags.ObjectInherit,
+                    PropagationFlags.None,
+                    AccessControlType.Allow);
+                ds.AddAccessRule(rule);
+                Directory.SetAccessControl(dir, ds);
+            }
+            catch { }
+        }
+
+        public static string GetCanonicalAssistDir()
+        {
+            string sysRoot = Path.GetPathRoot(Environment.SystemDirectory);
+            if (string.IsNullOrWhiteSpace(sysRoot)) sysRoot = "C:\\";
+            string primary = Path.Combine(sysRoot, @"iBogy\iBogyAssist");
+            try
+            {
+                EnsureUsersModifyDir(Path.Combine(sysRoot, "iBogy"));
+                EnsureUsersModifyDir(primary);
+                string probe = Path.Combine(primary, ".ibogy_wtest_" + Process.GetCurrentProcess().Id);
+                File.WriteAllText(probe, "ok");
+                File.Delete(probe);
+                return primary;
+            }
+            catch
+            {
+                string fb = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), @"iBogy\iBogyAssist");
+                try { Directory.CreateDirectory(fb); } catch { }
+                return fb;
+            }
+        }
         // =========================================================================
         // SERVICE HELPERS (Zero false WARN on already-healthy PPL services)
         // =========================================================================
@@ -2261,8 +2311,18 @@ Write-Output 'FAIL'
 
             OnlinePackageManager.ClearCaches();
             if (r.TimedOut) { logger.Warn(name + ": timed out."); logger.AddResult("Install " + name, "WARN", "Timed out"); }
-            else if (r.ExitCode == 0) { logger.Ok(name + " installed."); logger.AddResult("Install " + name, "OK", ""); if (isWinRar) CopyWinRarKeyIfPresent(localDir, logger); }
-            else if (r.ExitCode == 3010 || r.ExitCode == 1641) { logger.Ok(name + " installed (restart required)."); logger.AddResult("Install " + name, "OK", "Restart required"); if (isWinRar) CopyWinRarKeyIfPresent(localDir, logger); }
+            else if (r.ExitCode == 0)
+            {
+                logger.Ok(name + " installed."); logger.AddResult("Install " + name, "OK", "");
+                if (isWinRar) CopyWinRarKeyIfPresent(localDir, logger);
+                if (fn.IndexOf("VisualCppRedist_AIO", StringComparison.OrdinalIgnoreCase) >= 0) _vcAioInstalledThisSession = true;
+            }
+            else if (r.ExitCode == 3010 || r.ExitCode == 1641)
+            {
+                logger.Ok(name + " installed (restart required)."); logger.AddResult("Install " + name, "OK", "Restart required");
+                if (isWinRar) CopyWinRarKeyIfPresent(localDir, logger);
+                if (fn.IndexOf("VisualCppRedist_AIO", StringComparison.OrdinalIgnoreCase) >= 0) _vcAioInstalledThisSession = true;
+            }
             else if (r.ExitCode == 1638 || r.ExitCode == 2147944038L) { logger.Info(name + ": same/newer version present."); logger.AddResult("Install " + name, "SKIP", "Newer version present"); if (isWinRar) CopyWinRarKeyIfPresent(localDir, logger); }
             else { logger.Warn(name + ": exit code " + r.ExitCode); logger.AddResult("Install " + name, "WARN", "Exit " + r.ExitCode); }
         }
@@ -2302,8 +2362,8 @@ Write-Output 'FAIL'
                     if (!File.Exists(path)) { logger.AddResult("Install " + it.Name, "SKIP", "Missing file"); continue; }
 
                     bool already = false;
-                    if (it.Type == "Msi") already = OnlinePackageManager.TestMsiInstalled(path);
-                    else if (it.Detect != null) already = it.Detect();
+                    if (it.Detect != null) already = it.Detect();
+                    if (!already && it.Type == "Msi") already = OnlinePackageManager.TestMsiInstalled(path);
 
                     if (already)
                     {
@@ -2472,6 +2532,17 @@ if ($p) { Write-Output ('CUR:' + $p.Version) } else { Write-Output 'NONE' }
 
         private static async Task<bool> TryInstallFromDriveFallbackAsync(string pkgName, List<string> wingetIds, List<DriveFolderEntry> driveFiles, string localDir, AppLogger logger)
         {
+            // Check localDir first (e.g. USB already has MySql.msi) before downloading from Google Drive!
+            if (wingetIds != null && wingetIds.Contains("MySQL.ODBC.51") && !string.IsNullOrWhiteSpace(localDir) && Directory.Exists(localDir))
+            {
+                FileInfo localMySql = new DirectoryInfo(localDir).GetFiles("*.msi")
+                    .FirstOrDefault(f => Regex.IsMatch(f.Name, @"^MySql(?!.*connector).*\.msi$", RegexOptions.IgnoreCase));
+                if (localMySql != null)
+                {
+                    await ExecuteInstallerBinaryAsync(pkgName + " (Local)", localMySql.FullName, "Msi", "/qn /norestart", false, localDir, logger);
+                    return true;
+                }
+            }
             if (driveFiles == null || driveFiles.Count == 0) return false;
             string regex, instType, args; bool isWinRar;
             if (!MapWingetToDriveFallback(pkgName, wingetIds, out regex, out instType, out args, out isWinRar)) return false;
@@ -2619,7 +2690,7 @@ if ($p) { Write-Output ('CUR:' + $p.Version) } else { Write-Output 'NONE' }
         // =========================================================================
         // 12. WINGET SDKS & RUNTIMES (Semantic Version Sort + Node.js LTS)
         // =========================================================================
-        private static async Task<List<string>> DiscoverLatestWingetIdsAsync(string wg, string queryPrefix, string regexId, string[] fallbacks)
+        internal static async Task<List<string>> DiscoverLatestWingetIdsAsync(string wg, string queryPrefix, string regexId, string[] fallbacks)
         {
             List<string> result = new List<string>();
             try
@@ -2932,8 +3003,51 @@ if ($p) { Write-Output ('CUR:' + $p.Version) } else { Write-Output 'NONE' }
             try
             {
                 string baseDir = !string.IsNullOrEmpty(appDir) ? appDir : AppDomain.CurrentDomain.BaseDirectory;
-                string targetExe = Path.Combine(baseDir, "iBogyAssist.exe");
+                string canonDir = GetCanonicalAssistDir();
+                string targetExe = Path.Combine(canonDir, "iBogyAssist.exe");
+                string seedExe = Path.Combine(baseDir, "iBogyAssist.exe");
                 string downloadsExe = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Downloads", "iBogyAssist.exe");
+
+                // Migrate existing settings (.ini) from beside iBogy.exe into canonical folder on first relocation
+                try
+                {
+                    string canonIni = Path.Combine(canonDir, "iBogyAssist.ini");
+                    if (!File.Exists(canonIni))
+                    {
+                        string srcIni = Path.Combine(baseDir, "iBogyAssist.ini");
+                        if (!File.Exists(srcIni)) srcIni = Path.Combine(baseDir, "iBogyKeyFix.ini");
+                        if (File.Exists(srcIni)) File.Copy(srcIni, canonIni, false);
+                    }
+                }
+                catch { }
+
+                // Seed canonical EXE from local USB / side-by-side copy if missing or newer
+                if (File.Exists(seedExe) && new FileInfo(seedExe).Length > 20480
+                    && !string.Equals(Path.GetFullPath(seedExe), Path.GetFullPath(targetExe), StringComparison.OrdinalIgnoreCase))
+                {
+                    bool needSeed = !File.Exists(targetExe) || new FileInfo(targetExe).Length <= 20480;
+                    if (!needSeed)
+                    {
+                        string sVer = "", tVer = "";
+                        try { sVer = FileVersionInfo.GetVersionInfo(seedExe).FileVersion ?? ""; } catch { }
+                        try { tVer = FileVersionInfo.GetVersionInfo(targetExe).FileVersion ?? ""; } catch { }
+                        if (!string.IsNullOrWhiteSpace(sVer) && !string.IsNullOrWhiteSpace(tVer) && UpdateService.CompareVersions(sVer, tVer) > 0)
+                            needSeed = true;
+                        else if (string.Equals(sVer, tVer, StringComparison.OrdinalIgnoreCase)
+                            && !string.Equals(ComputeFileSha256Hex(seedExe), ComputeFileSha256Hex(targetExe), StringComparison.OrdinalIgnoreCase)
+                            && File.GetLastWriteTimeUtc(seedExe) >= File.GetLastWriteTimeUtc(targetExe))
+                            needSeed = true;
+                    }
+                    if (needSeed)
+                    {
+                        StopRunningAssistProcesses();
+                        for (int a = 0; a < 8; a++)
+                        {
+                            try { File.Copy(seedExe, targetExe, true); break; }
+                            catch { System.Threading.Thread.Sleep(250); }
+                        }
+                    }
+                }
 
                 if ((!File.Exists(targetExe) || new FileInfo(targetExe).Length <= 10240)
                     && File.Exists(downloadsExe) && new FileInfo(downloadsExe).Length > 10240)
@@ -3078,7 +3192,7 @@ if ($p) { Write-Output ('CUR:' + $p.Version) } else { Write-Output 'NONE' }
                 Process.Start(new ProcessStartInfo(targetExe, launchArgs) { UseShellExecute = true });
                 if (logger != null)
                 {
-                    logger.Ok("iBOGY Assist (v" + fileVer + ", SHA256=" + shortSha + ") is active in System Tray" + (enableStartup ? " + auto-starts with Windows." : "."));
+                    logger.Ok("iBOGY Assist installed to '" + Path.GetDirectoryName(targetExe) + "' (v" + fileVer + ", SHA256=" + shortSha + ")" + (enableStartup ? " + auto-starts with Windows." : "."));
                     logger.AddResult("iBOGY Assist", "OK", "Active v" + fileVer + " (" + shortSha + ")");
                 }
                 return true;
@@ -3164,10 +3278,16 @@ if ($p) { Write-Output ('CUR:' + $p.Version) } else { Write-Output 'NONE' }
                 if (wingetId.IndexOf(".2013.", StringComparison.OrdinalIgnoreCase) >= 0)
                     return OnlinePackageManager.TestInstalledName(@"Visual C\+\+ 2013.*" + archRx, "");
                 if (wingetId.IndexOf(".2015+.", StringComparison.OrdinalIgnoreCase) >= 0)
-                    return OnlinePackageManager.TestInstalledName(@"Visual C\+\+ 2015-\d{4}.*" + archRx, "");
+                    return OnlinePackageManager.TestVc2015PlusInstalled(is64);
             }
 
-            // Fast local check for essential desktop apps (saves minutes & allows per-app hybrid Local+Online!)
+            // Fast local check for essential desktop apps & DevTools (allows clean SKIP across multi-ID lists!)
+            if (string.Equals(wingetId, "OpenJS.NodeJS.LTS", StringComparison.OrdinalIgnoreCase))
+                return OnlinePackageManager.TestInstalledName(@"^Node\.js\b", "");
+            if (wingetId.StartsWith("Python.Python.3.", StringComparison.OrdinalIgnoreCase))
+                return OnlinePackageManager.TestInstalledName(@"^Python 3\.\d+", "");
+            if (wingetId.StartsWith("EclipseAdoptium.Temurin.", StringComparison.OrdinalIgnoreCase))
+                return OnlinePackageManager.TestInstalledName(@"(?:Temurin|OpenJDK|Java.*Development Kit)", "");
             if (string.Equals(wingetId, "Google.Chrome", StringComparison.OrdinalIgnoreCase))
                 return OnlinePackageManager.TestInstalledName(@"^Google Chrome$", "")
                     || File.Exists(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), @"Google\Chrome\Application\chrome.exe"))
@@ -3255,22 +3375,27 @@ if ($p) { Write-Output ('CUR:' + $p.Version) } else { Write-Output 'NONE' }
             // Tuple: DisplayName, WingetIds, Arch, ForceInstall (Normal Mode = FALSE so already-installed packages skip cleanly; Virus Rescue uses Force=TRUE!)
             List<Tuple<string, List<string>, string, bool>> pkgs = new List<Tuple<string, List<string>, string, bool>>();
 
-            // Fast All-in-One Visual C++ 2005-2022 + VSTO via official open-source abbodi1406/vcredist GitHub Releases (auto-updates forever!)
-            bool needAnyVc = false;
-            string[] checkVcYears = new string[] { "2005", "2008", "2010", "2012", "2013", "2015+" };
-            foreach (string yr in checkVcYears)
+            // Fast All-in-One Visual C++ 2005-2026 + VSTO via official open-source abbodi1406/vcredist GitHub Releases (skip if local AIO already ran this session!)
+            bool needAnyVc = !_vcAioInstalledThisSession;
+            if (needAnyVc)
             {
-                if (!IsCommonRuntimeAlreadyInstalledFast("Microsoft.VCRedist." + yr + ".x86", "")
-                    || (sp.Is64BitOS && !IsCommonRuntimeAlreadyInstalledFast("Microsoft.VCRedist." + yr + ".x64", "")))
+                needAnyVc = false;
+                string[] checkVcYears = new string[] { "2005", "2008", "2010", "2012", "2013", "2015+" };
+                foreach (string yr in checkVcYears)
                 {
-                    needAnyVc = true;
-                    break;
+                    if (!IsCommonRuntimeAlreadyInstalledFast("Microsoft.VCRedist." + yr + ".x86", "")
+                        || (sp.Is64BitOS && !IsCommonRuntimeAlreadyInstalledFast("Microsoft.VCRedist." + yr + ".x64", "")))
+                    {
+                        needAnyVc = true;
+                        break;
+                    }
                 }
             }
-            bool vcAioDone = false;
+            bool vcAioDone = _vcAioInstalledThisSession;
             if (needAnyVc)
             {
                 vcAioDone = await InstallVcRedistAioFromGitHubAsync(logger);
+                if (vcAioDone) _vcAioInstalledThisSession = true;
             }
 
             // Core everyday app & game support runtimes (Visual C++ 2005..2022, .NET Desktop 5..10, DirectX, WebView2 — Normal mode, no unnecessary --force!)
@@ -3338,8 +3463,9 @@ if ($p) { Write-Output ('CUR:' + $p.Version) } else { Write-Output 'NONE' }
             pkgs.Add(Tuple.Create("Microsoft Access Database Engine", new List<string> { "Microsoft.AccessDatabaseEngine.2016" }, "", false));
             pkgs.Add(Tuple.Create("Microsoft MSXML 4.0", new List<string> { "Microsoft.MSXML.4" }, "", false));
             pkgs.Add(Tuple.Create("Microsoft MSXML 6.0", new List<string> { "Microsoft.MSXML.6" }, "", false));
-            pkgs.Add(Tuple.Create("MySQL Connector/ODBC 5.1 (32-bit)", new List<string> { "MySQL.ODBC.51" }, "", false));
+            // Install modern MySQL Connector/ODBC (64-bit) BEFORE legacy 5.1 (32-bit) so both coexist cleanly!
             pkgs.Add(Tuple.Create("MySQL Connector/ODBC Latest", new List<string> { "Oracle.MySQLConnectorODBC" }, "", false));
+            pkgs.Add(Tuple.Create("MySQL Connector/ODBC 5.1 (32-bit)", new List<string> { "MySQL.ODBC.51" }, "", false));
 
             for (int i = 0; i < pkgs.Count; i++)
             {
@@ -3352,8 +3478,8 @@ if ($p) { Write-Output ('CUR:' + $p.Version) } else { Write-Output 'NONE' }
                     string.Equals(p.Item2[0], "Microsoft.VSTORuntime", StringComparison.OrdinalIgnoreCase)));
                 try
                 {
-                    // Fast local skip in Normal Mode when already installed (saves minutes & cleanly handles hybrid Local+Online!)
-                    if (!p.Item4 && p.Item2.Count == 1 && IsCommonRuntimeAlreadyInstalledFast(p.Item2[0], p.Item3))
+                    // Fast local skip in Normal Mode when already installed (supports multi-ID DevTools too!)
+                    if (!p.Item4 && p.Item2.Count > 0 && p.Item2.Exists(cid => IsCommonRuntimeAlreadyInstalledFast(cid, p.Item3)))
                     {
                         logger.Info("winget: " + p.Item1 + " -> already installed - skipped.");
                         logger.AddResult("Install " + p.Item1, "SKIP", "Already installed");
@@ -3402,6 +3528,7 @@ if ($p) { Write-Output ('CUR:' + $p.Version) } else { Write-Output 'NONE' }
                     {
                         logger.Ok("winget: " + p.Item1 + " -> OK [" + note + "]");
                         logger.AddResult("Install " + p.Item1, "OK", note);
+                        if (p.Item2.Contains("Oracle.MySQLConnectorODBC")) OnlinePackageManager.ClearCaches();
                         if (isWinRarPkg)
                         {
                             CopyWinRarKeyIfPresent(localDir, logger);

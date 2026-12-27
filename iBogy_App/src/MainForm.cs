@@ -2839,7 +2839,8 @@ namespace iBogy
                 Tuple.Create<string, double, bool, Func<Task>>("Turning off unused old network settings", 4, opt.IPv6, () => Task.Run(() => SystemTasks.DisableIPv6Async(_logger))),
                 Tuple.Create<string, double, bool, Func<Task>>("Boosting Wi-Fi & Cable internet speed", 7, opt.Net, () => Task.Run(() => SystemTasks.RunNetworkTuningAsync(opt.ConnMode, opt.ConnText, _logger))),
                 Tuple.Create<string, double, bool, Func<Task>>("Ensuring .NET Framework 3.5 support", 4, opt.Install && DiagnosticsService.GetNetFx3State() != "Enabled", () => Task.Run(() => SystemTasks.ConfirmNetFx3Async(_logger))),
-                Tuple.Create<string, double, bool, Func<Task>>("Installing local programs", 12, opt.Local, () => Task.Run(() => SystemTasks.RunLocalInstallsAsync(opt.InstallDir, opt.InstallDevTools, _logger))),
+                Tuple.Create<string, double, bool, Func<Task>>("Updating Installers folder with latest official versions", 8, opt.Winget, () => Task.Run(() => InstallersCache.RefreshInstallersAsync(opt.InstallDir, opt.InstallDevTools, _logger, null))),
+                Tuple.Create<string, double, bool, Func<Task>>("Installing local programs", 12, opt.Local || opt.Winget, () => Task.Run(() => SystemTasks.RunLocalInstallsAsync(opt.InstallDir, opt.InstallDevTools, _logger))),
                 Tuple.Create<string, double, bool, Func<Task>>("Installing phone video playback support & extras", 10, opt.OnlineManifest, () => Task.Run(() => SystemTasks.RunOnlineManifestInstallsAsync(opt.ManifestUrl, _config.InstallersDriveFolderUrl, _appDir, opt.InstallDir, _logger))),
                 Tuple.Create<string, double, bool, Func<Task>>("Installing essential apps & program support files", 14, opt.Winget, () => Task.Run(() => SystemTasks.RunWingetSdkInstallsAsync(opt.InstallDir, _config.InstallersDriveFolderUrl, _profile, opt.InstallDevTools, _logger))),
                 Tuple.Create<string, double, bool, Func<Task>>("Applying Windows Update settings", 4, needPolicy, () => Task.Run(() => SystemTasks.ApplyUpdateAndDefenderPolicyAsync(opt, _logger))),
@@ -2853,6 +2854,7 @@ namespace iBogy
             foreach (Tuple<string, double, bool, Func<Task>> t in active) totalWeight += t.Item2;
 
             _logger.ClearResults();
+            SystemTasks.ResetSessionInstallFlags();
             SetUiBusy(true);
             int cOk = 0, cWarn = 0, cFail = 0, cSkip = 0;
             try
@@ -2881,11 +2883,29 @@ namespace iBogy
                 }
 
                 _logger.Step("================ SUMMARY ================");
+                List<string> skippedInstalledNames = new List<string>();
+                HashSet<string> skippedInstalledKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
                 foreach (TaskResult r in _logger.GetResultsSnapshot())
                 {
+                    if (r.Status == "SKIP" && !string.IsNullOrEmpty(r.Detail) && r.Detail.StartsWith("Already installed", StringComparison.OrdinalIgnoreCase))
+                    {
+                        string cleanName = r.Task ?? "";
+                        if (cleanName.StartsWith("Install ", StringComparison.OrdinalIgnoreCase)) cleanName = cleanName.Substring(8);
+                        if (cleanName.StartsWith("Cloud ", StringComparison.OrdinalIgnoreCase)) cleanName = cleanName.Substring(6);
+                        cleanName = System.Text.RegularExpressions.Regex.Replace(cleanName, @"\s*\((?:Official|GitHub Official|Offline|Latest|x64)\)", "", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+                        cleanName = System.Text.RegularExpressions.Regex.Replace(cleanName, @"\s+\d+\.\d+(?:\.\d+)*$", "").Trim();
+                        if (cleanName.Length > 0 && skippedInstalledKeys.Add(cleanName))
+                            skippedInstalledNames.Add(cleanName);
+                        continue;
+                    }
                     string lvl = r.Status == "OK" ? "OK" : (r.Status == "WARN" ? "WARN" : (r.Status == "FAIL" ? "ERROR" : "INFO"));
                     if (r.Status == "OK") cOk++; else if (r.Status == "WARN") cWarn++; else if (r.Status == "FAIL") cFail++; else cSkip++;
                     _logger.Log(string.Format("{0,-4} {1}{2}", r.Status, r.Task, string.IsNullOrEmpty(r.Detail) ? "" : (" - " + r.Detail)), lvl);
+                }
+                if (skippedInstalledNames.Count > 0)
+                {
+                    cSkip += skippedInstalledNames.Count;
+                    _logger.Log(string.Format("SKIP Already installed ({0}): {1}", skippedInstalledNames.Count, string.Join(", ", skippedInstalledNames.ToArray())), "INFO");
                 }
                 _logger.Step(string.Format("Totals -> OK: {0} | WARN: {1} | FAIL: {2} | SKIP: {3}", cOk, cWarn, cFail, cSkip));
                 _logger.Info("Full diagnostics log: " + _logger.LogFile);
@@ -2990,6 +3010,7 @@ namespace iBogy
             _rbWUOn.Checked = true;
 
             _logger.ClearResults();
+            SystemTasks.ResetSessionInstallFlags();
             SetUiBusy(true);
             bool abortedByUser = false;
             int exclTotalSnapshot = 0, exclDangerRemoved = 0, exclAppsRemoved = 0, exclNotRemoved = 0;

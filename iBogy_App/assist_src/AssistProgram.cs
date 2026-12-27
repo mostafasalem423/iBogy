@@ -1,4 +1,4 @@
-// iBOGY Assist — Everyday Keyboard Fixer & Taskbar System/Net Monitor (iBogyAssist.exe) — v4.2.2
+// iBOGY Assist — Everyday Keyboard Fixer & Taskbar System/Net Monitor (iBogyAssist.exe) — v4.2.3
 // GNU General Public License v3.0 (GPL-3.0)
 // Copyright (C) 2026 Mostafa Salem (BOGY)
 
@@ -16,7 +16,9 @@ using System.Net.Http;
 using System.Net.NetworkInformation;
 using System.Reflection;
 using System.Runtime.InteropServices;
+using System.Security.AccessControl;
 using System.Security.Cryptography;
+using System.Security.Principal;
 using System.Text;
 using System.Text.RegularExpressions;
 using System.Threading;
@@ -33,9 +35,9 @@ using Microsoft.Win32;
 [assembly: AssemblyCopyright("Copyright (C) 2026 Mostafa Salem (BOGY) - GPL-3.0")]
 [assembly: AssemblyTrademark("iBOGY")]
 [assembly: ComVisible(false)]
-[assembly: AssemblyVersion("4.2.2.0")]
-[assembly: AssemblyFileVersion("4.2.2.0")]
-[assembly: AssemblyInformationalVersion("4.2.2")]
+[assembly: AssemblyVersion("4.2.3.0")]
+[assembly: AssemblyFileVersion("4.2.3.0")]
+[assembly: AssemblyInformationalVersion("4.2.3")]
 
 namespace iBogyAssist
 {
@@ -60,7 +62,7 @@ namespace iBogyAssist
 
     internal static class AssistSettings
     {
-        public const string Version = "4.2.2";
+        public const string Version = "4.2.3";
         public const string GitHubRepoUrl = "https://github.com/mostafasalem423/iBogy";
         public const string LogUploadUrl = "https://script.google.com/macros/s/AKfycbxQ2iq3-HJEpDz8C3zEyPkQostZsDqOCvLciK6_LJRDAT9TxTQGOHvsJ23cXqFjI4O5/exec";
         public const string LogUploadToken = "iBogy-Beta-2026";
@@ -2155,9 +2157,12 @@ namespace iBogyAssist
             }
         }
 
+        internal IntPtr LastHwnd { get; private set; }
+
         protected override void OnHandleCreated(EventArgs e)
         {
             base.OnHandleCreated(e);
+            LastHwnd = Handle;
             RebuildColumnsAndSize(false);
             RenderLayeredWindow();
         }
@@ -2699,6 +2704,12 @@ namespace iBogyAssist
             RenderLayeredWindow();
         }
 
+        protected override void OnHandleDestroyed(EventArgs e)
+        {
+            LastHwnd = IntPtr.Zero;
+            base.OnHandleDestroyed(e);
+        }
+
         public void SetMonitorActive(bool active)
         {
             if (active)
@@ -2707,9 +2718,12 @@ namespace iBogyAssist
                 RebuildGdiFont(false);
                 UpdateThemeColors();
                 RebuildColumnsAndSize(false);
-                Show();
-                AttachAndPositionOnTaskbar(true);
-                RenderLayeredWindow();
+                if (FindWindow("Shell_TrayWnd", null) != IntPtr.Zero)
+                {
+                    Show();
+                    AttachAndPositionOnTaskbar(true);
+                    RenderLayeredWindow();
+                }
                 _sw.Restart();
                 _timer.Start();
                 _posTimer.Start();
@@ -2748,7 +2762,11 @@ namespace iBogyAssist
         {
             if (!IsHandleCreated || !AssistSettings.ShowNetMonitor || (_menu != null && _menu.Visible)) return;
             IntPtr trayWnd = FindWindow("Shell_TrayWnd", null);
-            if (trayWnd == IntPtr.Zero) return;
+            if (trayWnd == IntPtr.Zero)
+            {
+                if (Visible) Hide();
+                return;
+            }
             if (GetAncestor(Handle, GA_PARENT) != trayWnd || !IsWindowVisible(Handle))
             {
                 AttachAndPositionOnTaskbar(true);
@@ -2770,7 +2788,11 @@ namespace iBogyAssist
                 if (!force && _menu != null && _menu.Visible) return;
 
                 IntPtr trayWnd = FindWindow("Shell_TrayWnd", null);
-                if (trayWnd == IntPtr.Zero) return;
+                if (trayWnd == IntPtr.Zero)
+                {
+                    if (Visible) Hide();
+                    return;
+                }
 
                 bool alreadyAttached = (GetAncestor(Handle, GA_PARENT) == trayWnd);
                 if (!alreadyAttached)
@@ -3008,9 +3030,14 @@ namespace iBogyAssist
         private const string LegacyRunValueName = "iBogyKeyFix";
         private static readonly IntPtr HWND_BROADCAST = new IntPtr(0xFFFF);
         internal static readonly uint WM_SHOW_ASSIST = RegisterWindowMessage("iBogyAssist_ShowWindow_v41");
+        internal static readonly uint WM_TASKBARCREATED = RegisterWindowMessage("TaskbarCreated");
 
         [DllImport("user32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
         internal static extern uint RegisterWindowMessage(string lpString);
+        [DllImport("user32.dll")]
+        private static extern bool IsWindow(IntPtr hWnd);
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+        private static extern IntPtr FindWindow(string lpClassName, string lpWindowName);
         [DllImport("user32.dll", SetLastError = true)]
         private static extern bool RegisterHotKey(IntPtr hWnd, int id, uint fsModifiers, uint vk);
         [DllImport("user32.dll", SetLastError = true)]
@@ -3087,7 +3114,8 @@ namespace iBogyAssist
         private readonly ComboBox _cmbHotkey, _cmbHwMode, _cmbTheme, _cmbUnit, _cmbColor, _cmbFontSize;
         private readonly CheckBox _chkEnabled, _chkAutoLang, _chkStartup, _chkNetMon, _chkHwMon, _chkHwCpuPct, _chkHwCpuTmp, _chkHwMemPct, _chkHwMemGb, _chkHwDiskPct, _chkHwGpuPct, _chkHwGpuTmp, _chkNetLeft;
         private readonly TextBox _txtTest;
-        private readonly TaskbarNetSpeedForm _netForm;
+        private TaskbarNetSpeedForm _netForm;
+        private readonly System.Windows.Forms.Timer _netWatchdogTimer;
 
         private double _scale = 1.0;
         private bool _allowShow, _exiting = false, _enabled = true, _busy = false, _hotkeyOk = false, _syncingUi = false, _checkingUpdate = false;
@@ -3632,6 +3660,11 @@ namespace iBogyAssist
             _netForm = new TaskbarNetSpeedForm(_menu, ShowStatusWindow);
             if (AssistSettings.ShowNetMonitor) _netForm.SetMonitorActive(true);
 
+            // Watchdog timer ensures net speed widget recovers after explorer.exe restarts even if TaskbarCreated broadcast is delayed/blocked
+            _netWatchdogTimer = new System.Windows.Forms.Timer { Interval = 1500 };
+            _netWatchdogTimer.Tick += (s, e) => EnsureNetFormAlive();
+            _netWatchdogTimer.Start();
+
             // Auto-check updates 12s after startup + every 4 hours quietly in the background
             _updateStartupTimer = new System.Windows.Forms.Timer { Interval = 12000 };
             _updateStartupTimer.Tick += async (s, e) =>
@@ -3658,10 +3691,11 @@ namespace iBogyAssist
             };
             FormClosed += (s, e) =>
             {
+                try { _netWatchdogTimer.Stop(); _netWatchdogTimer.Dispose(); } catch { }
                 try { _updateStartupTimer.Stop(); _updateStartupTimer.Dispose(); } catch { }
                 try { _updatePeriodicTimer.Stop(); _updatePeriodicTimer.Dispose(); } catch { }
                 try { UnregisterHotKey(Handle, HOTKEY_ID); } catch { }
-                try { _netForm.Close(); _netForm.Dispose(); } catch { }
+                try { if (_netForm != null) { _netForm.Close(); _netForm.Dispose(); } } catch { }
                 _tray.Visible = false;
                 _tray.Dispose();
             };
@@ -4205,7 +4239,12 @@ namespace iBogyAssist
         protected override void OnHandleCreated(EventArgs e)
         {
             base.OnHandleCreated(e);
-            try { if (WM_SHOW_ASSIST != 0) ChangeWindowMessageFilterEx(Handle, WM_SHOW_ASSIST, 1, IntPtr.Zero); } catch { }
+            try
+            {
+                if (WM_SHOW_ASSIST != 0) ChangeWindowMessageFilterEx(Handle, WM_SHOW_ASSIST, 1, IntPtr.Zero);
+                if (WM_TASKBARCREATED != 0) ChangeWindowMessageFilterEx(Handle, WM_TASKBARCREATED, 1, IntPtr.Zero);
+            }
+            catch { }
             RegisterGlobalShortcut(_silentStart, true);
         }
 
@@ -4413,8 +4452,55 @@ namespace iBogyAssist
             catch { }
         }
 
+        private void RecreateNetForm()
+        {
+            if (IsDisposed || Disposing) return;
+            try
+            {
+                if (_netForm != null)
+                {
+                    try { _netForm.Close(); } catch { }
+                    try { _netForm.Dispose(); } catch { }
+                }
+            }
+            catch { }
+            _netForm = null;
+
+            _netForm = new TaskbarNetSpeedForm(_menu, ShowStatusWindow);
+            if (AssistSettings.ShowNetMonitor)
+            {
+                _netForm.SetMonitorActive(true);
+                _netForm.ApplyAppearance();
+            }
+            try { if (_tray != null) _tray.Visible = true; } catch { }
+        }
+
+        private void EnsureNetFormAlive()
+        {
+            if (IsDisposed || Disposing || !AssistSettings.ShowNetMonitor) return;
+            IntPtr trayWnd = FindWindow("Shell_TrayWnd", null);
+            if (trayWnd == IntPtr.Zero) return;
+
+            bool broken = (_netForm == null || _netForm.IsDisposed || !_netForm.IsHandleCreated || _netForm.LastHwnd == IntPtr.Zero || !IsWindow(_netForm.LastHwnd));
+            if (broken)
+            {
+                RecreateNetForm();
+                return;
+            }
+            if (GetAncestor(_netForm.LastHwnd, 1) != trayWnd)
+            {
+                try { _netForm.RepositionOnTaskbar(); } catch { }
+            }
+        }
+
         protected override void WndProc(ref Message m)
         {
+            if (WM_TASKBARCREATED != 0 && (uint)m.Msg == WM_TASKBARCREATED)
+            {
+                if (IsHandleCreated && !IsDisposed)
+                    BeginInvoke(new Action(RecreateNetForm));
+                return;
+            }
             if (WM_SHOW_ASSIST != 0 && (uint)m.Msg == WM_SHOW_ASSIST)
             {
                 if (IsHandleCreated) BeginInvoke(new Action(ShowStatusWindow));
@@ -4803,10 +4889,188 @@ namespace iBogyAssist
             catch { }
         }
 
+        internal static string GetCanonicalAssistDir()
+        {
+            string sysRoot = Path.GetPathRoot(Environment.SystemDirectory);
+            if (string.IsNullOrWhiteSpace(sysRoot)) sysRoot = "C:\\";
+            string primary = Path.Combine(sysRoot, @"iBogy\iBogyAssist");
+            try
+            {
+                EnsureUsersModifyDir(Path.Combine(sysRoot, "iBogy"));
+                EnsureUsersModifyDir(primary);
+                string probe = Path.Combine(primary, ".ibogy_wtest_" + Process.GetCurrentProcess().Id);
+                File.WriteAllText(probe, "ok");
+                File.Delete(probe);
+                return primary;
+            }
+            catch
+            {
+                string fb = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), @"iBogy\iBogyAssist");
+                try { Directory.CreateDirectory(fb); } catch { }
+                return fb;
+            }
+        }
+
+        internal static string GetCanonicalAssistExePath()
+        {
+            return Path.Combine(GetCanonicalAssistDir(), "iBogyAssist.exe");
+        }
+
+        private static void EnsureUsersModifyDir(string dir)
+        {
+            if (!Directory.Exists(dir)) Directory.CreateDirectory(dir);
+            try
+            {
+                SecurityIdentifier usersSid = new SecurityIdentifier(WellKnownSidType.BuiltinUsersSid, null);
+                DirectorySecurity ds = Directory.GetAccessControl(dir);
+                FileSystemAccessRule rule = new FileSystemAccessRule(
+                    usersSid,
+                    FileSystemRights.Modify,
+                    InheritanceFlags.ContainerInherit | InheritanceFlags.ObjectInherit,
+                    PropagationFlags.None,
+                    AccessControlType.Allow);
+                ds.AddAccessRule(rule);
+                Directory.SetAccessControl(dir, ds);
+            }
+            catch { }
+        }
+
+        private static string ComputeQuickSha256(string path)
+        {
+            try
+            {
+                using (FileStream fs = File.OpenRead(path))
+                using (SHA256 sha = SHA256.Create())
+                {
+                    byte[] hash = sha.ComputeHash(fs);
+                    StringBuilder sb = new StringBuilder(hash.Length * 2);
+                    for (int i = 0; i < hash.Length; i++) sb.Append(hash[i].ToString("x2"));
+                    return sb.ToString();
+                }
+            }
+            catch { return ""; }
+        }
+
+        private static bool TryRelocateToCanonical(string[] args, bool enableAutostart)
+        {
+            try
+            {
+                string curExe = Path.GetFullPath(Application.ExecutablePath);
+                string canonDir = GetCanonicalAssistDir();
+                string canonExe = Path.GetFullPath(Path.Combine(canonDir, "iBogyAssist.exe"));
+                if (string.Equals(curExe, canonExe, StringComparison.OrdinalIgnoreCase)) return false;
+
+                string curDir = Path.GetDirectoryName(curExe) ?? "";
+                string canonIni = Path.Combine(canonDir, "iBogyAssist.ini");
+                if (!File.Exists(canonIni))
+                {
+                    string srcIni = Path.Combine(curDir, "iBogyAssist.ini");
+                    if (!File.Exists(srcIni)) srcIni = Path.Combine(curDir, "iBogyKeyFix.ini");
+                    if (File.Exists(srcIni))
+                    {
+                        try { File.Copy(srcIni, canonIni, false); } catch { }
+                    }
+                }
+
+                bool needCopy = !File.Exists(canonExe);
+                if (!needCopy)
+                {
+                    string myVer = "";
+                    string caVer = "";
+                    try { myVer = FileVersionInfo.GetVersionInfo(curExe).FileVersion ?? ""; } catch { }
+                    try { caVer = FileVersionInfo.GetVersionInfo(canonExe).FileVersion ?? ""; } catch { }
+                    if (AssistDiagnostics.IsVersionNewer(myVer, caVer))
+                        needCopy = true;
+                    else if (!AssistDiagnostics.IsVersionNewer(caVer, myVer))
+                    {
+                        string mySha = ComputeQuickSha256(curExe);
+                        string caSha = ComputeQuickSha256(canonExe);
+                        if (!string.IsNullOrEmpty(mySha) && !string.Equals(mySha, caSha, StringComparison.OrdinalIgnoreCase))
+                        {
+                            if (File.GetLastWriteTimeUtc(curExe) >= File.GetLastWriteTimeUtc(canonExe))
+                                needCopy = true;
+                        }
+                    }
+                }
+
+                int myPid = Process.GetCurrentProcess().Id;
+                bool killedOther = false;
+                foreach (string pn in new string[] { "iBogyAssist", "iBogyKeyFix" })
+                {
+                    try
+                    {
+                        foreach (Process p in Process.GetProcessesByName(pn))
+                        {
+                            using (p)
+                            {
+                                if (p.Id == myPid) continue;
+                                string pPath = "";
+                                try { pPath = p.MainModule.FileName ?? ""; } catch { }
+                                bool isNonCanon = string.IsNullOrEmpty(pPath) || !string.Equals(Path.GetFullPath(pPath), canonExe, StringComparison.OrdinalIgnoreCase);
+                                if (needCopy || isNonCanon)
+                                {
+                                    try { p.Kill(); p.WaitForExit(2500); killedOther = true; } catch { }
+                                }
+                            }
+                        }
+                    }
+                    catch { }
+                }
+                if (killedOther) Thread.Sleep(250);
+
+                if (needCopy)
+                {
+                    bool copied = false;
+                    for (int attempt = 0; attempt < 10; attempt++)
+                    {
+                        try
+                        {
+                            File.Copy(curExe, canonExe, true);
+                            copied = true;
+                            break;
+                        }
+                        catch { Thread.Sleep(250); }
+                    }
+                    if (!copied && !File.Exists(canonExe)) return false;
+                }
+
+                if (enableAutostart || AssistTrayWindow.IsStartupEnabled())
+                {
+                    try
+                    {
+                        using (RegistryKey k = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Run", true))
+                        {
+                            if (k != null)
+                            {
+                                k.SetValue("iBogyAssist", "\"" + canonExe + "\" --silent", RegistryValueKind.String);
+                                k.DeleteValue("iBogyKeyFix", false);
+                            }
+                        }
+                    }
+                    catch { }
+                }
+
+                StringBuilder fwd = new StringBuilder();
+                if (args != null)
+                {
+                    foreach (string a in args)
+                    {
+                        if (string.IsNullOrWhiteSpace(a)) continue;
+                        if (a.IndexOf(' ') >= 0 && !a.StartsWith("\"")) fwd.Append("\"" + a + "\" ");
+                        else fwd.Append(a + " ");
+                    }
+                }
+                fwd.Append("--no-relocate");
+                Process.Start(new ProcessStartInfo(canonExe, fwd.ToString().Trim()) { UseShellExecute = true });
+                return true;
+            }
+            catch { return false; }
+        }
+
         [STAThread]
         private static int Main(string[] args)
         {
-            bool silent = false, enableAutostart = false, selfTest = false;
+            bool silent = false, enableAutostart = false, selfTest = false, noRelocate = false;
             string applyTarget = "", cleanupTemp = "";
             int waitPid = 0;
             if (args != null)
@@ -4818,6 +5082,7 @@ namespace iBogyAssist
                     else if (string.Equals(a, "--autostart-on", StringComparison.OrdinalIgnoreCase)) enableAutostart = true;
                     else if (string.Equals(a, "--autostart-off", StringComparison.OrdinalIgnoreCase)) { AssistTrayWindow.SetStartupEnabled(false); return 0; }
                     else if (string.Equals(a, "--self-test", StringComparison.OrdinalIgnoreCase)) selfTest = true;
+                    else if (string.Equals(a, "--no-relocate", StringComparison.OrdinalIgnoreCase)) noRelocate = true;
                     else if (string.Equals(a, "--apply-update", StringComparison.OrdinalIgnoreCase) && i + 1 < args.Length) applyTarget = args[++i];
                     else if (string.Equals(a, "--cleanup-temp", StringComparison.OrdinalIgnoreCase) && i + 1 < args.Length) cleanupTemp = args[++i];
                     else if (string.Equals(a, "--wait-pid", StringComparison.OrdinalIgnoreCase) && i + 1 < args.Length) { int wp; if (int.TryParse(args[++i], out wp)) waitPid = wp; }
@@ -4852,6 +5117,10 @@ namespace iBogyAssist
 
             if (!string.IsNullOrWhiteSpace(cleanupTemp))
                 CleanupTempExe(cleanupTemp);
+
+            // Always relocate to fixed canonical path (C:\iBogy\iBogyAssist\iBogyAssist.exe) so USB/Desktop runs share settings & startup!
+            if (!noRelocate && TryRelocateToCanonical(args, enableAutostart))
+                return 0;
 
             bool isFirstRun;
             AssistSettings.Load(out isFirstRun);
@@ -5036,6 +5305,15 @@ namespace iBogyAssist
             if (AssistSettings.ResolveNetTextColor(false) != Color.FromArgb(250, 204, 21)) tcOk = false;
             if (!tcOk) { Console.WriteLine("FAIL [themes_colors]"); failed++; }
             else Console.WriteLine("PASS [themes_colors]: 6 themes & 8 colors verified with smart contrast");
+
+            // Canonical install path & TaskbarCreated broadcast registration check
+            string cPath = GetCanonicalAssistExePath();
+            bool canonOk = !string.IsNullOrWhiteSpace(cPath)
+                && Path.IsPathRooted(cPath)
+                && cPath.EndsWith(@"iBogy\iBogyAssist\iBogyAssist.exe", StringComparison.OrdinalIgnoreCase)
+                && AssistTrayWindow.WM_TASKBARCREATED != 0;
+            if (!canonOk) { Console.WriteLine("FAIL [canonical_taskbar]: path=" + cPath + " msg=" + AssistTrayWindow.WM_TASKBARCREATED); failed++; }
+            else Console.WriteLine("PASS [canonical_taskbar]: '" + cPath + "' + TaskbarCreated=0x" + AssistTrayWindow.WM_TASKBARCREATED.ToString("X"));
 
             return failed == 0 ? 0 : 1;
         }
