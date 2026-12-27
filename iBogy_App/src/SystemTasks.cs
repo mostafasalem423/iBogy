@@ -2883,6 +2883,16 @@ if ($p) { Write-Output ('CUR:' + $p.Version) } else { Write-Output 'NONE' }
             if (r.ExitCode == 0 || r.ExitCode == 3010)
                 return Tuple.Create(true, r.ExitCode, id + (forceMode ? " (force-installed)" : ""));
 
+            // On 64-bit Windows, winget sometimes skips x86 .NET runtimes as "already installed" when x64 exists — force side-by-side x86!
+            if (!forceMode && string.Equals(arch, "x86", StringComparison.OrdinalIgnoreCase) && Environment.Is64BitOperatingSystem
+                && (r.ExitCode == 2316632107L || r.ExitCode == 2316632161L || r.ExitCode == 2316632333L)
+                && !IsCommonRuntimeAlreadyInstalledFast(id, "x86"))
+            {
+                ProcResult rf = await NativeHelpers.RunProcessAsync(wg, a + " --force", 1500, logger, "winget " + id + " (x86)", true);
+                if (!rf.TimedOut && (rf.ExitCode == 0 || rf.ExitCode == 3010))
+                    return Tuple.Create(true, rf.ExitCode, id + " (x86 side-by-side)");
+            }
+
             // If winget reports "already installed" (2316632333 / 0x8A15010D) while forcing old/core SDKs -> try native `winget repair`!
             if (r.ExitCode == 2316632333L || (forceMode && (r.ExitCode == 2316632161L || r.ExitCode == 2316632107L || r.ExitCode == 2316632110L)))
             {
@@ -3383,7 +3393,8 @@ if ($p) { Write-Output ('CUR:' + $p.Version) } else { Write-Output 'NONE' }
             if (string.IsNullOrEmpty(wg))
                 wg = await BootstrapWingetIfMissingAsync(localDir, sp, logger);
 
-            if (!await WaitInternetAsync(20))
+            bool hasLocalFiles = (!string.IsNullOrWhiteSpace(localDir) && Directory.Exists(localDir) && Directory.GetFiles(localDir).Length > 0);
+            if (!await WaitInternetAsync(hasLocalFiles ? 3 : 15))
             {
                 logger.Warn("No internet connection - skipping winget packages.");
                 logger.AddResult("winget packages", "SKIP", "Offline");
@@ -3450,6 +3461,9 @@ if ($p) { Write-Output ('CUR:' + $p.Version) } else { Write-Output 'NONE' }
             pkgs.Add(Tuple.Create(".NET Desktop Runtime 10", new List<string> { "Microsoft.DotNet.DesktopRuntime.10" }, "", false));
             if (sp.Is64BitOS)
             {
+                pkgs.Add(Tuple.Create(".NET Desktop Runtime 5 (x86)", new List<string> { "Microsoft.DotNet.DesktopRuntime.5" }, "x86", false));
+                pkgs.Add(Tuple.Create(".NET Desktop Runtime 6 (x86)", new List<string> { "Microsoft.DotNet.DesktopRuntime.6" }, "x86", false));
+                pkgs.Add(Tuple.Create(".NET Desktop Runtime 7 (x86)", new List<string> { "Microsoft.DotNet.DesktopRuntime.7" }, "x86", false));
                 pkgs.Add(Tuple.Create(".NET Desktop Runtime 8 (x86)", new List<string> { "Microsoft.DotNet.DesktopRuntime.8" }, "x86", false));
                 pkgs.Add(Tuple.Create(".NET Desktop Runtime 9 (x86)", new List<string> { "Microsoft.DotNet.DesktopRuntime.9" }, "x86", false));
                 pkgs.Add(Tuple.Create(".NET Desktop Runtime 10 (x86)", new List<string> { "Microsoft.DotNet.DesktopRuntime.10" }, "x86", false));

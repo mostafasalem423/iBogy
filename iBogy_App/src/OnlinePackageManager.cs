@@ -965,7 +965,7 @@ namespace iBogy
 
             // 9. PhysX
             f = selectLatest(@"^PhysX.*Legacy.*\.msi$", true);
-            if (f != null) plan.Add(new LocalInstallItem { Name = "NVIDIA PhysX Legacy", File = f.Name, Type = "Msi", Args = "/qn /norestart" });
+            if (f != null) plan.Add(new LocalInstallItem { Name = "NVIDIA PhysX Legacy", File = f.Name, Type = "Msi", Args = "/qn /norestart", Detect = () => TestInstalledName(@"NVIDIA PhysX.*Legacy", "") });
 
             f = selectLatest(@"^PhysX.*\.exe$", true);
             if (f != null)
@@ -1015,6 +1015,7 @@ namespace iBogy
                 Version v = NativeHelpers.GetFileBestVersion(best, true);
                 string vStr = string.Format("{0}.{1}.{2}", v.Major, v.Minor, v.Build);
                 bool is86 = g.Key.EndsWith("-x86", StringComparison.OrdinalIgnoreCase);
+                if (!Environment.Is64BitOperatingSystem && !is86) continue;
                 plan.Add(new LocalInstallItem
                 {
                     Name = ".NET Desktop Runtime " + vStr + (is86 ? " (x86)" : ""),
@@ -1153,6 +1154,13 @@ namespace iBogy
                     used.Add(fi.Name);
                     plan.Add(new LocalInstallItem { Name = "Appx Package (" + Path.GetFileNameWithoutExtension(fi.Name) + ")", File = fi.Name, Type = "Appx" });
                 }
+            }
+
+            // On 32-bit Windows, drop any explicit x64-only installers so setup never fails on unsupported architecture
+            if (!Environment.Is64BitOperatingSystem)
+            {
+                plan.RemoveAll(it => !string.IsNullOrEmpty(it.File)
+                    && Regex.IsMatch(it.File, @"(x64|win64|winx64|amd64|64-bit|Setup64)", RegexOptions.IgnoreCase));
             }
 
             return plan;

@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
+using System.Net;
 using System.Text.RegularExpressions;
 using System.Threading.Tasks;
 
@@ -24,7 +25,7 @@ namespace iBogy
             public string DynamicKind;    // "", "python", "java"
         }
 
-        private static List<CachePackageSpec> BuildSpecs(bool includeDevTools, IList<string> onlyIds)
+        private static List<CachePackageSpec> BuildSpecs(string installersDir, bool includeDevTools, IList<string> onlyIds)
         {
             List<CachePackageSpec> list = new List<CachePackageSpec>
             {
@@ -130,8 +131,8 @@ namespace iBogy
                     DeleteOld = true
                 });
             }
-            // .NET Desktop Runtimes 8..10 (x86)
-            for (int maj = 8; maj <= 10; maj++)
+            // .NET Desktop Runtimes 5..10 (x86) — complete 32-bit side-by-side bundle alongside x64!
+            for (int maj = 5; maj <= 10; maj++)
             {
                 list.Add(new CachePackageSpec
                 {
@@ -144,11 +145,19 @@ namespace iBogy
                 });
             }
 
-            // Developer Tools (only when includeDevTools or explicitly requested via onlyIds)
+            // Developer Tools: include when checked, explicitly filtered, OR already present in installersDir so USB stays 100% updated!
             bool hasFilter = (onlyIds != null && onlyIds.Count > 0);
-            if (includeDevTools || hasFilter)
+            string[] existingNames = new string[0];
+            try
             {
-                list.Add(new CachePackageSpec
+                if (!string.IsNullOrWhiteSpace(installersDir) && Directory.Exists(installersDir))
+                    existingNames = new DirectoryInfo(installersDir).GetFiles().Select(f => f.Name).ToArray();
+            }
+            catch { }
+
+            List<CachePackageSpec> devSpecs = new List<CachePackageSpec>
+            {
+                new CachePackageSpec
                 {
                     DisplayName = ".NET SDK 10",
                     WingetId = "Microsoft.DotNet.SDK.10",
@@ -156,8 +165,8 @@ namespace iBogy
                     FileNameFormat = "dotnet-sdk-{v}-win-x64{ext}",
                     DeleteOld = true,
                     IsDevTool = true
-                });
-                list.Add(new CachePackageSpec
+                },
+                new CachePackageSpec
                 {
                     DisplayName = ".NET SDK 11",
                     WingetId = "Microsoft.DotNet.SDK.11",
@@ -165,8 +174,8 @@ namespace iBogy
                     FileNameFormat = "dotnet-sdk-{v}-win-x64{ext}",
                     DeleteOld = true,
                     IsDevTool = true
-                });
-                list.Add(new CachePackageSpec
+                },
+                new CachePackageSpec
                 {
                     DisplayName = "Git",
                     WingetId = "Git.Git",
@@ -174,8 +183,8 @@ namespace iBogy
                     FileNameFormat = "Git-{v}-64-bit{ext}",
                     DeleteOld = true,
                     IsDevTool = true
-                });
-                list.Add(new CachePackageSpec
+                },
+                new CachePackageSpec
                 {
                     DisplayName = "GitHub CLI",
                     WingetId = "GitHub.cli",
@@ -183,8 +192,8 @@ namespace iBogy
                     FileNameFormat = "gh_{v}_windows_amd64{ext}",
                     DeleteOld = true,
                     IsDevTool = true
-                });
-                list.Add(new CachePackageSpec
+                },
+                new CachePackageSpec
                 {
                     DisplayName = "Python 3 (Latest)",
                     WingetId = "Python.Python.3",
@@ -193,8 +202,8 @@ namespace iBogy
                     DeleteOld = true,
                     IsDevTool = true,
                     DynamicKind = "python"
-                });
-                list.Add(new CachePackageSpec
+                },
+                new CachePackageSpec
                 {
                     DisplayName = "Node.js LTS",
                     WingetId = "OpenJS.NodeJS.LTS",
@@ -202,8 +211,8 @@ namespace iBogy
                     FileNameFormat = "node-v{v}-x64{ext}",
                     DeleteOld = true,
                     IsDevTool = true
-                });
-                list.Add(new CachePackageSpec
+                },
+                new CachePackageSpec
                 {
                     DisplayName = "Java JDK (Temurin Latest)",
                     WingetId = "EclipseAdoptium.Temurin.JDK",
@@ -212,7 +221,12 @@ namespace iBogy
                     DeleteOld = true,
                     IsDevTool = true,
                     DynamicKind = "java"
-                });
+                }
+            };
+            foreach (CachePackageSpec ds in devSpecs)
+            {
+                if (includeDevTools || hasFilter || existingNames.Any(n => Regex.IsMatch(n, ds.GroupRegex, RegexOptions.IgnoreCase)))
+                    list.Add(ds);
             }
 
             if (hasFilter)
@@ -260,12 +274,24 @@ namespace iBogy
             try
             {
                 FileVersionInfo fvi = FileVersionInfo.GetVersionInfo(fi.FullName);
-                string fv = !string.IsNullOrWhiteSpace(fvi.ProductVersion) ? fvi.ProductVersion : fvi.FileVersion;
-                Version pProd = NativeHelpers.ParseVersionSafe(fvi.ProductVersion);
-                Version pFile = NativeHelpers.ParseVersionSafe(fvi.FileVersion);
-                if (pFile.Major > 0) vInfo = NormalizeVersion(pFile);
-                else if (pProd.Major > 0) vInfo = NormalizeVersion(pProd);
-                else if (!string.IsNullOrWhiteSpace(fv)) vInfo = NormalizeVersion(NativeHelpers.ParseLooseVersion(fv));
+                // Prefer numeric FileMajorPart..FilePrivatePart first (handles comma-separated versions like IDM's "6, 43, 21, 1"!)
+                if (fvi.FileMajorPart > 0 || fvi.FileMinorPart > 0)
+                {
+                    vInfo = new Version(
+                        Math.Max(0, fvi.FileMajorPart),
+                        Math.Max(0, fvi.FileMinorPart),
+                        Math.Max(0, fvi.FileBuildPart),
+                        Math.Max(0, fvi.FilePrivatePart));
+                }
+                else
+                {
+                    string fv = !string.IsNullOrWhiteSpace(fvi.ProductVersion) ? fvi.ProductVersion : fvi.FileVersion;
+                    Version pProd = NativeHelpers.ParseVersionSafe(fvi.ProductVersion);
+                    Version pFile = NativeHelpers.ParseVersionSafe(fvi.FileVersion);
+                    if (pFile.Major > 0) vInfo = NormalizeVersion(pFile);
+                    else if (pProd.Major > 0) vInfo = NormalizeVersion(pProd);
+                    else if (!string.IsNullOrWhiteSpace(fv)) vInfo = NormalizeVersion(NativeHelpers.ParseLooseVersion(fv));
+                }
             }
             catch { }
 
@@ -336,6 +362,55 @@ namespace iBogy
             return m.Success ? m.Groups[1].Value.Trim() : "";
         }
 
+        private static long QueryGitHubVcRedistSize()
+        {
+            try
+            {
+                NativeHelpers.EnableModernTls();
+                HttpWebRequest req = (HttpWebRequest)WebRequest.Create("https://api.github.com/repos/abbodi1406/vcredist/releases/latest");
+                req.Timeout = 8000;
+                req.ReadWriteTimeout = 8000;
+                req.UserAgent = "iBOGY-Updater";
+                using (HttpWebResponse resp = (HttpWebResponse)req.GetResponse())
+                using (StreamReader sr = new StreamReader(resp.GetResponseStream()))
+                {
+                    string json = sr.ReadToEnd();
+                    Match m = Regex.Match(json, @"""name""\s*:\s*""VisualCppRedist_AIO_x86_x64\.exe"".{0,300}?""size""\s*:\s*(\d+)", RegexOptions.Singleline | RegexOptions.IgnoreCase);
+                    long sz;
+                    if (m.Success && long.TryParse(m.Groups[1].Value, out sz)) return sz;
+                }
+            }
+            catch { }
+            return 0;
+        }
+
+        private static async Task<FileInfo> TryDownloadIdmOfficialAsync(string stageDir, AppLogger logger)
+        {
+            try
+            {
+                NativeHelpers.EnableModernTls();
+                HttpWebRequest req = (HttpWebRequest)WebRequest.Create("https://www.internetdownloadmanager.com/download.html");
+                req.Timeout = 15000;
+                req.UserAgent = "Mozilla/5.0";
+                string html = "";
+                using (HttpWebResponse resp = (HttpWebResponse)req.GetResponse())
+                using (StreamReader sr = new StreamReader(resp.GetResponseStream()))
+                    html = sr.ReadToEnd();
+
+                Match m = Regex.Match(html, @"https://mirror2\.internetdownloadmanager\.com/idman[^""'<> ]+\.exe", RegexOptions.IgnoreCase);
+                if (!m.Success) return null;
+                string url = m.Value;
+                string dest = Path.Combine(stageDir, Path.GetFileName(new Uri(url).AbsolutePath));
+                if (await OnlinePackageManager.DownloadFileAsync(url, dest, "", logger, "IDM (Official Mirror)"))
+                {
+                    FileInfo fi = new FileInfo(dest);
+                    if (fi.Exists && fi.Length > 2L * 1024L * 1024L) return fi;
+                }
+            }
+            catch { }
+            return null;
+        }
+
         public static async Task RefreshInstallersAsync(string installersDir, bool includeDevTools, AppLogger logger, IList<string> onlyIds = null)
         {
             if (string.IsNullOrWhiteSpace(installersDir))
@@ -365,13 +440,13 @@ namespace iBogy
                 return;
             }
 
-            if (!await SystemTasks.WaitInternetAsync(10))
+            if (!await SystemTasks.WaitInternetAsync(3))
             {
                 if (logger != null) logger.Info("Installers auto-refresh skipped: offline.");
                 return;
             }
 
-            List<CachePackageSpec> specs = BuildSpecs(includeDevTools, onlyIds);
+            List<CachePackageSpec> specs = BuildSpecs(installersDir, includeDevTools, onlyIds);
             string dlRoot = Path.Combine(installersDir, ".ibogy_dl");
             int updatedCount = 0, upToDateCount = 0, skippedCount = 0;
 
@@ -392,11 +467,19 @@ namespace iBogy
                     }
                 }
 
-                // Also seed VisualCppRedist_AIO_x86_x64.exe from official abbodi1406/vcredist when doing a full refresh
+                // Also keep VisualCppRedist_AIO_x86_x64.exe synced with latest official abbodi1406/vcredist release size
                 if (!isTargetedTest)
                 {
                     string vcPath = Path.Combine(installersDir, "VisualCppRedist_AIO_x86_x64.exe");
-                    if (!File.Exists(vcPath) || new FileInfo(vcPath).Length < 5L * 1024L * 1024L)
+                    long remoteVcSize = QueryGitHubVcRedistSize();
+                    bool needVc = !File.Exists(vcPath) || new FileInfo(vcPath).Length < 5L * 1024L * 1024L
+                        || (remoteVcSize > 5L * 1024L * 1024L && new FileInfo(vcPath).Length != remoteVcSize);
+                    if (!needVc)
+                    {
+                        upToDateCount++;
+                        if (logger != null) logger.Info("Installers: VisualCppRedist_AIO_x86_x64.exe is latest - kept.");
+                    }
+                    else
                     {
                         if (logger != null) logger.SetStatus("Caching latest Visual C++ AIO into Installers...");
                         string vcUrl = "https://github.com/abbodi1406/vcredist/releases/latest/download/VisualCppRedist_AIO_x86_x64.exe";
@@ -419,10 +502,10 @@ namespace iBogy
                         try { if (File.Exists(vcTmp)) File.Delete(vcTmp); } catch { }
                     }
 
-                    // Cache official Google Android Platform Tools ZIP when Developer Tools are requested
-                    if (includeDevTools)
+                    // Cache official Google Android Platform Tools ZIP when DevTools selected OR already present in Installers\
+                    string ptPath = Path.Combine(installersDir, "platform-tools-latest-windows.zip");
+                    if (includeDevTools || File.Exists(ptPath))
                     {
-                        string ptPath = Path.Combine(installersDir, "platform-tools-latest-windows.zip");
                         if (!File.Exists(ptPath) || new FileInfo(ptPath).Length < 3L * 1024L * 1024L)
                         {
                             if (logger != null) logger.SetStatus("Caching Android Platform Tools (ADB) into Installers...");
@@ -512,6 +595,11 @@ namespace iBogy
                                 .Where(f => f.Extension.Equals(".exe", StringComparison.OrdinalIgnoreCase) || f.Extension.Equals(".msi", StringComparison.OrdinalIgnoreCase))
                                 .OrderByDescending(f => f.Length)
                                 .FirstOrDefault();
+                        }
+
+                        if ((dlFile == null || dlFile.Length < 32768) && string.Equals(spec.WingetId, "Tonec.InternetDownloadManager", StringComparison.OrdinalIgnoreCase))
+                        {
+                            dlFile = await TryDownloadIdmOfficialAsync(stageDir, logger);
                         }
 
                         if (dlFile == null || dlFile.Length < 32768)
