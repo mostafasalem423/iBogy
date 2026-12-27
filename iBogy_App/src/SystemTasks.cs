@@ -2120,6 +2120,20 @@ foreach ($j in $jobs) {
             logger.SetStatus("Installing " + name + " ...");
             logger.Info("Installing " + name + " ...");
 
+            if (string.Equals(Path.GetFileName(filePath), "DXSETUP.exe", StringComparison.OrdinalIgnoreCase))
+            {
+                ProcResult drDirect = await NativeHelpers.RunProcessAsync(filePath, "/silent", 900, logger, "Installing DirectX (Full Folder)", false);
+                if (drDirect.ExitCode == 0 || drDirect.ExitCode == 3010 || OnlinePackageManager.TestDirectXInstalled())
+                {
+                    logger.Ok(name + " installed.");
+                    logger.AddResult("Install " + name, "OK", "Full Folder DXSETUP");
+                    return;
+                }
+                logger.Warn(name + ": DXSETUP exit code " + drDirect.ExitCode + ".");
+                logger.AddResult("Install " + name, "WARN", "Exit " + drDirect.ExitCode);
+                return;
+            }
+
             if (Path.GetFileName(filePath).IndexOf("redist", StringComparison.OrdinalIgnoreCase) >= 0)
             {
                 string tmp = Path.Combine(Path.GetTempPath(), "iBogy_dx_" + Guid.NewGuid().ToString("N").Substring(0, 8));
@@ -2289,6 +2303,7 @@ Write-Output 'FAIL'
         private static async Task ExecuteInstallerBinaryAsync(string name, string filePath, string type, string args, bool isWinRar, string localDir, AppLogger logger)
         {
             if (type.Equals("DirectX", StringComparison.OrdinalIgnoreCase)) { await InstallDirectXAsync(name, filePath, logger); return; }
+            if (type.Equals("PlatformTools", StringComparison.OrdinalIgnoreCase)) { await InstallPlatformToolsFromZipAsync(filePath, logger); return; }
             if (type.Equals("Appx", StringComparison.OrdinalIgnoreCase))
             {
                 logger.SetStatus("Installing " + name + " ...");
@@ -2714,6 +2729,46 @@ if ($p) { Write-Output ('CUR:' + $p.Version) } else { Write-Output 'NONE' }
             return result;
         }
 
+        internal static async Task<bool> InstallPlatformToolsFromZipAsync(string zipPath, AppLogger logger)
+        {
+            string dest = @"C:\platform-tools";
+            string adbExe = Path.Combine(dest, "adb.exe");
+            if (File.Exists(adbExe))
+            {
+                await Task.Run(() => EnsureFolderInSystemPath(dest));
+                if (logger != null) logger.Ok("Android Platform Tools (ADB/Fastboot): already present at " + dest);
+                return true;
+            }
+            string tmpOut = Path.Combine(Path.GetTempPath(), "iBogy_ptout_" + Guid.NewGuid().ToString("N").Substring(0, 8));
+            try
+            {
+                await ExtractZipAsync(zipPath, tmpOut);
+                string srcPt = Path.Combine(tmpOut, "platform-tools");
+                if (!Directory.Exists(srcPt)) srcPt = tmpOut;
+                Directory.CreateDirectory(dest);
+                foreach (string f in Directory.GetFiles(srcPt, "*", SearchOption.AllDirectories))
+                {
+                    string rel = f.Substring(srcPt.Length).TrimStart('\\');
+                    string dstFile = Path.Combine(dest, rel);
+                    Directory.CreateDirectory(Path.GetDirectoryName(dstFile));
+                    File.Copy(f, dstFile, true);
+                }
+                EnsureFolderInSystemPath(dest);
+                if (File.Exists(adbExe))
+                {
+                    if (logger != null)
+                    {
+                        logger.Ok("Android Platform Tools installed offline from ZIP to " + dest + " & added to PATH.");
+                        logger.AddResult("Install Android Platform Tools", "OK", "Offline ZIP");
+                    }
+                    return true;
+                }
+            }
+            catch (Exception ex) { if (logger != null) logger.Warn("Offline Platform Tools note: " + ex.Message); }
+            finally { try { Directory.Delete(tmpOut, true); } catch { } }
+            return false;
+        }
+
         private static async Task<bool> InstallGooglePlatformToolsDirectAsync(AppLogger logger)
         {
             string dest = @"C:\platform-tools";
@@ -2729,30 +2784,7 @@ if ($p) { Write-Output ('CUR:' + $p.Version) } else { Write-Output 'NONE' }
             try
             {
                 if (await OnlinePackageManager.DownloadFileAsync("https://dl.google.com/android/repository/platform-tools-latest-windows.zip", tmpZip, "", logger, "Google Platform Tools (ADB)"))
-                {
-                    string tmpOut = Path.Combine(Path.GetTempPath(), "iBogy_ptout_" + Guid.NewGuid().ToString("N").Substring(0, 8));
-                    try
-                    {
-                        await ExtractZipAsync(tmpZip, tmpOut);
-                        string srcPt = Path.Combine(tmpOut, "platform-tools");
-                        if (!Directory.Exists(srcPt)) srcPt = tmpOut;
-                        Directory.CreateDirectory(dest);
-                        foreach (string f in Directory.GetFiles(srcPt, "*", SearchOption.AllDirectories))
-                        {
-                            string rel = f.Substring(srcPt.Length).TrimStart('\\');
-                            string dstFile = Path.Combine(dest, rel);
-                            Directory.CreateDirectory(Path.GetDirectoryName(dstFile));
-                            File.Copy(f, dstFile, true);
-                        }
-                        EnsureFolderInSystemPath(dest);
-                        if (File.Exists(adbExe))
-                        {
-                            if (logger != null) logger.Ok("Android Platform Tools (Google Official ZIP) installed cleanly to " + dest + " & added to PATH.");
-                            return true;
-                        }
-                    }
-                    finally { try { Directory.Delete(tmpOut, true); } catch { } }
-                }
+                    return await InstallPlatformToolsFromZipAsync(tmpZip, logger);
             }
             catch (Exception ex) { if (logger != null) logger.Warn("Direct Platform Tools note: " + ex.Message); }
             finally { try { File.Delete(tmpZip); } catch { } }
@@ -3467,6 +3499,9 @@ if ($p) { Write-Output ('CUR:' + $p.Version) } else { Write-Output 'NONE' }
             pkgs.Add(Tuple.Create("MySQL Connector/ODBC Latest", new List<string> { "Oracle.MySQLConnectorODBC" }, "", false));
             pkgs.Add(Tuple.Create("MySQL Connector/ODBC 5.1 (32-bit)", new List<string> { "MySQL.ODBC.51" }, "", false));
 
+            // Pre-scan available upgrades once so outdated preinstalled managed apps (Chrome, Python, .NET SDK, etc.) update automatically!
+            HashSet<string> upgradableIds = hasWinget ? await QueryWingetUpgradableIdsAsync(wg) : new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
             for (int i = 0; i < pkgs.Count; i++)
             {
                 logger.SetSubProgress((double)i / pkgs.Count);
@@ -3478,7 +3513,45 @@ if ($p) { Write-Output ('CUR:' + $p.Version) } else { Write-Output 'NONE' }
                     string.Equals(p.Item2[0], "Microsoft.VSTORuntime", StringComparison.OrdinalIgnoreCase)));
                 try
                 {
-                    // Fast local skip in Normal Mode when already installed (supports multi-ID DevTools too!)
+                    // Upgrade outdated installed managed packages automatically (never touch IDM activation, and only WinRAR when rarreg.key is present!)
+                    List<string> toUpgrade = (!p.Item4 && hasWinget && !isDriveOnlyLegacy)
+                        ? FindMatchingUpgradableIds(p.Item2, upgradableIds, localDir)
+                        : new List<string>();
+                    if (toUpgrade.Count > 0)
+                    {
+                        logger.SetStatus("Updating " + p.Item1 + " to latest version...");
+                        logger.Info("winget: updating installed " + p.Item1 + " (" + string.Join(", ", toUpgrade.ToArray()) + ") ...");
+                        bool anyUpOk = false;
+                        long lastUpCode = -1;
+                        foreach (string uid in toUpgrade)
+                        {
+                            string uArgs = string.Format("upgrade --id \"{0}\" -e --source winget --silent --accept-package-agreements --accept-source-agreements --disable-interactivity", uid);
+                            if (!string.IsNullOrEmpty(p.Item3)) uArgs += " --architecture " + p.Item3;
+                            ProcResult ur = await NativeHelpers.RunProcessAsync(wg, uArgs, 1200, logger, "Updating " + p.Item1, true);
+                            lastUpCode = ur.ExitCode;
+                            if (!ur.TimedOut && (ur.ExitCode == 0 || ur.ExitCode == 3010 || ur.ExitCode == 1641 || ur.ExitCode == 2316632107L || ur.ExitCode == 2316632161L))
+                                anyUpOk = true;
+                        }
+                        if (anyUpOk)
+                        {
+                            logger.Ok("winget: " + p.Item1 + " updated to latest version.");
+                            logger.AddResult("Update " + p.Item1, "OK", "Upgraded to latest");
+                            OnlinePackageManager.ClearCaches();
+                            if (isWinRarPkg)
+                            {
+                                CopyWinRarKeyIfPresent(localDir, logger);
+                                CopyWinRarKeyIfPresent(AppDomain.CurrentDomain.BaseDirectory, logger);
+                            }
+                        }
+                        else
+                        {
+                            logger.Warn("winget: could not update " + p.Item1 + " (exit " + lastUpCode + ").");
+                            logger.AddResult("Update " + p.Item1, "WARN", "exit " + lastUpCode);
+                        }
+                        continue;
+                    }
+
+                    // Fast local skip in Normal Mode when already installed & up-to-date (supports multi-ID DevTools too!)
                     if (!p.Item4 && p.Item2.Count > 0 && p.Item2.Exists(cid => IsCommonRuntimeAlreadyInstalledFast(cid, p.Item3)))
                     {
                         logger.Info("winget: " + p.Item1 + " -> already installed - skipped.");
@@ -6324,7 +6397,47 @@ try {
             catch { return false; }
         }
 
-        private static bool IsAdbExeAvailable()
+        private static async Task<HashSet<string>> QueryWingetUpgradableIdsAsync(string wg)
+        {
+            try
+            {
+                ProcResult r = await NativeHelpers.RunProcessAsync(wg, "upgrade --accept-source-agreements --disable-interactivity", 75, null, null, true);
+                if (!r.TimedOut && !string.IsNullOrWhiteSpace(r.StdOut))
+                    return UpdateAppsDialog.ParseWingetUpgradableIds(r.StdOut);
+            }
+            catch { }
+            return new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        }
+
+        private static List<string> FindMatchingUpgradableIds(List<string> pkgIds, HashSet<string> upgradableIds, string localDir)
+        {
+            List<string> hits = new List<string>();
+            if (pkgIds == null || upgradableIds == null || upgradableIds.Count == 0) return hits;
+
+            // Never auto-upgrade IDM (preserves user activation/patch)
+            if (pkgIds.Contains("Tonec.InternetDownloadManager")) return hits;
+
+            // Only auto-upgrade WinRAR if rarreg.key is available to restore registration right after upgrade
+            if (pkgIds.Contains("RARLab.WinRAR"))
+            {
+                bool hasKey = (!string.IsNullOrWhiteSpace(localDir) && File.Exists(Path.Combine(localDir, "rarreg.key")))
+                    || File.Exists(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "rarreg.key"));
+                if (!hasKey) return hits;
+            }
+
+            bool isPython = pkgIds.Any(id => id.StartsWith("Python.Python.3.", StringComparison.OrdinalIgnoreCase));
+            bool isJava = pkgIds.Any(id => id.StartsWith("EclipseAdoptium.Temurin.", StringComparison.OrdinalIgnoreCase));
+
+            foreach (string upId in upgradableIds)
+            {
+                if (isPython && upId.StartsWith("Python.Python.3.", StringComparison.OrdinalIgnoreCase)) hits.Add(upId);
+                else if (isJava && upId.StartsWith("EclipseAdoptium.Temurin.", StringComparison.OrdinalIgnoreCase)) hits.Add(upId);
+                else if (pkgIds.Any(pid => string.Equals(pid, upId, StringComparison.OrdinalIgnoreCase))) hits.Add(upId);
+            }
+            return hits;
+        }
+
+        internal static bool IsAdbExeAvailable()
         {
             return !string.IsNullOrEmpty(FindAdbExePath());
         }

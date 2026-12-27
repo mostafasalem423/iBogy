@@ -303,6 +303,17 @@ namespace iBogy
             }
         }
 
+        internal static HashSet<string> ParseWingetUpgradableIds(string output)
+        {
+            HashSet<string> ids = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (AppUpgradeItem it in ParseWingetUpgradeTable(output))
+            {
+                if (!string.IsNullOrWhiteSpace(it.Id))
+                    ids.Add(it.Id.Trim());
+            }
+            return ids;
+        }
+
         private static List<AppUpgradeItem> ParseWingetUpgradeTable(string output)
         {
             List<AppUpgradeItem> list = new List<AppUpgradeItem>();

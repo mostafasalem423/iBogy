@@ -107,6 +107,14 @@ namespace iBogy
                     GroupRegex = @"^AccessDatabaseEngine_2016.*\.exe$",
                     FileNameFormat = "AccessDatabaseEngine_2016_{v}{ext}",
                     DeleteOld = false
+                },
+                new CachePackageSpec
+                {
+                    DisplayName = "Microsoft Edge WebView2 Runtime (Offline)",
+                    WingetId = "Microsoft.EdgeWebView2Runtime",
+                    GroupRegex = @"^(MS_EdgeWebview2|MicrosoftEdgeWeb[Vv]iew2).*\.exe$",
+                    FileNameFormat = "MicrosoftEdgeWebView2RuntimeInstallerX64_{v}{ext}",
+                    DeleteOld = true
                 }
             };
 
@@ -410,6 +418,33 @@ namespace iBogy
                         }
                         try { if (File.Exists(vcTmp)) File.Delete(vcTmp); } catch { }
                     }
+
+                    // Cache official Google Android Platform Tools ZIP when Developer Tools are requested
+                    if (includeDevTools)
+                    {
+                        string ptPath = Path.Combine(installersDir, "platform-tools-latest-windows.zip");
+                        if (!File.Exists(ptPath) || new FileInfo(ptPath).Length < 3L * 1024L * 1024L)
+                        {
+                            if (logger != null) logger.SetStatus("Caching Android Platform Tools (ADB) into Installers...");
+                            string ptTmp = ptPath + ".tmp";
+                            if (await OnlinePackageManager.DownloadFileAsync("https://dl.google.com/android/repository/platform-tools-latest-windows.zip", ptTmp, "", logger, "Android Platform Tools (Installers)"))
+                            {
+                                try
+                                {
+                                    if (File.Exists(ptTmp) && new FileInfo(ptTmp).Length > 3L * 1024L * 1024L)
+                                    {
+                                        if (File.Exists(ptPath)) File.Delete(ptPath);
+                                        File.Move(ptTmp, ptPath);
+                                        SessionCachedFiles.Add(ptPath);
+                                        updatedCount++;
+                                        if (logger != null) logger.Ok("Installers: cached platform-tools-latest-windows.zip.");
+                                    }
+                                }
+                                catch { }
+                            }
+                            try { if (File.Exists(ptTmp)) File.Delete(ptTmp); } catch { }
+                        }
+                    }
                 }
 
                 for (int i = 0; i < specs.Count; i++)
@@ -483,6 +518,15 @@ namespace iBogy
                         {
                             skippedCount++;
                             if (logger != null) logger.Info("Installers: could not cache " + spec.DisplayName + " (exit " + dr.ExitCode + ") — existing files untouched.");
+                            try { if (Directory.Exists(stageDir)) Directory.Delete(stageDir, true); } catch { }
+                            continue;
+                        }
+
+                        // Guard: never replace an old Edge WebView2 with a tiny online stub (< 30 MB)
+                        if (string.Equals(spec.WingetId, "Microsoft.EdgeWebView2Runtime", StringComparison.OrdinalIgnoreCase) && dlFile.Length < 30L * 1024L * 1024L)
+                        {
+                            skippedCount++;
+                            if (logger != null) logger.Info("Installers: skipped Edge WebView2 stub (< 30 MB) to keep offline copy intact.");
                             try { if (Directory.Exists(stageDir)) Directory.Delete(stageDir, true); } catch { }
                             continue;
                         }

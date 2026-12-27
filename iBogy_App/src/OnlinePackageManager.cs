@@ -824,20 +824,22 @@ namespace iBogy
             FileInfo f = selectLatest(@"^AccessDatabaseEngine.*\.exe$", false);
             if (f != null) plan.Add(new LocalInstallItem { Name = "Microsoft Access Database Engine", File = f.Name, Type = "Exe", Args = "/quiet", Detect = () => TestInstalledName(@"^Microsoft Access database engine", "") });
 
-            // 2. Google Chrome
+            // 2. Google Chrome (version-aware so newer USB installer upgrades old installed Chrome!)
             f = selectLatest(@"^(ChromeSetup.*\.(exe|msi)|(?:Google)?ChromeStandalone.*\.(exe|msi))$", false);
             if (f != null)
             {
                 bool isMsi = f.Extension.Equals(".msi", StringComparison.OrdinalIgnoreCase);
+                Version cv = InstallersCache.GetReliableLocalVersion(f, null);
+                string cvStr = (cv != null && cv.Major > 0) ? string.Format("{0}.{1}{2}", cv.Major, Math.Max(0, cv.Minor), cv.Build > 0 ? ("." + cv.Build) : "") : "";
                 plan.Add(new LocalInstallItem
                 {
                     Name = "Google Chrome",
                     File = f.Name,
                     Type = isMsi ? "Msi" : "Exe",
                     Args = isMsi ? "/qn /norestart" : "/silent /install",
-                    Detect = () => TestInstalledName(@"^Google Chrome$", "")
-                        || File.Exists(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), @"Google\Chrome\Application\chrome.exe"))
-                        || File.Exists(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86), @"Google\Chrome\Application\chrome.exe"))
+                    Detect = () => TestInstalledName(@"^Google Chrome$", cvStr)
+                        || (string.IsNullOrEmpty(cvStr) && (File.Exists(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), @"Google\Chrome\Application\chrome.exe"))
+                            || File.Exists(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86), @"Google\Chrome\Application\chrome.exe"))))
                 });
             }
 
@@ -866,14 +868,45 @@ namespace iBogy
                 plan.Add(new LocalInstallItem { Name = ".NET SDK " + vStr, File = best.Name, Type = "Exe", Args = dn, Detect = () => TestDotnetSdk(vStr) });
             }
 
-            // 4. DirectX (prefers offline redist, else dxwebsetup)
-            f = selectLatest(@"^directx.*redist.*\.exe$", false);
-            if (f != null)
-                plan.Add(new LocalInstallItem { Name = "DirectX End-User Runtime (Offline)", File = f.Name, Type = "DirectX", Args = "", Detect = TestDirectXInstalled });
+            // 4. DirectX (Priority 1: extracted "DirectX Full" subfolder with DXSETUP.exe + *.cab; Priority 2: redist EXE; Priority 3: dxwebsetup)
+            string dxSubRel = "";
+            try
+            {
+                DirectoryInfo[] subs = new DirectoryInfo(dir).GetDirectories();
+                Array.Sort(subs, (a, b) =>
+                {
+                    bool aDx = a.Name.IndexOf("DirectX", StringComparison.OrdinalIgnoreCase) >= 0;
+                    bool bDx = b.Name.IndexOf("DirectX", StringComparison.OrdinalIgnoreCase) >= 0;
+                    if (aDx != bDx) return aDx ? -1 : 1;
+                    return string.Compare(a.Name, b.Name, StringComparison.OrdinalIgnoreCase);
+                });
+                foreach (DirectoryInfo sub in subs)
+                {
+                    if (File.Exists(Path.Combine(sub.FullName, "DXSETUP.exe")) && sub.GetFiles("*.cab").Length > 0)
+                    {
+                        dxSubRel = Path.Combine(sub.Name, "DXSETUP.exe");
+                        break;
+                    }
+                }
+            }
+            catch { }
+            if (!string.IsNullOrEmpty(dxSubRel))
+            {
+                foreach (FileInfo fi in allFiles)
+                    if (Regex.IsMatch(fi.Name, @"^(directx.*redist.*|dxwebsetup.*)\.exe$", RegexOptions.IgnoreCase))
+                        used.Add(fi.Name);
+                plan.Add(new LocalInstallItem { Name = "DirectX End-User Runtime (Full Folder)", File = dxSubRel, Type = "DirectX", Args = "/silent", Detect = TestDirectXInstalled });
+            }
             else
             {
-                f = selectLatest(@"^dxwebsetup.*\.exe$", false);
-                if (f != null) plan.Add(new LocalInstallItem { Name = "DirectX End-User Runtime", File = f.Name, Type = "DirectX", Args = "/Q", Detect = TestDirectXInstalled });
+                f = selectLatest(@"^directx.*redist.*\.exe$", false);
+                if (f != null)
+                    plan.Add(new LocalInstallItem { Name = "DirectX End-User Runtime (Offline)", File = f.Name, Type = "DirectX", Args = "", Detect = TestDirectXInstalled });
+                else
+                {
+                    f = selectLatest(@"^dxwebsetup.*\.exe$", false);
+                    if (f != null) plan.Add(new LocalInstallItem { Name = "DirectX End-User Runtime", File = f.Name, Type = "DirectX", Args = "/Q", Detect = TestDirectXInstalled });
+                }
             }
 
             // 5. HEVC
@@ -888,18 +921,22 @@ namespace iBogy
             }
             if (hevcCount > 0) plan.Add(new LocalInstallItem { Name = "HEVC Video Extension (latest)", File = "", Type = "Hevc" });
 
-            // 6. Edge WebView2
+            // 6. Edge WebView2 (version-aware)
             f = selectLatest(@"^(MS_EdgeWebview2|MicrosoftEdgeWeb[Vv]iew2).*\.exe$", false);
             if (f != null)
+            {
+                Version wv2 = InstallersCache.GetReliableLocalVersion(f, null);
+                string wv2Str = (wv2 != null && wv2.Major >= 90) ? string.Format("{0}.{1}.{2}", wv2.Major, Math.Max(0, wv2.Minor), Math.Max(0, wv2.Build)) : "";
                 plan.Add(new LocalInstallItem
                 {
                     Name = "Microsoft Edge WebView2 Runtime",
                     File = f.Name,
                     Type = "Exe",
                     Args = "/silent /install",
-                    Detect = () => TestInstalledName(@"^Microsoft Edge WebView2 Runtime", "")
-                        || NativeHelpers.RegKeyExists(@"HKLM:\SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}")
+                    Detect = () => TestInstalledName(@"^Microsoft Edge WebView2 Runtime", wv2Str)
+                        || (string.IsNullOrEmpty(wv2Str) && NativeHelpers.RegKeyExists(@"HKLM:\SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}"))
                 });
+            }
 
             // 7. MSXML MSIs (detect Windows built-in MSXML 6.0 / existing MSXML 4.0 to avoid pointless reinstalls)
             List<FileInfo> msxmls = new List<FileInfo>();
@@ -1040,10 +1077,10 @@ namespace iBogy
                 });
             }
 
-            // 18. Optional Developer Tools on USB flash drive (Git, GitHub CLI, Python, Node, Java)
+            // 18. Optional Developer Tools on USB flash drive (Git, GitHub CLI, Python, Node, Java, Android Platform Tools ZIP)
             foreach (FileInfo fi in allFiles)
             {
-                if (Regex.IsMatch(fi.Name, @"^(Git-.*\.exe|gh_.*\.msi|python-3\..*\.exe|node-v.*\.(msi|exe)|(OpenJDK|jdk).*\.(msi|exe))$", RegexOptions.IgnoreCase))
+                if (Regex.IsMatch(fi.Name, @"^(Git-.*\.exe|gh_.*\.msi|python-3\..*\.exe|node-v.*\.(msi|exe)|(OpenJDK|jdk).*\.(msi|exe)|platform-tools.*\.zip)$", RegexOptions.IgnoreCase))
                 {
                     if (!includeDevTools) used.Add(fi.Name);
                 }
@@ -1051,27 +1088,50 @@ namespace iBogy
             if (includeDevTools)
             {
                 f = selectLatest(@"^Git-.*\.exe$", true);
-                if (f != null) plan.Add(new LocalInstallItem { Name = "Git", File = f.Name, Type = "Exe", Args = "/VERYSILENT /NORESTART /NOCANCEL /SP-", Detect = TestGitInstalled });
+                if (f != null)
+                {
+                    Version gv = InstallersCache.GetReliableLocalVersion(f, null);
+                    string gvStr = (gv != null && gv.Major > 0) ? string.Format("{0}.{1}{2}", gv.Major, Math.Max(0, gv.Minor), gv.Build > 0 ? ("." + gv.Build) : "") : "";
+                    plan.Add(new LocalInstallItem { Name = "Git", File = f.Name, Type = "Exe", Args = "/VERYSILENT /NORESTART /NOCANCEL /SP-", Detect = () => !string.IsNullOrEmpty(gvStr) ? TestInstalledName(@"^Git\b", gvStr) : TestGitInstalled() });
+                }
 
                 f = selectLatest(@"^gh_.*\.msi$", true);
-                if (f != null) plan.Add(new LocalInstallItem { Name = "GitHub CLI", File = f.Name, Type = "Msi", Args = "/qn /norestart", Detect = TestGitHubCliInstalled });
+                if (f != null)
+                {
+                    Version ghv = InstallersCache.GetReliableLocalVersion(f, null);
+                    string ghStr = (ghv != null && ghv.Major > 0) ? string.Format("{0}.{1}{2}", ghv.Major, Math.Max(0, ghv.Minor), ghv.Build > 0 ? ("." + ghv.Build) : "") : "";
+                    plan.Add(new LocalInstallItem { Name = "GitHub CLI", File = f.Name, Type = "Msi", Args = "/qn /norestart", Detect = () => !string.IsNullOrEmpty(ghStr) ? TestInstalledName(@"^GitHub CLI\b", ghStr) : TestGitHubCliInstalled() });
+                }
 
                 f = selectLatest(@"^python-3\..*\.exe$", true);
-                if (f != null) plan.Add(new LocalInstallItem { Name = "Python 3 (" + f.Name + ")", File = f.Name, Type = "Exe", Args = "/quiet InstallAllUsers=1 PrependPath=1", Detect = () => TestInstalledName(@"^Python 3\.", "") });
+                if (f != null)
+                {
+                    Version pyv = InstallersCache.GetReliableLocalVersion(f, null);
+                    string pyStr = (pyv != null && pyv.Major > 0) ? string.Format("{0}.{1}{2}", pyv.Major, Math.Max(0, pyv.Minor), pyv.Build > 0 ? ("." + pyv.Build) : "") : "";
+                    plan.Add(new LocalInstallItem { Name = "Python 3 (" + f.Name + ")", File = f.Name, Type = "Exe", Args = "/quiet InstallAllUsers=1 PrependPath=1", Detect = () => TestInstalledName(@"^Python 3\.", pyStr) });
+                }
 
                 f = selectLatest(@"^node-v.*\.(msi|exe)$", true);
                 if (f != null)
                 {
                     bool isMsi = f.Extension.Equals(".msi", StringComparison.OrdinalIgnoreCase);
-                    plan.Add(new LocalInstallItem { Name = "Node.js (" + f.Name + ")", File = f.Name, Type = isMsi ? "Msi" : "Exe", Args = isMsi ? "/qn /norestart" : "/quiet /norestart", Detect = () => TestInstalledName(@"^Node\.js", "") });
+                    Version nv = InstallersCache.GetReliableLocalVersion(f, null);
+                    string nvStr = (nv != null && nv.Major > 0) ? string.Format("{0}.{1}{2}", nv.Major, Math.Max(0, nv.Minor), nv.Build > 0 ? ("." + nv.Build) : "") : "";
+                    plan.Add(new LocalInstallItem { Name = "Node.js (" + f.Name + ")", File = f.Name, Type = isMsi ? "Msi" : "Exe", Args = isMsi ? "/qn /norestart" : "/quiet /norestart", Detect = () => TestInstalledName(@"^Node\.js", nvStr) });
                 }
 
                 f = selectLatest(@"^(OpenJDK|jdk).*\.(msi|exe)$", true);
                 if (f != null)
                 {
                     bool isMsi = f.Extension.Equals(".msi", StringComparison.OrdinalIgnoreCase);
-                    plan.Add(new LocalInstallItem { Name = "Java JDK (" + f.Name + ")", File = f.Name, Type = isMsi ? "Msi" : "Exe", Args = isMsi ? "/qn /norestart" : "/quiet /norestart", Detect = () => TestInstalledName(@"(Temurin|OpenJDK|Java.*Development Kit)", "") });
+                    Version jv = InstallersCache.GetReliableLocalVersion(f, null);
+                    string jvStr = (jv != null && jv.Major > 0) ? string.Format("{0}.{1}{2}", jv.Major, Math.Max(0, jv.Minor), jv.Build > 0 ? ("." + jv.Build) : "") : "";
+                    plan.Add(new LocalInstallItem { Name = "Java JDK (" + f.Name + ")", File = f.Name, Type = isMsi ? "Msi" : "Exe", Args = isMsi ? "/qn /norestart" : "/quiet /norestart", Detect = () => TestInstalledName(@"(Temurin|OpenJDK|Java.*Development Kit)", jvStr) });
                 }
+
+                f = selectLatest(@"^platform-tools.*\.zip$", true);
+                if (f != null)
+                    plan.Add(new LocalInstallItem { Name = "Android Platform Tools (ADB)", File = f.Name, Type = "PlatformTools", Args = "", Detect = SystemTasks.IsAdbExeAvailable });
             }
 
             // 19. Remaining VC_redist, extra MSI & Appx (explicitly ignoring .zip / .7z archives)

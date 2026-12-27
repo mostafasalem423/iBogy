@@ -1,4 +1,4 @@
-// iBOGY Assist — Everyday Keyboard Fixer & Taskbar System/Net Monitor (iBogyAssist.exe) — v4.2.3
+// iBOGY Assist — Everyday Keyboard Fixer & Taskbar System/Net Monitor (iBogyAssist.exe) — v4.2.4
 // GNU General Public License v3.0 (GPL-3.0)
 // Copyright (C) 2026 Mostafa Salem (BOGY)
 
@@ -35,9 +35,9 @@ using Microsoft.Win32;
 [assembly: AssemblyCopyright("Copyright (C) 2026 Mostafa Salem (BOGY) - GPL-3.0")]
 [assembly: AssemblyTrademark("iBOGY")]
 [assembly: ComVisible(false)]
-[assembly: AssemblyVersion("4.2.3.0")]
-[assembly: AssemblyFileVersion("4.2.3.0")]
-[assembly: AssemblyInformationalVersion("4.2.3")]
+[assembly: AssemblyVersion("4.2.4.0")]
+[assembly: AssemblyFileVersion("4.2.4.0")]
+[assembly: AssemblyInformationalVersion("4.2.4")]
 
 namespace iBogyAssist
 {
@@ -62,7 +62,7 @@ namespace iBogyAssist
 
     internal static class AssistSettings
     {
-        public const string Version = "4.2.3";
+        public const string Version = "4.2.4";
         public const string GitHubRepoUrl = "https://github.com/mostafasalem423/iBogy";
         public const string LogUploadUrl = "https://script.google.com/macros/s/AKfycbxQ2iq3-HJEpDz8C3zEyPkQostZsDqOCvLciK6_LJRDAT9TxTQGOHvsJ23cXqFjI4O5/exec";
         public const string LogUploadToken = "iBogy-Beta-2026";
@@ -1855,6 +1855,38 @@ namespace iBogyAssist
         [DllImport("user32.dll")]
         private static extern IntPtr GetAncestor(IntPtr hwnd, uint gaFlags);
         [DllImport("user32.dll")]
+        private static extern IntPtr GetWindow(IntPtr hWnd, uint uCmd);
+        [DllImport("user32.dll", EntryPoint = "GetWindowLong", SetLastError = true)]
+        private static extern int GetWindowLong32(IntPtr hWnd, int nIndex);
+        [DllImport("user32.dll", EntryPoint = "GetWindowLongPtr", SetLastError = true)]
+        private static extern IntPtr GetWindowLongPtr64(IntPtr hWnd, int nIndex);
+        [DllImport("user32.dll", EntryPoint = "SetWindowLong", SetLastError = true)]
+        private static extern int SetWindowLong32(IntPtr hWnd, int nIndex, int dwNewLong);
+        [DllImport("user32.dll", EntryPoint = "SetWindowLongPtr", SetLastError = true)]
+        private static extern IntPtr SetWindowLongPtr64(IntPtr hWnd, int nIndex, IntPtr dwNewLong);
+        private static long GetWindowLongPtrSafe(IntPtr hWnd, int nIndex)
+        {
+            return IntPtr.Size == 8 ? GetWindowLongPtr64(hWnd, nIndex).ToInt64() : GetWindowLong32(hWnd, nIndex);
+        }
+        private static void SetWindowLongPtrSafe(IntPtr hWnd, int nIndex, long val)
+        {
+            if (IntPtr.Size == 8) SetWindowLongPtr64(hWnd, nIndex, new IntPtr(val));
+            else SetWindowLong32(hWnd, nIndex, unchecked((int)val));
+        }
+        private void EnsurePopupNoClipSiblingsStyle()
+        {
+            if (!IsHandleCreated) return;
+            try
+            {
+                long st = GetWindowLongPtrSafe(Handle, -16 /* GWL_STYLE */);
+                const long WS_CLIPSIBLINGS = 0x04000000L;
+                const long WS_POPUP = 0x80000000L;
+                if ((st & WS_CLIPSIBLINGS) != 0 || (st & WS_POPUP) == 0)
+                    SetWindowLongPtrSafe(Handle, -16, (st & ~WS_CLIPSIBLINGS) | WS_POPUP);
+            }
+            catch { }
+        }
+        [DllImport("user32.dll")]
         private static extern bool IsWindowVisible(IntPtr hWnd);
         [DllImport("user32.dll", SetLastError = true)]
         private static extern bool SetWindowPos(IntPtr hWnd, IntPtr hWndInsertAfter, int X, int Y, int cx, int cy, uint uFlags);
@@ -2106,6 +2138,9 @@ namespace iBogyAssist
             get
             {
                 CreateParams cp = base.CreateParams;
+                // CRITICAL for Windows 11 22H2–26H2: exact TrafficMonitor IDD_TASK_BAR_DIALOG style!
+                // WinForms FormBorderStyle.None adds WS_CLIPSIBLINGS, which lets DesktopWindowContentBridge (1920x48) clip 100% of our pixels!
+                unchecked { cp.Style = (int)0x80000000u; } // WS_POPUP without WS_CLIPSIBLINGS
                 cp.ExStyle |= WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_LAYERED;
                 return cp;
             }
@@ -2145,7 +2180,7 @@ namespace iBogyAssist
                 lfHeight = lfHeight,
                 lfWeight = 400,
                 lfCharSet = 1, // DEFAULT_CHARSET
-                lfQuality = 5, // CLEARTYPE_QUALITY (matches native Windows clock & TrafficMonitor!)
+                lfQuality = 4, // ANTIALIASED_QUALITY (crisp grayscale AA on transparent ULW_ALPHA with zero rainbow fringing!)
                 lfFaceName = "Segoe UI"
             };
             IntPtr newFont = CreateFontIndirectW(ref lf);
@@ -2163,8 +2198,18 @@ namespace iBogyAssist
         {
             base.OnHandleCreated(e);
             LastHwnd = Handle;
+            // CRITICAL for Windows 11 22H2–26H2 DWM: SetParent to Shell_TrayWnd BEFORE first Show() or UpdateLayeredWindow()!
+            // Otherwise DWM locks the surface as a top-level window and draws 0 pixels after reparenting!
+            EnsurePopupNoClipSiblingsStyle();
+            IntPtr trayWnd = FindWindow("Shell_TrayWnd", null);
+            if (trayWnd != IntPtr.Zero)
+            {
+                SetParent(Handle, trayWnd);
+                EnsurePopupNoClipSiblingsStyle();
+            }
             RebuildColumnsAndSize(false);
-            RenderLayeredWindow();
+            if (trayWnd != IntPtr.Zero)
+                RenderLayeredWindow();
         }
 
         protected override void OnPaintBackground(PaintEventArgs e) { }
@@ -2447,7 +2492,7 @@ namespace iBogyAssist
                 GDI_SIZE sz = new GDI_SIZE { cx = w, cy = h };
                 GDI_POINT srcPt = new GDI_POINT { x = 0, y = 0 };
                 BLENDFUNCTION bf = new BLENDFUNCTION { BlendOp = AC_SRC_OVER, BlendFlags = 0, SourceConstantAlpha = 255, AlphaFormat = AC_SRC_ALPHA };
-                return UpdateLayeredWindow(Handle, screenDc, IntPtr.Zero, ref sz, memDc, ref srcPt, 0, ref bf, ULW_ALPHA);
+                return UpdateLayeredWindow(Handle, IntPtr.Zero, IntPtr.Zero, ref sz, memDc, ref srcPt, 0, ref bf, ULW_ALPHA);
             }
             finally
             {
@@ -2720,8 +2765,10 @@ namespace iBogyAssist
                 RebuildColumnsAndSize(false);
                 if (FindWindow("Shell_TrayWnd", null) != IntPtr.Zero)
                 {
-                    Show();
+                    // Ensure Handle is created & SetParent'd inside OnHandleCreated BEFORE Show() & ULW_ALPHA!
+                    IntPtr ensure = Handle;
                     AttachAndPositionOnTaskbar(true);
+                    Show();
                     RenderLayeredWindow();
                 }
                 _sw.Restart();
@@ -2772,6 +2819,11 @@ namespace iBogyAssist
                 AttachAndPositionOnTaskbar(true);
                 return;
             }
+            EnsurePopupNoClipSiblingsStyle();
+            if (GetWindow(trayWnd, 5 /* GW_CHILD */) != Handle)
+            {
+                SetWindowPos(Handle, HWND_TOP, 0, 0, 0, 0, 0x0001 | 0x0002 | SWP_NOACTIVATE);
+            }
             RECT trayRc;
             if (!GetWindowRect(trayWnd, out trayRc)) return;
             IntPtr notifyWnd = FindWindowEx(trayWnd, IntPtr.Zero, "TrayNotifyWnd", null);
@@ -2795,9 +2847,11 @@ namespace iBogyAssist
                 }
 
                 bool alreadyAttached = (GetAncestor(Handle, GA_PARENT) == trayWnd);
+                EnsurePopupNoClipSiblingsStyle();
                 if (!alreadyAttached)
                 {
                     SetParent(Handle, trayWnd);
+                    EnsurePopupNoClipSiblingsStyle();
                 }
 
                 RECT trayRc;
@@ -3071,6 +3125,38 @@ namespace iBogyAssist
         private static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint pid);
         [DllImport("user32.dll")]
         private static extern IntPtr GetAncestor(IntPtr hwnd, uint gaFlags);
+        [DllImport("user32.dll")]
+        private static extern IntPtr GetWindow(IntPtr hWnd, uint uCmd);
+        [DllImport("user32.dll", EntryPoint = "GetWindowLong", SetLastError = true)]
+        private static extern int GetWindowLong32(IntPtr hWnd, int nIndex);
+        [DllImport("user32.dll", EntryPoint = "GetWindowLongPtr", SetLastError = true)]
+        private static extern IntPtr GetWindowLongPtr64(IntPtr hWnd, int nIndex);
+        [DllImport("user32.dll", EntryPoint = "SetWindowLong", SetLastError = true)]
+        private static extern int SetWindowLong32(IntPtr hWnd, int nIndex, int dwNewLong);
+        [DllImport("user32.dll", EntryPoint = "SetWindowLongPtr", SetLastError = true)]
+        private static extern IntPtr SetWindowLongPtr64(IntPtr hWnd, int nIndex, IntPtr dwNewLong);
+        private static long GetWindowLongPtrSafe(IntPtr hWnd, int nIndex)
+        {
+            return IntPtr.Size == 8 ? GetWindowLongPtr64(hWnd, nIndex).ToInt64() : GetWindowLong32(hWnd, nIndex);
+        }
+        private static void SetWindowLongPtrSafe(IntPtr hWnd, int nIndex, long val)
+        {
+            if (IntPtr.Size == 8) SetWindowLongPtr64(hWnd, nIndex, new IntPtr(val));
+            else SetWindowLong32(hWnd, nIndex, unchecked((int)val));
+        }
+        private void EnsurePopupNoClipSiblingsStyle()
+        {
+            if (!IsHandleCreated) return;
+            try
+            {
+                long st = GetWindowLongPtrSafe(Handle, -16 /* GWL_STYLE */);
+                const long WS_CLIPSIBLINGS = 0x04000000L;
+                const long WS_POPUP = 0x80000000L;
+                if ((st & WS_CLIPSIBLINGS) != 0 || (st & WS_POPUP) == 0)
+                    SetWindowLongPtrSafe(Handle, -16, (st & ~WS_CLIPSIBLINGS) | WS_POPUP);
+            }
+            catch { }
+        }
         [DllImport("user32.dll")]
         private static extern bool EnumChildWindows(IntPtr hWndParent, EnumWindowsProc lpEnumFunc, IntPtr lParam);
         [DllImport("user32.dll")]
