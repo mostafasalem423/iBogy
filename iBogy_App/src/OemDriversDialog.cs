@@ -470,14 +470,14 @@ namespace iBogy
             };
             Controls.Add(card);
 
-            AddRow(card, 14, _ar ? "الشركة:" : "Brand:", _info.BrandName, _cOrange, rtl);
+            AddRow(card, 14, _ar ? "الشركة:" : "Brand:", _info.BrandName, _cOrange, rtl, false);
             string modelDisp = !string.IsNullOrEmpty(_info.CleanModel) ? _info.CleanModel : (!string.IsNullOrEmpty(_info.CleanBoard) ? _info.CleanBoard : "—");
             if (!string.IsNullOrEmpty(_info.CleanBoard) && !string.Equals(_info.CleanBoard, _info.CleanModel, StringComparison.OrdinalIgnoreCase))
                 modelDisp += "  (" + _info.CleanBoard + ")";
-            AddRow(card, 42, _ar ? "الموديل:" : "Model / Board:", modelDisp, _cText, rtl);
+            AddRow(card, 42, _ar ? "الموديل:" : "Model / Board:", modelDisp, _cText, rtl, false);
 
             string snDisp = !string.IsNullOrEmpty(_info.CleanSerial) ? _info.CleanSerial : (_ar ? "غير متاح (تم اختيار الموديل)" : "N/A (Using Model)");
-            AddRow(card, 70, _ar ? "السيريال / Tag:" : "Service Tag / S/N:", snDisp, _cText, rtl);
+            AddRow(card, 70, _ar ? "السيريال / Tag:" : "Service Tag / S/N:", snDisp, _cText, rtl, true);
 
             Button btnCopy = MakeBtn(_ar ? "نسخ" : "Copy", _ar ? 12 : 458, 67, 84, 26, _cSlate, 8.3f, _ar);
             btnCopy.Enabled = !string.IsNullOrEmpty(_info.ClipboardToken);
@@ -490,7 +490,7 @@ namespace iBogy
 
             string hwLine = string.IsNullOrEmpty(_info.CpuName) ? "—" : _info.CpuName;
             if (!string.IsNullOrEmpty(_info.GpuSummary)) hwLine += " | " + _info.GpuSummary;
-            AddRow(card, 98, _ar ? "المعالج والكارت:" : "CPU / GPU:", hwLine, _cMuted, rtl);
+            AddRow(card, 98, _ar ? "المعالج والكارت:" : "CPU / GPU:", hwLine, _cMuted, rtl, false);
 
             // Missing Drivers Box
             bool hasMissing = _info.MissingDevices.Count > 0;
@@ -569,7 +569,7 @@ namespace iBogy
             }
         }
 
-        private void AddRow(Panel card, int y, string label, string value, Color valColor, RightToLeft rtl)
+        private void AddRow(Panel card, int y, string label, string value, Color valColor, RightToLeft rtl, bool hasSideButton = false)
         {
             card.Controls.Add(new Label
             {
@@ -582,7 +582,8 @@ namespace iBogy
             {
                 Text = value, UseMnemonic = false, RightToLeft = RightToLeft.No,
                 TextAlign = _ar ? ContentAlignment.MiddleRight : ContentAlignment.MiddleLeft,
-                Location = new Point(_ar ? 104 : 134, y), Size = new Size(286, 22),
+                Location = new Point(_ar ? (hasSideButton ? 104 : 16) : 134, y),
+                Size = new Size(hasSideButton ? 286 : 406, 22),
                 Font = new Font("Segoe UI Semibold", 8.8f), ForeColor = valColor, AutoEllipsis = true
             });
         }

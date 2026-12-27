@@ -1,4 +1,4 @@
-// iBOGY Assist — Everyday Keyboard Fixer & Taskbar System/Net Monitor (iBogyAssist.exe) — v4.2.1
+// iBOGY Assist — Everyday Keyboard Fixer & Taskbar System/Net Monitor (iBogyAssist.exe) — v4.2.2
 // GNU General Public License v3.0 (GPL-3.0)
 // Copyright (C) 2026 Mostafa Salem (BOGY)
 
@@ -6,6 +6,8 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Drawing;
+using System.Drawing.Drawing2D;
+using System.Drawing.Imaging;
 using System.Globalization;
 using System.IO;
 using System.Management;
@@ -31,9 +33,9 @@ using Microsoft.Win32;
 [assembly: AssemblyCopyright("Copyright (C) 2026 Mostafa Salem (BOGY) - GPL-3.0")]
 [assembly: AssemblyTrademark("iBOGY")]
 [assembly: ComVisible(false)]
-[assembly: AssemblyVersion("4.2.1.0")]
-[assembly: AssemblyFileVersion("4.2.1.0")]
-[assembly: AssemblyInformationalVersion("4.2.1")]
+[assembly: AssemblyVersion("4.2.2.0")]
+[assembly: AssemblyFileVersion("4.2.2.0")]
+[assembly: AssemblyInformationalVersion("4.2.2")]
 
 namespace iBogyAssist
 {
@@ -58,7 +60,7 @@ namespace iBogyAssist
 
     internal static class AssistSettings
     {
-        public const string Version = "4.2.1";
+        public const string Version = "4.2.2";
         public const string GitHubRepoUrl = "https://github.com/mostafasalem423/iBogy";
         public const string LogUploadUrl = "https://script.google.com/macros/s/AKfycbxQ2iq3-HJEpDz8C3zEyPkQostZsDqOCvLciK6_LJRDAT9TxTQGOHvsJ23cXqFjI4O5/exec";
         public const string LogUploadToken = "iBogy-Beta-2026";
@@ -74,12 +76,17 @@ namespace iBogyAssist
         public static bool HwShowGpuUsage = false;
         public static bool HwShowGpuTemp = false;
         public static bool NetMonitorLeft = false;
-        public static bool NetPillTheme = false;
+        public static string NetThemeMode = "transparent"; // transparent | dark_pill | light_pill | orange_pill | glass_pill | teal_pill
+        public static bool NetPillTheme
+        {
+            get { return !string.Equals((NetThemeMode ?? "transparent").Trim(), "transparent", StringComparison.OrdinalIgnoreCase); }
+            set { NetThemeMode = value ? "dark_pill" : "transparent"; }
+        }
         public static bool AutoUnit = false;
         public static bool AutoSwitchLang = true;
         public static bool ArabicUi = false; // Default: English (matches iBOGY)
         public static int HotkeyIndex = 0;
-        public static string NetColorMode = "auto"; // auto | white | black | orange | custom
+        public static string NetColorMode = "auto"; // auto | white | black | orange | cyan | green | gold | custom
         public static Color NetCustomColor = Color.FromArgb(245, 245, 245);
         public static float NetFontSize = 9.0f; // 7..14 pt
         public static double TestDpiScaleOverride = 0.0; // 0 = real system DPI; >0 used only for visual DPI testing
@@ -179,21 +186,50 @@ namespace iBogyAssist
             return IsLightTaskbar() ? Color.FromArgb(243, 243, 243) : Color.FromArgb(32, 32, 32);
         }
 
+        public static int ThemeModeToIndex(string mode)
+        {
+            string m = (mode ?? "transparent").Trim().ToLowerInvariant();
+            if (m == "dark_pill") return 1;
+            if (m == "light_pill") return 2;
+            if (m == "orange_pill") return 3;
+            if (m == "glass_pill") return 4;
+            if (m == "teal_pill") return 5;
+            return 0;
+        }
+
+        public static string IndexToThemeMode(int idx)
+        {
+            if (idx == 1) return "dark_pill";
+            if (idx == 2) return "light_pill";
+            if (idx == 3) return "orange_pill";
+            if (idx == 4) return "glass_pill";
+            if (idx == 5) return "teal_pill";
+            return "transparent";
+        }
+
         public static Color ResolveNetTextColor(bool isLightTaskbar)
         {
             string mode = (NetColorMode ?? "auto").Trim().ToLowerInvariant();
             if (mode == "white") return Color.FromArgb(255, 255, 255);
-            if (mode == "black") return Color.FromArgb(20, 20, 20);
+            if (mode == "black") return Color.FromArgb(20, 20, 24);
             if (mode == "orange") return Color.FromArgb(255, 118, 20);
+            if (mode == "cyan") return Color.FromArgb(56, 189, 248);
+            if (mode == "green") return Color.FromArgb(74, 222, 128);
+            if (mode == "gold") return Color.FromArgb(250, 204, 21);
             if (mode == "custom") return Color.FromArgb(255, NetCustomColor.R, NetCustomColor.G, NetCustomColor.B);
-            if (NetPillTheme) return Color.FromArgb(248, 250, 255);
+
+            string theme = (NetThemeMode ?? "transparent").Trim().ToLowerInvariant();
+            if (theme == "light_pill") return Color.FromArgb(20, 20, 24);
+            if (theme == "dark_pill" || theme == "orange_pill" || theme == "teal_pill") return Color.FromArgb(255, 255, 255);
+            if (theme == "glass_pill") return isLightTaskbar ? Color.FromArgb(20, 20, 24) : Color.FromArgb(255, 255, 255);
+
             Color accent;
             if (TryReadAccentTaskbarColor(out accent))
             {
                 double lum = 0.299 * accent.R + 0.587 * accent.G + 0.114 * accent.B;
-                return lum > 155 ? Color.FromArgb(20, 20, 20) : Color.FromArgb(255, 255, 255);
+                return lum > 155 ? Color.FromArgb(20, 20, 24) : Color.FromArgb(255, 255, 255);
             }
-            return isLightTaskbar ? Color.FromArgb(20, 20, 20) : Color.FromArgb(255, 255, 255);
+            return isLightTaskbar ? Color.FromArgb(20, 20, 24) : Color.FromArgb(255, 255, 255);
         }
 
         public static int ColorModeToIndex(string mode)
@@ -202,7 +238,10 @@ namespace iBogyAssist
             if (m == "white") return 1;
             if (m == "black") return 2;
             if (m == "orange") return 3;
-            if (m == "custom") return 4;
+            if (m == "cyan") return 4;
+            if (m == "green") return 5;
+            if (m == "gold") return 6;
+            if (m == "custom") return 7;
             return 0;
         }
 
@@ -211,7 +250,10 @@ namespace iBogyAssist
             if (idx == 1) return "white";
             if (idx == 2) return "black";
             if (idx == 3) return "orange";
-            if (idx == 4) return "custom";
+            if (idx == 4) return "cyan";
+            if (idx == 5) return "green";
+            if (idx == 6) return "gold";
+            if (idx == 7) return "custom";
             return "auto";
         }
 
@@ -239,7 +281,7 @@ namespace iBogyAssist
                 HwShowGpuUsage = false;
                 HwShowGpuTemp = false;
                 NetMonitorLeft = DetectWin11CenteredTaskbar();
-                NetPillTheme = false;
+                NetThemeMode = "transparent";
                 AutoUnit = false;
                 AutoSwitchLang = true;
                 ArabicUi = false;
@@ -250,6 +292,8 @@ namespace iBogyAssist
                 return;
             }
 
+            bool hasExplicitTheme = false;
+            bool legacyPill = false;
             try
             {
                 foreach (string line in File.ReadAllLines(target, Encoding.UTF8))
@@ -269,7 +313,8 @@ namespace iBogyAssist
                     else if (key == "HwShowGpuUsage") HwShowGpuUsage = (val == "1");
                     else if (key == "HwShowGpuTemp") HwShowGpuTemp = (val == "1");
                     else if (key == "NetMonitorLeft") NetMonitorLeft = (val == "1");
-                    else if (key == "NetPillTheme") NetPillTheme = (val == "1");
+                    else if (key == "NetThemeMode") { hasExplicitTheme = true; NetThemeMode = string.IsNullOrWhiteSpace(val) ? "transparent" : val.Trim().ToLowerInvariant(); }
+                    else if (key == "NetPillTheme") legacyPill = (val == "1");
                     else if (key == "AutoUnit") AutoUnit = (val == "1");
                     else if (key == "AutoSwitchLang") AutoSwitchLang = (val == "1");
                     else if (key == "Language") ArabicUi = val.Equals("ar", StringComparison.OrdinalIgnoreCase);
@@ -286,6 +331,8 @@ namespace iBogyAssist
                             NetFontSize = Math.Max(7.0f, Math.Min(14.0f, fs));
                     }
                 }
+                if (!hasExplicitTheme)
+                    NetThemeMode = legacyPill ? "dark_pill" : "transparent";
                 if (migrated) Save();
             }
             catch { }
@@ -320,6 +367,7 @@ namespace iBogyAssist
                 sb.AppendLine("HwShowGpuUsage=" + (HwShowGpuUsage ? "1" : "0"));
                 sb.AppendLine("HwShowGpuTemp=" + (HwShowGpuTemp ? "1" : "0"));
                 sb.AppendLine("NetMonitorLeft=" + (NetMonitorLeft ? "1" : "0"));
+                sb.AppendLine("NetThemeMode=" + (string.IsNullOrWhiteSpace(NetThemeMode) ? "transparent" : NetThemeMode.Trim().ToLowerInvariant()));
                 sb.AppendLine("NetPillTheme=" + (NetPillTheme ? "1" : "0"));
                 sb.AppendLine("AutoUnit=" + (AutoUnit ? "1" : "0"));
                 sb.AppendLine("AutoSwitchLang=" + (AutoSwitchLang ? "1" : "0"));
@@ -1809,7 +1857,7 @@ namespace iBogyAssist
         [DllImport("user32.dll", SetLastError = true)]
         private static extern bool SetWindowPos(IntPtr hWnd, IntPtr hWndInsertAfter, int X, int Y, int cx, int cy, uint uFlags);
         [DllImport("user32.dll", SetLastError = true)]
-        private static extern bool SetLayeredWindowAttributes(IntPtr hwnd, uint crKey, byte bAlpha, uint dwFlags);
+        private static extern bool UpdateLayeredWindow(IntPtr hwnd, IntPtr hdcDst, IntPtr pptDst, ref GDI_SIZE psize, IntPtr hdcSrc, ref GDI_POINT pptSrc, uint crKey, ref BLENDFUNCTION pblend, uint dwFlags);
         [DllImport("user32.dll")]
         private static extern IntPtr GetDC(IntPtr hWnd);
         [DllImport("user32.dll")]
@@ -1821,15 +1869,13 @@ namespace iBogyAssist
         [DllImport("gdi32.dll")]
         private static extern IntPtr CreateCompatibleDC(IntPtr hdc);
         [DllImport("gdi32.dll")]
-        private static extern IntPtr CreateCompatibleBitmap(IntPtr hdc, int nWidth, int nHeight);
+        private static extern IntPtr CreateDIBSection(IntPtr hdc, ref BITMAPINFO pbmi, uint iUsage, out IntPtr ppvBits, IntPtr hSection, uint dwOffset);
         [DllImport("gdi32.dll")]
         private static extern IntPtr SelectObject(IntPtr hdc, IntPtr hgdiobj);
         [DllImport("gdi32.dll")]
         private static extern bool DeleteObject(IntPtr hObject);
         [DllImport("gdi32.dll")]
         private static extern bool DeleteDC(IntPtr hdc);
-        [DllImport("gdi32.dll")]
-        private static extern bool BitBlt(IntPtr hdcDest, int xDest, int yDest, int w, int h, IntPtr hdcSrc, int xSrc, int ySrc, uint rop);
         [DllImport("gdi32.dll", CharSet = CharSet.Unicode)]
         private static extern IntPtr CreateFontIndirectW(ref LOGFONTW lplf);
         [DllImport("gdi32.dll")]
@@ -1838,10 +1884,6 @@ namespace iBogyAssist
         private static extern uint SetTextColor(IntPtr hdc, uint color);
         [DllImport("gdi32.dll")]
         private static extern IntPtr CreateSolidBrush(uint color);
-        [DllImport("gdi32.dll")]
-        private static extern IntPtr CreatePen(int fnPenStyle, int nWidth, uint crColor);
-        [DllImport("gdi32.dll")]
-        private static extern bool RoundRect(IntPtr hdc, int nLeftRect, int nTopRect, int nRightRect, int nBottomRect, int nWidth, int nHeight);
         [DllImport("gdi32.dll", CharSet = CharSet.Unicode)]
         private static extern bool GetTextExtentPoint32W(IntPtr hdc, string lpString, int c, out GDI_SIZE lpSize);
         [DllImport("gdi32.dll")]
@@ -1854,7 +1896,36 @@ namespace iBogyAssist
         private static extern void FreeMibTable(IntPtr Memory);
 
         [StructLayout(LayoutKind.Sequential)]
+        private struct GDI_POINT { public int x, y; }
+
+        [StructLayout(LayoutKind.Sequential)]
         private struct GDI_SIZE { public int cx, cy; }
+
+        [StructLayout(LayoutKind.Sequential, Pack = 1)]
+        private struct BLENDFUNCTION { public byte BlendOp, BlendFlags, SourceConstantAlpha, AlphaFormat; }
+
+        [StructLayout(LayoutKind.Sequential)]
+        private struct BITMAPINFOHEADER
+        {
+            public uint biSize;
+            public int biWidth;
+            public int biHeight;
+            public ushort biPlanes;
+            public ushort biBitCount;
+            public uint biCompression;
+            public uint biSizeImage;
+            public int biXPelsPerMeter;
+            public int biYPelsPerMeter;
+            public uint biClrUsed;
+            public uint biClrImportant;
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
+        private struct BITMAPINFO
+        {
+            public BITMAPINFOHEADER bmiHeader;
+            public uint bmiColors;
+        }
 
         [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
         private struct LOGFONTW
@@ -1891,9 +1962,12 @@ namespace iBogyAssist
         private const int WS_EX_NOACTIVATE = 0x08000000;
         private const uint SWP_NOACTIVATE = 0x0010;
         private const uint SWP_SHOWWINDOW = 0x0040;
-        private const uint LWA_COLORKEY = 0x00000001;
+        private const uint ULW_ALPHA = 0x00000002;
+        private const byte AC_SRC_OVER = 0x00;
+        private const byte AC_SRC_ALPHA = 0x01;
+        private const int WM_MOUSEACTIVATE = 0x0021;
+        private const int MA_NOACTIVATE = 3;
         private const uint GA_PARENT = 1;
-        private const uint SRCCOPY = 0x00CC0020;
         private const uint DT_LEFT = 0x0000;
         private const uint DT_VCENTER = 0x0004;
         private const uint DT_SINGLELINE = 0x0020;
@@ -1914,8 +1988,10 @@ namespace iBogyAssist
         private readonly Stopwatch _sw;
         private readonly UserPreferenceChangedEventHandler _prefHandler;
 
-        private Color _chromaKey;
+        private Color _surfaceColor;
         private Color _textColor;
+        private bool _isLightBar = false;
+        private DateTime _lastTaskMgrLaunchUtc = DateTime.MinValue;
         private string _upVal = "0.00 KB/s";
         private string _downVal = "0.00 KB/s";
         private HardwareSnapshot _hwSnap = new HardwareSnapshot();
@@ -1955,8 +2031,6 @@ namespace iBogyAssist
 
             RebuildGdiFont(true);
             UpdateThemeColors();
-            BackColor = _chromaKey;
-            TransparencyKey = _chromaKey;
             RebuildColumnsAndSize(false);
 
             _prefHandler = (s, e) =>
@@ -1976,7 +2050,11 @@ namespace iBogyAssist
                     _menu.Show(Cursor.Position);
                 else if (e.Button == MouseButtons.Middle)
                 {
-                    try { Process.Start(new ProcessStartInfo("taskmgr.exe") { UseShellExecute = true }); } catch { }
+                    if ((DateTime.UtcNow - _lastTaskMgrLaunchUtc).TotalMilliseconds >= 400)
+                    {
+                        _lastTaskMgrLaunchUtc = DateTime.UtcNow;
+                        try { Process.Start(new ProcessStartInfo("taskmgr.exe") { UseShellExecute = true }); } catch { }
+                    }
                 }
             };
             MouseDoubleClick += (s, e) =>
@@ -2009,8 +2087,7 @@ namespace iBogyAssist
                 if (AssistSettings.ShowNetMonitor && !IsDisposed)
                 {
                     AttachAndPositionOnTaskbar(true);
-                    Invalidate();
-                    Update();
+                    RenderLayeredWindow();
                 }
             };
 
@@ -2033,6 +2110,16 @@ namespace iBogyAssist
         }
 
         protected override bool ShowWithoutActivation { get { return true; } }
+
+        protected override void WndProc(ref Message m)
+        {
+            if (m.Msg == WM_MOUSEACTIVATE)
+            {
+                m.Result = (IntPtr)MA_NOACTIVATE;
+                return;
+            }
+            base.WndProc(ref m);
+        }
 
         private int TaskbarDpi(int px96)
         {
@@ -2072,102 +2159,297 @@ namespace iBogyAssist
         {
             base.OnHandleCreated(e);
             RebuildColumnsAndSize(false);
-            ApplyLayeredColorKey();
+            RenderLayeredWindow();
         }
 
         protected override void OnPaintBackground(PaintEventArgs e) { }
 
-        protected override void OnPaint(PaintEventArgs e)
-        {
-            if (Width <= 0 || Height <= 0 || _hFont == IntPtr.Zero) return;
+        protected override void OnPaint(PaintEventArgs e) { }
 
-            IntPtr screenDc = e.Graphics.GetHdc();
-            IntPtr memDc = CreateCompatibleDC(screenDc);
-            IntPtr hBmp = CreateCompatibleBitmap(screenDc, Width, Height);
-            IntPtr oldBmp = SelectObject(memDc, hBmp);
-            IntPtr oldFont = SelectObject(memDc, _hFont);
-            IntPtr bgBrush = CreateSolidBrush(ToColorRef(_chromaKey));
+        private static GraphicsPath CreateRoundedRectPath(RectangleF rect, float radius)
+        {
+            GraphicsPath path = new GraphicsPath();
+            float d = Math.Min(Math.Min(rect.Width, rect.Height), Math.Max(1f, radius * 2f));
+            path.AddArc(rect.X, rect.Y, d, d, 180, 90);
+            path.AddArc(rect.Right - d, rect.Y, d, d, 270, 90);
+            path.AddArc(rect.Right - d, rect.Bottom - d, d, d, 0, 90);
+            path.AddArc(rect.X, rect.Bottom - d, d, d, 90, 90);
+            path.CloseFigure();
+            return path;
+        }
+
+        private static void GetPillThemeColors(string themeMode, bool lightTaskbar, out bool hasPill, out Color fill, out Color border)
+        {
+            string t = (themeMode ?? "transparent").Trim().ToLowerInvariant();
+            hasPill = true;
+            if (t == "dark_pill")
+            {
+                fill = Color.FromArgb(242, 22, 26, 36);
+                border = Color.FromArgb(255, 62, 71, 92);
+            }
+            else if (t == "light_pill")
+            {
+                fill = Color.FromArgb(245, 242, 244, 249);
+                border = Color.FromArgb(255, 191, 200, 216);
+            }
+            else if (t == "orange_pill")
+            {
+                fill = Color.FromArgb(245, 24, 27, 34);
+                border = Color.FromArgb(255, 255, 102, 0);
+            }
+            else if (t == "glass_pill")
+            {
+                fill = lightTaskbar ? Color.FromArgb(178, 244, 246, 252) : Color.FromArgb(178, 20, 24, 34);
+                border = lightTaskbar ? Color.FromArgb(210, 195, 204, 220) : Color.FromArgb(210, 74, 84, 108);
+            }
+            else if (t == "teal_pill")
+            {
+                fill = Color.FromArgb(245, 18, 34, 38);
+                border = Color.FromArgb(255, 20, 150, 160);
+            }
+            else
+            {
+                hasPill = false;
+                fill = Color.Empty;
+                border = Color.Empty;
+            }
+        }
+
+        private void DrawColumnsToDc(IntPtr hdc, int w, int h, bool maskPass)
+        {
+            int halfH = h / 2;
+            int x = AssistSettings.NetPillTheme ? TaskbarDpi(8) : TaskbarDpi(4);
+            int gap = TaskbarDpi(8);
+            uint fl = DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX | DT_NOCLIP;
+            uint normColRef = maskPass ? 0x00FFFFFFu : ToColorRef(_textColor);
+            uint alertColRef = maskPass ? 0x00FFFFFFu : ToColorRef(BrandAlertOrange);
+
+            for (int i = 0; i < _cols.Count; i++)
+            {
+                CellPair c = _cols[i];
+                if (string.IsNullOrEmpty(c.LabelBot))
+                {
+                    RECT rLblMid = new RECT { Left = x, Top = 0, Right = x + c.LabelW + 2, Bottom = h };
+                    RECT rValMid = new RECT { Left = x + c.LabelW, Top = 0, Right = x + c.ColW + 4, Bottom = h };
+                    SetTextColor(hdc, normColRef);
+                    DrawTextW(hdc, c.LabelTop, c.LabelTop.Length, ref rLblMid, fl);
+                    SetTextColor(hdc, c.AlertTop ? alertColRef : normColRef);
+                    DrawTextW(hdc, c.ValTop, c.ValTop.Length, ref rValMid, fl);
+                }
+                else
+                {
+                    RECT rLblTop = new RECT { Left = x, Top = 0, Right = x + c.LabelW + 2, Bottom = halfH };
+                    RECT rValTop = new RECT { Left = x + c.LabelW, Top = 0, Right = x + c.ColW + 4, Bottom = halfH };
+                    SetTextColor(hdc, normColRef);
+                    DrawTextW(hdc, c.LabelTop, c.LabelTop.Length, ref rLblTop, fl);
+                    SetTextColor(hdc, c.AlertTop ? alertColRef : normColRef);
+                    DrawTextW(hdc, c.ValTop, c.ValTop.Length, ref rValTop, fl);
+
+                    RECT rLblBot = new RECT { Left = x, Top = halfH, Right = x + c.LabelW + 2, Bottom = h };
+                    RECT rValBot = new RECT { Left = x + c.LabelW, Top = halfH, Right = x + c.ColW + 4, Bottom = h };
+                    SetTextColor(hdc, normColRef);
+                    DrawTextW(hdc, c.LabelBot, c.LabelBot.Length, ref rLblBot, fl);
+                    SetTextColor(hdc, c.AlertBot ? alertColRef : normColRef);
+                    DrawTextW(hdc, c.ValBot, c.ValBot.Length, ref rValBot, fl);
+                }
+                x += c.ColW + gap;
+            }
+        }
+
+        private byte[] ComposePremultipliedPixels(int w, int h)
+        {
+            // 1. Render anti-aliased capsule background (if any) on a 32-bit ARGB canvas
+            bool hasPill; Color pillFill, pillBorder;
+            GetPillThemeColors(AssistSettings.NetThemeMode, _isLightBar, out hasPill, out pillFill, out pillBorder);
+
+            byte[] bgPixels = new byte[w * h * 4];
+            if (hasPill)
+            {
+                using (Bitmap pillBmp = new Bitmap(w, h, PixelFormat.Format32bppArgb))
+                {
+                    using (Graphics g = Graphics.FromImage(pillBmp))
+                    {
+                        g.SmoothingMode = SmoothingMode.AntiAlias;
+                        g.PixelOffsetMode = PixelOffsetMode.HighQuality;
+                        g.Clear(Color.Transparent);
+                        float r = TaskbarDpi(10);
+                        using (GraphicsPath path = CreateRoundedRectPath(new RectangleF(0.5f, 0.5f, Math.Max(1f, w - 2f), Math.Max(1f, h - 2f)), r))
+                        {
+                            using (SolidBrush br = new SolidBrush(pillFill)) g.FillPath(br, path);
+                            using (Pen pen = new Pen(pillBorder, 1.0f)) g.DrawPath(pen, path);
+                        }
+                    }
+                    BitmapData bd = pillBmp.LockBits(new Rectangle(0, 0, w, h), ImageLockMode.ReadOnly, PixelFormat.Format32bppArgb);
+                    try { Marshal.Copy(bd.Scan0, bgPixels, 0, bgPixels.Length); }
+                    finally { pillBmp.UnlockBits(bd); }
+                }
+            }
+
+            // 2. Render 2-pass GDI ClearType text onto top-down 32-bit DIB sections
+            BITMAPINFO bi = new BITMAPINFO();
+            bi.bmiHeader.biSize = (uint)Marshal.SizeOf(typeof(BITMAPINFOHEADER));
+            bi.bmiHeader.biWidth = w;
+            bi.bmiHeader.biHeight = -h; // top-down
+            bi.bmiHeader.biPlanes = 1;
+            bi.bmiHeader.biBitCount = 32;
+            bi.bmiHeader.biCompression = 0; // BI_RGB
+
+            IntPtr screenDc = GetDC(IntPtr.Zero);
+            IntPtr maskDc = CreateCompatibleDC(screenDc);
+            IntPtr colorDc = CreateCompatibleDC(screenDc);
+            IntPtr maskBits = IntPtr.Zero;
+            IntPtr colorBits = IntPtr.Zero;
+            IntPtr maskBmp = CreateDIBSection(screenDc, ref bi, 0, out maskBits, IntPtr.Zero, 0);
+            IntPtr colorBmp = CreateDIBSection(screenDc, ref bi, 0, out colorBits, IntPtr.Zero, 0);
+            IntPtr oldMaskBmp = SelectObject(maskDc, maskBmp);
+            IntPtr oldColorBmp = SelectObject(colorDc, colorBmp);
+            IntPtr oldMaskFont = SelectObject(maskDc, _hFont);
+            IntPtr oldColorFont = SelectObject(colorDc, _hFont);
+            IntPtr blackBrush = CreateSolidBrush(0x00000000u);
+            Color blendBase = hasPill ? Color.FromArgb(255, pillFill.R, pillFill.G, pillFill.B) : _surfaceColor;
+            IntPtr baseBrush = CreateSolidBrush(ToColorRef(blendBase));
+
+            byte[] maskArr = new byte[w * h * 4];
+            byte[] colorArr = new byte[w * h * 4];
             try
             {
-                RECT full = new RECT { Left = 0, Top = 0, Right = Width, Bottom = Height };
-                FillRect(memDc, ref full, bgBrush);
+                RECT full = new RECT { Left = 0, Top = 0, Right = w, Bottom = h };
+                FillRect(maskDc, ref full, blackBrush);
+                SetBkMode(maskDc, TRANSPARENT);
+                DrawColumnsToDc(maskDc, w, h, true);
 
-                if (AssistSettings.NetPillTheme)
-                {
-                    bool lightPill = string.Equals((AssistSettings.NetColorMode ?? "").Trim(), "black", StringComparison.OrdinalIgnoreCase);
-                    Color pillFill = lightPill ? Color.FromArgb(238, 241, 247) : Color.FromArgb(24, 28, 38);
-                    Color pillBorder = lightPill ? Color.FromArgb(196, 204, 218) : Color.FromArgb(60, 68, 88);
-                    IntPtr hPillBr = CreateSolidBrush(ToColorRef(pillFill));
-                    IntPtr hPillPen = CreatePen(0, 1, ToColorRef(pillBorder));
-                    IntPtr oldBr = SelectObject(memDc, hPillBr);
-                    IntPtr oldPen = SelectObject(memDc, hPillPen);
-                    try
-                    {
-                        int r = TaskbarDpi(10);
-                        RoundRect(memDc, 0, 0, Width, Height, r, r);
-                    }
-                    finally
-                    {
-                        SelectObject(memDc, oldBr);
-                        SelectObject(memDc, oldPen);
-                        DeleteObject(hPillBr);
-                        DeleteObject(hPillPen);
-                    }
-                }
+                FillRect(colorDc, ref full, baseBrush);
+                SetBkMode(colorDc, TRANSPARENT);
+                DrawColumnsToDc(colorDc, w, h, false);
 
-                SetBkMode(memDc, TRANSPARENT);
-                uint normColRef = ToColorRef(_textColor);
-                uint alertColRef = ToColorRef(BrandAlertOrange);
-                SetTextColor(memDc, normColRef);
-
-                int halfH = Height / 2;
-                int x = AssistSettings.NetPillTheme ? TaskbarDpi(8) : TaskbarDpi(4);
-                int gap = TaskbarDpi(8);
-                uint fl = DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX | DT_NOCLIP;
-
-                for (int i = 0; i < _cols.Count; i++)
-                {
-                    CellPair c = _cols[i];
-                    if (string.IsNullOrEmpty(c.LabelBot))
-                    {
-                        RECT rLblMid = new RECT { Left = x, Top = 0, Right = x + c.LabelW + 2, Bottom = Height };
-                        RECT rValMid = new RECT { Left = x + c.LabelW, Top = 0, Right = x + c.ColW + 4, Bottom = Height };
-                        SetTextColor(memDc, normColRef);
-                        DrawTextW(memDc, c.LabelTop, c.LabelTop.Length, ref rLblMid, fl);
-                        SetTextColor(memDc, c.AlertTop ? alertColRef : normColRef);
-                        DrawTextW(memDc, c.ValTop, c.ValTop.Length, ref rValMid, fl);
-                    }
-                    else
-                    {
-                        RECT rLblTop = new RECT { Left = x, Top = 0, Right = x + c.LabelW + 2, Bottom = halfH };
-                        RECT rValTop = new RECT { Left = x + c.LabelW, Top = 0, Right = x + c.ColW + 4, Bottom = halfH };
-                        SetTextColor(memDc, normColRef);
-                        DrawTextW(memDc, c.LabelTop, c.LabelTop.Length, ref rLblTop, fl);
-                        SetTextColor(memDc, c.AlertTop ? alertColRef : normColRef);
-                        DrawTextW(memDc, c.ValTop, c.ValTop.Length, ref rValTop, fl);
-
-                        RECT rLblBot = new RECT { Left = x, Top = halfH, Right = x + c.LabelW + 2, Bottom = Height };
-                        RECT rValBot = new RECT { Left = x + c.LabelW, Top = halfH, Right = x + c.ColW + 4, Bottom = Height };
-                        SetTextColor(memDc, normColRef);
-                        DrawTextW(memDc, c.LabelBot, c.LabelBot.Length, ref rLblBot, fl);
-                        SetTextColor(memDc, c.AlertBot ? alertColRef : normColRef);
-                        DrawTextW(memDc, c.ValBot, c.ValBot.Length, ref rValBot, fl);
-                    }
-
-                    x += c.ColW + gap;
-                }
-                SetTextColor(memDc, normColRef);
-
-                BitBlt(screenDc, 0, 0, Width, Height, memDc, 0, 0, SRCCOPY);
+                if (maskBits != IntPtr.Zero) Marshal.Copy(maskBits, maskArr, 0, maskArr.Length);
+                if (colorBits != IntPtr.Zero) Marshal.Copy(colorBits, colorArr, 0, colorArr.Length);
             }
             finally
             {
-                SelectObject(memDc, oldFont);
+                DeleteObject(blackBrush);
+                DeleteObject(baseBrush);
+                SelectObject(maskDc, oldMaskFont);
+                SelectObject(colorDc, oldColorFont);
+                SelectObject(maskDc, oldMaskBmp);
+                SelectObject(colorDc, oldColorBmp);
+                DeleteObject(maskBmp);
+                DeleteObject(colorBmp);
+                DeleteDC(maskDc);
+                DeleteDC(colorDc);
+                ReleaseDC(IntPtr.Zero, screenDc);
+            }
+
+            // 3. Combine into premultiplied BGRA with Alpha >= 2 hit-box guarantee on EVERY pixel
+            byte[] outPx = new byte[w * h * 4];
+            int totalBytes = w * h * 4;
+            int baseB = blendBase.B, baseG = blendBase.G, baseR = blendBase.R;
+            for (int i = 0; i < totalBytes; i += 4)
+            {
+                int mB = maskArr[i], mG = maskArr[i + 1], mR = maskArr[i + 2];
+                int cov = mR;
+                if (mG > cov) cov = mG;
+                if (mB > cov) cov = mB;
+
+                int bgB = bgPixels[i], bgG = bgPixels[i + 1], bgR = bgPixels[i + 2], bgA = bgPixels[i + 3];
+
+                if (cov == 0)
+                {
+                    if (bgA < 2)
+                    {
+                        // 0.78% opacity hit-testable transparent background (100% invisible, 100% clickable!)
+                        outPx[i] = 0; outPx[i + 1] = 0; outPx[i + 2] = 0; outPx[i + 3] = 2;
+                    }
+                    else
+                    {
+                        outPx[i]     = (byte)((bgB * bgA + 127) / 255);
+                        outPx[i + 1] = (byte)((bgG * bgA + 127) / 255);
+                        outPx[i + 2] = (byte)((bgR * bgA + 127) / 255);
+                        outPx[i + 3] = (byte)bgA;
+                    }
+                }
+                else
+                {
+                    // Recover unblended text RGB if colorPass used blendBase
+                    int cB = colorArr[i], cG = colorArr[i + 1], cR = colorArr[i + 2];
+                    int tA = cov;
+                    double af = tA / 255.0;
+                    int estB = af > 0.05 ? Math.Max(0, Math.Min(255, (int)Math.Round((cB - baseB * (1.0 - af)) / af))) : cB;
+                    int estG = af > 0.05 ? Math.Max(0, Math.Min(255, (int)Math.Round((cG - baseG * (1.0 - af)) / af))) : cG;
+                    int estR = af > 0.05 ? Math.Max(0, Math.Min(255, (int)Math.Round((cR - baseR * (1.0 - af)) / af))) : cR;
+
+                    double bgAf = bgA / 255.0;
+                    double outAf = af + bgAf * (1.0 - af);
+                    if (hasPill && bgA > 200)
+                    {
+                        // Blend crisp ClearType color directly onto pill
+                        double pmB = cB * outAf;
+                        double pmG = cG * outAf;
+                        double pmR = cR * outAf;
+                        outPx[i]     = (byte)Math.Max(0, Math.Min(255, Math.Round(pmB)));
+                        outPx[i + 1] = (byte)Math.Max(0, Math.Min(255, Math.Round(pmG)));
+                        outPx[i + 2] = (byte)Math.Max(0, Math.Min(255, Math.Round(pmR)));
+                        outPx[i + 3] = (byte)Math.Max(2, Math.Min(255, Math.Round(outAf * 255.0)));
+                    }
+                    else
+                    {
+                        double pmB = estB * af + bgB * bgAf * (1.0 - af);
+                        double pmG = estG * af + bgG * bgAf * (1.0 - af);
+                        double pmR = estR * af + bgR * bgAf * (1.0 - af);
+                        outPx[i]     = (byte)Math.Max(0, Math.Min(255, Math.Round(pmB)));
+                        outPx[i + 1] = (byte)Math.Max(0, Math.Min(255, Math.Round(pmG)));
+                        outPx[i + 2] = (byte)Math.Max(0, Math.Min(255, Math.Round(pmR)));
+                        outPx[i + 3] = (byte)Math.Max(2, Math.Min(255, Math.Round(outAf * 255.0)));
+                    }
+                }
+            }
+            return outPx;
+        }
+
+        internal Bitmap RenderPreviewBitmap()
+        {
+            int w = Math.Max(4, Width), h = Math.Max(4, Height);
+            byte[] px = ComposePremultipliedPixels(w, h);
+            Bitmap bmp = new Bitmap(w, h, PixelFormat.Format32bppPArgb);
+            BitmapData bd = bmp.LockBits(new Rectangle(0, 0, w, h), ImageLockMode.WriteOnly, PixelFormat.Format32bppPArgb);
+            try { Marshal.Copy(px, 0, bd.Scan0, px.Length); }
+            finally { bmp.UnlockBits(bd); }
+            return bmp;
+        }
+
+        internal bool RenderLayeredWindow()
+        {
+            if (!IsHandleCreated || Width <= 0 || Height <= 0 || _hFont == IntPtr.Zero) return false;
+            int w = Width, h = Height;
+            byte[] px = ComposePremultipliedPixels(w, h);
+
+            BITMAPINFO bi = new BITMAPINFO();
+            bi.bmiHeader.biSize = (uint)Marshal.SizeOf(typeof(BITMAPINFOHEADER));
+            bi.bmiHeader.biWidth = w;
+            bi.bmiHeader.biHeight = -h;
+            bi.bmiHeader.biPlanes = 1;
+            bi.bmiHeader.biBitCount = 32;
+            bi.bmiHeader.biCompression = 0;
+
+            IntPtr screenDc = GetDC(IntPtr.Zero);
+            IntPtr memDc = CreateCompatibleDC(screenDc);
+            IntPtr bitsPtr = IntPtr.Zero;
+            IntPtr hBmp = CreateDIBSection(screenDc, ref bi, 0, out bitsPtr, IntPtr.Zero, 0);
+            IntPtr oldBmp = SelectObject(memDc, hBmp);
+            try
+            {
+                if (bitsPtr != IntPtr.Zero) Marshal.Copy(px, 0, bitsPtr, px.Length);
+                GDI_SIZE sz = new GDI_SIZE { cx = w, cy = h };
+                GDI_POINT srcPt = new GDI_POINT { x = 0, y = 0 };
+                BLENDFUNCTION bf = new BLENDFUNCTION { BlendOp = AC_SRC_OVER, BlendFlags = 0, SourceConstantAlpha = 255, AlphaFormat = AC_SRC_ALPHA };
+                return UpdateLayeredWindow(Handle, screenDc, IntPtr.Zero, ref sz, memDc, ref srcPt, 0, ref bf, ULW_ALPHA);
+            }
+            finally
+            {
                 SelectObject(memDc, oldBmp);
-                DeleteObject(bgBrush);
                 DeleteObject(hBmp);
                 DeleteDC(memDc);
-                e.Graphics.ReleaseHdc(screenDc);
+                ReleaseDC(IntPtr.Zero, screenDc);
             }
         }
 
@@ -2213,39 +2495,11 @@ namespace iBogyAssist
             return fallback;
         }
 
-        private static bool IsTooClose(Color a, Color b, int minDist)
-        {
-            return (Math.Abs(a.R - b.R) + Math.Abs(a.G - b.G) + Math.Abs(a.B - b.B)) < minDist;
-        }
-
         private void UpdateThemeColors()
         {
-            bool light = AssistSettings.IsLightTaskbar();
-            Color chroma = SampleTaskbarSurfaceColor(light);
-            Color text = AssistSettings.ResolveNetTextColor(light);
-
-            // Prevent color-key from accidentally knocking out text, alert orange, or pill fill/border pixels
-            Color pillDarkFill = Color.FromArgb(24, 28, 38);
-            Color pillDarkBdr  = Color.FromArgb(60, 68, 88);
-            Color pillLightFill = Color.FromArgb(238, 241, 247);
-            Color pillLightBdr  = Color.FromArgb(196, 204, 218);
-
-            for (int tries = 0; tries < 6; tries++)
-            {
-                bool bad = (chroma.R == 0 && chroma.G == 0 && chroma.B == 0)
-                        || IsTooClose(chroma, text, 28)
-                        || IsTooClose(chroma, BrandAlertOrange, 28)
-                        || (AssistSettings.NetPillTheme && (IsTooClose(chroma, pillDarkFill, 20) || IsTooClose(chroma, pillDarkBdr, 20) || IsTooClose(chroma, pillLightFill, 20) || IsTooClose(chroma, pillLightBdr, 20)));
-                if (!bad) break;
-                int nr = chroma.R;
-                int ng = chroma.G;
-                int nb = (chroma.B > 128) ? Math.Max(12, chroma.B - 28) : Math.Min(244, chroma.B + 28);
-                if (nr == 0 && ng == 0) nr = 12;
-                chroma = Color.FromArgb(nr, ng, nb);
-            }
-
-            _chromaKey = chroma;
-            _textColor = text;
+            _isLightBar = AssistSettings.IsLightTaskbar();
+            _surfaceColor = SampleTaskbarSurfaceColor(_isLightBar);
+            _textColor = AssistSettings.ResolveNetTextColor(_isLightBar);
         }
 
         private int MeasureGdiWidth(IntPtr hdc, string s)
@@ -2440,22 +2694,9 @@ namespace iBogyAssist
             if (AssistSettings.ShowHwMonitor && _hwSnap.MemPercent == 0)
                 _hwSnap = HardwareMonitorEngine.Sample();
             RebuildGdiFont(false);
-            Color oldChroma = _chromaKey, oldText = _textColor;
             UpdateThemeColors();
-            if (_chromaKey != oldChroma || _textColor != oldText)
-            {
-                BackColor = _chromaKey;
-                TransparencyKey = _chromaKey;
-                ApplyLayeredColorKey();
-            }
             RebuildColumnsAndSize(true);
-            Invalidate();
-            Update();
-        }
-
-        private void ApplyLayeredColorKey()
-        {
-            try { if (IsHandleCreated) SetLayeredWindowAttributes(Handle, ToColorRef(_chromaKey), 255, LWA_COLORKEY); } catch { }
+            RenderLayeredWindow();
         }
 
         public void SetMonitorActive(bool active)
@@ -2465,14 +2706,10 @@ namespace iBogyAssist
                 if (AssistSettings.ShowHwMonitor) _hwSnap = HardwareMonitorEngine.Sample();
                 RebuildGdiFont(false);
                 UpdateThemeColors();
-                BackColor = _chromaKey;
-                TransparencyKey = _chromaKey;
                 RebuildColumnsAndSize(false);
                 Show();
                 AttachAndPositionOnTaskbar(true);
-                ApplyLayeredColorKey();
-                Invalidate();
-                Update();
+                RenderLayeredWindow();
                 _sw.Restart();
                 _timer.Start();
                 _posTimer.Start();
@@ -2539,7 +2776,6 @@ namespace iBogyAssist
                 if (!alreadyAttached)
                 {
                     SetParent(Handle, trayWnd);
-                    ApplyLayeredColorKey();
                 }
 
                 RECT trayRc;
@@ -2599,11 +2835,8 @@ namespace iBogyAssist
                 uint flags = SWP_NOACTIVATE | (AssistSettings.ShowNetMonitor ? SWP_SHOWWINDOW : 0u);
                 if (force || !alreadyAttached || sizeChanged)
                 {
-                    SetWindowPos(Handle, HWND_TOP, clientX, clientY, targetW + 1, targetH, flags);
                     SetWindowPos(Handle, HWND_TOP, clientX, clientY, targetW, targetH, flags);
-                    ApplyLayeredColorKey();
-                    Invalidate();
-                    Update();
+                    RenderLayeredWindow();
                 }
                 else
                 {
@@ -2643,7 +2876,7 @@ namespace iBogyAssist
                     _downVal = SpeedFormatter.FormatSpeed(dr / dt, AssistSettings.AutoUnit);
 
                     RebuildColumnsAndSize(true);
-                    Invalidate();
+                    RenderLayeredWindow();
 
                     string hwTip = "";
                     if (AssistSettings.ShowHwMonitor)
@@ -2670,15 +2903,10 @@ namespace iBogyAssist
                 if (_themeTick >= 4)
                 {
                     _themeTick = 0;
-                    Color oldChroma = _chromaKey, oldText = _textColor;
+                    Color oldSurf = _surfaceColor, oldText = _textColor;
                     UpdateThemeColors();
-                    if (_chromaKey != oldChroma || _textColor != oldText)
-                    {
-                        BackColor = _chromaKey;
-                        TransparencyKey = _chromaKey;
-                        ApplyLayeredColorKey();
-                        Invalidate();
-                    }
+                    if (_surfaceColor != oldSurf || _textColor != oldText)
+                        RenderLayeredWindow();
                 }
             }
             catch { }
@@ -2850,12 +3078,14 @@ namespace iBogyAssist
 
         private readonly NotifyIcon _tray;
         private readonly ContextMenuStrip _menu;
-        private readonly ToolStripMenuItem _miHeader, _miOpen, _miToggle, _miAutoLang, _miStartup, _miNetMon, _miHwMon, _miHwItemsMenu, _miHwAuto, _miHwCustom, _miHwCpuPct, _miHwCpuTmp, _miHwMemPct, _miHwMemGb, _miHwDiskPct, _miHwGpuPct, _miHwGpuTmp, _miNetLeft, _miNetPill, _miTaskMgr, _miUpdate, _miReport, _miLang, _miExit;
+        private readonly ToolStripMenuItem _miHeader, _miOpen, _miToggle, _miAutoLang, _miStartup, _miNetMon, _miHwMon, _miHwItemsMenu, _miHwAuto, _miHwCustom, _miHwCpuPct, _miHwCpuTmp, _miHwMemPct, _miHwMemGb, _miHwDiskPct, _miHwGpuPct, _miHwGpuTmp, _miNetLeft, _miThemeMenu, _miColorMenu, _miTaskMgr, _miUpdate, _miReport, _miLang, _miExit;
+        private readonly ToolStripMenuItem[] _miThemes;
+        private readonly ToolStripMenuItem[] _miColors;
         private readonly Panel _topAccent, _statusPill, _cardKb, _cardNet, _pnlHwItems, _cardSup, _pnlColorSwatch;
-        private readonly Label _lblBrand, _lblStatus, _lblCardKbTitle, _lblHotkey, _lblTestHint, _lblCardNetTitle, _lblUnit, _lblColor, _lblFontSize, _lblCardSupTitle, _lblIdleNote;
+        private readonly Label _lblBrand, _lblStatus, _lblCardKbTitle, _lblHotkey, _lblTestHint, _lblCardNetTitle, _lblTheme, _lblUnit, _lblColor, _lblFontSize, _lblCardSupTitle, _lblIdleNote;
         private readonly Button _btnUpdate, _btnLang, _btnTry, _btnReport, _btnHide, _btnExit;
-        private readonly ComboBox _cmbHotkey, _cmbHwMode, _cmbUnit, _cmbColor, _cmbFontSize;
-        private readonly CheckBox _chkEnabled, _chkAutoLang, _chkStartup, _chkNetMon, _chkHwMon, _chkHwCpuPct, _chkHwCpuTmp, _chkHwMemPct, _chkHwMemGb, _chkHwDiskPct, _chkHwGpuPct, _chkHwGpuTmp, _chkNetLeft, _chkNetPill;
+        private readonly ComboBox _cmbHotkey, _cmbHwMode, _cmbTheme, _cmbUnit, _cmbColor, _cmbFontSize;
+        private readonly CheckBox _chkEnabled, _chkAutoLang, _chkStartup, _chkNetMon, _chkHwMon, _chkHwCpuPct, _chkHwCpuTmp, _chkHwMemPct, _chkHwMemGb, _chkHwDiskPct, _chkHwGpuPct, _chkHwGpuTmp, _chkNetLeft;
         private readonly TextBox _txtTest;
         private readonly TaskbarNetSpeedForm _netForm;
 
@@ -2877,7 +3107,7 @@ namespace iBogyAssist
         private void ApplyScaledBounds()
         {
             const int baseW = 520;
-            const int baseH = 722;
+            const int baseH = 736;
             Rectangle wa = Screen.FromPoint(Cursor.Position).WorkingArea;
             if (IsHandleCreated) wa = Screen.FromHandle(Handle).WorkingArea;
 
@@ -2913,7 +3143,7 @@ namespace iBogyAssist
             _chkEnabled.SetBounds(S(16), S(130), S(218), S(24));
             _chkAutoLang.SetBounds(S(240), S(130), S(224), S(24));
 
-            _cardNet.SetBounds(S(20), S(256), S(480), S(302));
+            _cardNet.SetBounds(S(20), S(256), S(480), S(308));
             _lblCardNetTitle.SetBounds(S(16), S(12), S(448), S(22));
             _chkNetMon.SetBounds(S(16), S(38), S(448), S(24));
             _chkHwMon.SetBounds(S(16), S(65), S(268), S(24));
@@ -2927,23 +3157,33 @@ namespace iBogyAssist
             _chkHwGpuPct.SetBounds(S(118), S(34), S(106), S(24));
             _chkHwGpuTmp.SetBounds(S(228), S(34), S(106), S(24));
             _chkNetLeft.SetBounds(S(16), S(168), S(448), S(24));
-            _chkNetPill.SetBounds(S(16), S(194), S(448), S(24));
-            _lblUnit.SetBounds(S(16), S(226), S(176), S(24));
-            _cmbUnit.SetBounds(S(200), S(224), S(264), S(26));
-            _lblColor.SetBounds(S(16), S(260), S(74), S(24));
-            _cmbColor.SetBounds(S(92), S(258), S(184), S(26));
-            _pnlColorSwatch.SetBounds(S(282), S(259), S(24), S(24));
-            _lblFontSize.SetBounds(S(314), S(260), S(76), S(24));
-            _cmbFontSize.SetBounds(S(394), S(258), S(70), S(26));
+            _lblTheme.SetBounds(S(16), S(198), S(176), S(24));
+            _cmbTheme.SetBounds(S(200), S(196), S(264), S(26));
+            _lblUnit.SetBounds(S(16), S(232), S(176), S(24));
+            _cmbUnit.SetBounds(S(200), S(230), S(264), S(26));
+            _lblColor.SetBounds(S(16), S(266), S(74), S(24));
+            _cmbColor.SetBounds(S(92), S(264), S(184), S(26));
+            _pnlColorSwatch.SetBounds(S(282), S(265), S(24), S(24));
+            _lblFontSize.SetBounds(S(314), S(266), S(76), S(24));
+            _cmbFontSize.SetBounds(S(394), S(264), S(70), S(26));
 
-            _cardSup.SetBounds(S(20), S(570), S(480), S(82));
-            _lblCardSupTitle.SetBounds(S(16), S(10), S(448), S(20));
-            _chkStartup.SetBounds(S(16), S(32), S(306), S(24));
-            _btnReport.SetBounds(S(330), S(26), S(134), S(34));
-            _lblIdleNote.SetBounds(S(16), S(56), S(306), S(18));
+            _cardSup.SetBounds(S(20), S(576), S(480), S(90));
+            _lblCardSupTitle.SetBounds(S(16), S(8), S(448), S(20));
+            if (AssistSettings.ArabicUi)
+            {
+                _btnReport.SetBounds(S(16), S(36), S(134), S(34));
+                _chkStartup.SetBounds(S(158), S(34), S(306), S(24));
+                _lblIdleNote.SetBounds(S(158), S(60), S(306), S(18));
+            }
+            else
+            {
+                _chkStartup.SetBounds(S(16), S(34), S(306), S(24));
+                _lblIdleNote.SetBounds(S(16), S(60), S(306), S(18));
+                _btnReport.SetBounds(S(330), S(36), S(134), S(34));
+            }
 
-            _btnHide.SetBounds(S(20), S(666), S(320), S(40));
-            _btnExit.SetBounds(S(352), S(666), S(148), S(40));
+            _btnHide.SetBounds(S(20), S(680), S(320), S(40));
+            _btnExit.SetBounds(S(352), S(680), S(148), S(40));
         }
 
         public AssistTrayWindow(bool silentStart, bool isFirstRun)
@@ -3126,9 +3366,27 @@ namespace iBogyAssist
             _chkNetLeft.CheckedChanged += (s, e) => { if (!_syncingUi) { AssistSettings.NetMonitorLeft = _chkNetLeft.Checked; AssistSettings.Save(); if (_netForm != null) _netForm.RepositionOnTaskbar(); SyncCheckStates(); } };
             _cardNet.Controls.Add(_chkNetLeft);
 
-            _chkNetPill = new CheckBox { UseMnemonic = false, Checked = AssistSettings.NetPillTheme, ForeColor = AssistTheme.Text, Font = new Font("Segoe UI", Fp(9.0f)) };
-            _chkNetPill.CheckedChanged += (s, e) => { if (!_syncingUi) { AssistSettings.NetPillTheme = _chkNetPill.Checked; AssistSettings.Save(); RefreshNetAppearanceUi(); SyncCheckStates(); } };
-            _cardNet.Controls.Add(_chkNetPill);
+            _lblTheme = new Label { UseMnemonic = false, TextAlign = ContentAlignment.MiddleLeft, ForeColor = AssistTheme.Muted, Font = new Font("Segoe UI", Fp(9.0f)) };
+            _cardNet.Controls.Add(_lblTheme);
+
+            _cmbTheme = new ComboBox
+            {
+                DropDownStyle = ComboBoxStyle.DropDownList,
+                Font = new Font("Segoe UI", Fp(9.0f))
+            };
+            DpiHelper.StyleDarkComboBox(_cmbTheme, _scale);
+            _cmbTheme.Items.AddRange(new object[] { "Transparent (Native)", "Dark Capsule", "Light Capsule", "iBOGY Orange Capsule", "Frosted Glass", "Cyber Teal Capsule" });
+            _cmbTheme.SelectedIndexChanged += (s, e) =>
+            {
+                if (_syncingUi) return;
+                AssistSettings.NetThemeMode = AssistSettings.IndexToThemeMode(_cmbTheme.SelectedIndex);
+                AssistSettings.Save();
+                RefreshNetAppearanceUi();
+                SyncCheckStates();
+            };
+            _cardNet.Controls.Add(_cmbTheme);
+            _syncingUi = true;
+            try { _cmbTheme.SelectedIndex = AssistSettings.ThemeModeToIndex(AssistSettings.NetThemeMode); } finally { _syncingUi = false; }
 
             _lblUnit = new Label { UseMnemonic = false, TextAlign = ContentAlignment.MiddleLeft, ForeColor = AssistTheme.Muted, Font = new Font("Segoe UI", Fp(9.0f)) };
             _cardNet.Controls.Add(_lblUnit);
@@ -3154,12 +3412,12 @@ namespace iBogyAssist
                 Font = new Font("Segoe UI", Fp(9.0f))
             };
             DpiHelper.StyleDarkComboBox(_cmbColor, _scale);
-            _cmbColor.Items.AddRange(new object[] { "Auto (Match Taskbar)", "White", "Black", "Orange", "Custom..." });
+            _cmbColor.Items.AddRange(new object[] { "Auto (Smart Contrast)", "White", "Black", "iBOGY Orange", "Sky Cyan", "Mint Green", "Warm Gold", "Custom..." });
             _cmbColor.SelectedIndexChanged += (s, e) =>
             {
                 if (_syncingUi) return;
                 int idx = _cmbColor.SelectedIndex;
-                if (idx == 4)
+                if (idx == 7)
                 {
                     if (!PickCustomNetColor())
                     {
@@ -3174,6 +3432,7 @@ namespace iBogyAssist
                     AssistSettings.Save();
                 }
                 RefreshNetAppearanceUi();
+                SyncCheckStates();
             };
             _cardNet.Controls.Add(_cmbColor);
             _syncingUi = true;
@@ -3190,8 +3449,9 @@ namespace iBogyAssist
                 if (PickCustomNetColor())
                 {
                     _syncingUi = true;
-                    try { _cmbColor.SelectedIndex = 4; } finally { _syncingUi = false; }
+                    try { _cmbColor.SelectedIndex = 7; } finally { _syncingUi = false; }
                     RefreshNetAppearanceUi();
+                    SyncCheckStates();
                 }
             };
             _cardNet.Controls.Add(_pnlColorSwatch);
@@ -3296,7 +3556,43 @@ namespace iBogyAssist
             _miHwItemsMenu.DropDownItems.Add(_miHwGpuPct);
             _miHwItemsMenu.DropDownItems.Add(_miHwGpuTmp);
             _miNetLeft = new ToolStripMenuItem("", null, (s, e) => { AssistSettings.NetMonitorLeft = !AssistSettings.NetMonitorLeft; AssistSettings.Save(); if (_netForm != null) _netForm.RepositionOnTaskbar(); SyncCheckStates(); }) { Checked = AssistSettings.NetMonitorLeft };
-            _miNetPill = new ToolStripMenuItem("", null, (s, e) => { AssistSettings.NetPillTheme = !AssistSettings.NetPillTheme; AssistSettings.Save(); RefreshNetAppearanceUi(); SyncCheckStates(); }) { Checked = AssistSettings.NetPillTheme };
+            _miThemeMenu = new ToolStripMenuItem("");
+            _miThemes = new ToolStripMenuItem[6];
+            for (int ti = 0; ti < 6; ti++)
+            {
+                int captured = ti;
+                _miThemes[ti] = new ToolStripMenuItem("", null, (s, e) =>
+                {
+                    AssistSettings.NetThemeMode = AssistSettings.IndexToThemeMode(captured);
+                    AssistSettings.Save();
+                    RefreshNetAppearanceUi();
+                    SyncCheckStates();
+                });
+                _miThemeMenu.DropDownItems.Add(_miThemes[ti]);
+            }
+
+            _miColorMenu = new ToolStripMenuItem("");
+            _miColors = new ToolStripMenuItem[8];
+            for (int ci = 0; ci < 8; ci++)
+            {
+                int captured = ci;
+                _miColors[ci] = new ToolStripMenuItem("", null, (s, e) =>
+                {
+                    if (captured == 7)
+                    {
+                        if (!PickCustomNetColor()) return;
+                    }
+                    else
+                    {
+                        AssistSettings.NetColorMode = AssistSettings.IndexToColorMode(captured);
+                        AssistSettings.Save();
+                    }
+                    RefreshNetAppearanceUi();
+                    SyncCheckStates();
+                });
+                _miColorMenu.DropDownItems.Add(_miColors[ci]);
+            }
+
             _miTaskMgr = new ToolStripMenuItem("", null, (s, e) => { try { Process.Start(new ProcessStartInfo("taskmgr.exe") { UseShellExecute = true }); } catch { } });
             _miStartup = new ToolStripMenuItem("", null, (s, e) => { SetStartupEnabled(!IsStartupEnabled()); SyncCheckStates(); }) { Checked = IsStartupEnabled() };
             _miUpdate = new ToolStripMenuItem("", null, async (s, e) => await CheckForUpdatesAsync(false));
@@ -3314,7 +3610,8 @@ namespace iBogyAssist
             _menu.Items.Add(_miHwMon);
             _menu.Items.Add(_miHwItemsMenu);
             _menu.Items.Add(_miNetLeft);
-            _menu.Items.Add(_miNetPill);
+            _menu.Items.Add(_miThemeMenu);
+            _menu.Items.Add(_miColorMenu);
             _menu.Items.Add(_miTaskMgr);
             _menu.Items.Add(new ToolStripSeparator());
             _menu.Items.Add(_miStartup);
@@ -3666,7 +3963,7 @@ namespace iBogyAssist
             _chkHwGpuPct.RightToLeft = rtl;
             _chkHwGpuTmp.RightToLeft = rtl;
             _chkNetLeft.RightToLeft = rtl;
-            _chkNetPill.RightToLeft = rtl;
+            _lblTheme.RightToLeft = rtl;
             _lblUnit.RightToLeft = rtl;
             _lblColor.RightToLeft = rtl;
             _lblFontSize.RightToLeft = rtl;
@@ -3679,6 +3976,7 @@ namespace iBogyAssist
             _lblHotkey.TextAlign = align;
             _lblTestHint.TextAlign = align;
             _lblCardNetTitle.TextAlign = align;
+            _lblTheme.TextAlign = align;
             _lblUnit.TextAlign = align;
             _lblColor.TextAlign = align;
             _lblFontSize.TextAlign = align;
@@ -3707,7 +4005,7 @@ namespace iBogyAssist
                 _chkHwGpuPct.Text = "كارت %";
                 _chkHwGpuTmp.Text = "حرارة GPU";
                 _chkNetLeft.Text = "الوضع على يسار شريط المهام (مناسب لويندوز 11)";
-                _chkNetPill.Text = "خلفية دائرية خفيفة لمراقب شريط المهام (اختياري)";
+                _lblTheme.Text = "السمة:";
                 _lblUnit.Text = "وحدة السرعة:";
                 _lblColor.Text = "اللون:";
                 _lblFontSize.Text = "الحجم:";
@@ -3734,7 +4032,22 @@ namespace iBogyAssist
                 _miHwGpuPct.Text = "كارت الشاشة (GPU %)";
                 _miHwGpuTmp.Text = "حرارة الكارت (GPU °C)";
                 _miNetLeft.Text = "الوضع على يسار شريط المهام (ويندوز 11)";
-                _miNetPill.Text = "خلفية دائرية خفيفة (اختياري)";
+                _miThemeMenu.Text = "سمة مراقب الشريط";
+                _miThemes[0].Text = "شفاف (مدمج مع الشريط)";
+                _miThemes[1].Text = "كبسولة داكنة";
+                _miThemes[2].Text = "كبسولة فاتحة";
+                _miThemes[3].Text = "كبسولة iBOGY البرتقالية";
+                _miThemes[4].Text = "زجاجي شفاف هادئ";
+                _miThemes[5].Text = "كبسولة تيل عصرية";
+                _miColorMenu.Text = "لون الخط";
+                _miColors[0].Text = "تلقائي (تباين ذكي)";
+                _miColors[1].Text = "أبيض";
+                _miColors[2].Text = "أسود";
+                _miColors[3].Text = "برتقالي iBOGY";
+                _miColors[4].Text = "سماوي";
+                _miColors[5].Text = "أخضر نعناعي";
+                _miColors[6].Text = "ذهبي";
+                _miColors[7].Text = "لون مخصص...";
                 _miTaskMgr.Text = "فتح مدير المهام (Task Manager)";
                 _miStartup.Text = "التشغيل مع الويندوز (موصى به)";
                 _miUpdate.Text = "التحقق من التحديثات...";
@@ -3763,7 +4076,7 @@ namespace iBogyAssist
                 _chkHwGpuPct.Text = "GPU %";
                 _chkHwGpuTmp.Text = "GPU °C";
                 _chkNetLeft.Text = "Place on left side of taskbar (Windows 11)";
-                _chkNetPill.Text = "Soft rounded background capsule (Optional)";
+                _lblTheme.Text = "Theme:";
                 _lblUnit.Text = "Speed Unit:";
                 _lblColor.Text = "Color:";
                 _lblFontSize.Text = "Font Size:";
@@ -3790,7 +4103,22 @@ namespace iBogyAssist
                 _miHwGpuPct.Text = "GPU Usage (%)";
                 _miHwGpuTmp.Text = "GPU Temp (°C)";
                 _miNetLeft.Text = "Place on left side of taskbar (Win 11)";
-                _miNetPill.Text = "Soft background capsule (Optional)";
+                _miThemeMenu.Text = "Taskbar Theme";
+                _miThemes[0].Text = "Transparent (Native)";
+                _miThemes[1].Text = "Dark Capsule";
+                _miThemes[2].Text = "Light Capsule";
+                _miThemes[3].Text = "iBOGY Orange Capsule";
+                _miThemes[4].Text = "Frosted Glass";
+                _miThemes[5].Text = "Cyber Teal Capsule";
+                _miColorMenu.Text = "Text Color";
+                _miColors[0].Text = "Auto (Smart Contrast)";
+                _miColors[1].Text = "White";
+                _miColors[2].Text = "Black";
+                _miColors[3].Text = "iBOGY Orange";
+                _miColors[4].Text = "Sky Cyan";
+                _miColors[5].Text = "Mint Green";
+                _miColors[6].Text = "Warm Gold";
+                _miColors[7].Text = "Custom...";
                 _miTaskMgr.Text = "Open Task Manager";
                 _miStartup.Text = "Start with Windows (Recommended)";
                 _miUpdate.Text = "Check for Updates...";
@@ -3808,6 +4136,12 @@ namespace iBogyAssist
                 else _cmbHwMode.Items.AddRange(new object[] { "Auto (Default)", "Custom (Manual)" });
                 _cmbHwMode.SelectedIndex = hwModeIdx;
 
+                int themeIdx = AssistSettings.ThemeModeToIndex(AssistSettings.NetThemeMode);
+                _cmbTheme.Items.Clear();
+                if (ar) _cmbTheme.Items.AddRange(new object[] { "شفاف (مدمج مع الشريط)", "كبسولة داكنة", "كبسولة فاتحة", "كبسولة iBOGY البرتقالية", "زجاجي شفاف هادئ", "كبسولة تيل عصرية" });
+                else _cmbTheme.Items.AddRange(new object[] { "Transparent (Native)", "Dark Capsule", "Light Capsule", "iBOGY Orange Capsule", "Frosted Glass", "Cyber Teal Capsule" });
+                _cmbTheme.SelectedIndex = Math.Max(0, Math.Min(5, themeIdx));
+
                 int unitIdx = _cmbUnit.SelectedIndex < 0 ? (AssistSettings.AutoUnit ? 1 : 0) : _cmbUnit.SelectedIndex;
                 _cmbUnit.Items.Clear();
                 if (ar) _cmbUnit.Items.AddRange(new object[] { "ثابت (KB/s)", "تلقائي (KB/s - MB/s)" });
@@ -3816,9 +4150,9 @@ namespace iBogyAssist
 
                 int colIdx = AssistSettings.ColorModeToIndex(AssistSettings.NetColorMode);
                 _cmbColor.Items.Clear();
-                if (ar) _cmbColor.Items.AddRange(new object[] { "تلقائي (حسب الخلفية)", "أبيض", "أسود", "برتقالي", "لون مخصص..." });
-                else _cmbColor.Items.AddRange(new object[] { "Auto (Match Taskbar)", "White", "Black", "Orange", "Custom..." });
-                _cmbColor.SelectedIndex = Math.Max(0, Math.Min(4, colIdx));
+                if (ar) _cmbColor.Items.AddRange(new object[] { "تلقائي (تباين ذكي)", "أبيض", "أسود", "برتقالي iBOGY", "سماوي", "أخضر نعناعي", "ذهبي", "لون مخصص..." });
+                else _cmbColor.Items.AddRange(new object[] { "Auto (Smart Contrast)", "White", "Black", "iBOGY Orange", "Sky Cyan", "Mint Green", "Warm Gold", "Custom..." });
+                _cmbColor.SelectedIndex = Math.Max(0, Math.Min(7, colIdx));
                 _pnlColorSwatch.BackColor = AssistSettings.ResolveNetTextColor(AssistSettings.IsLightTaskbar());
             }
             finally { _syncingUi = false; }
@@ -3830,6 +4164,7 @@ namespace iBogyAssist
                 _lblCardNetTitle.TextAlign = ContentAlignment.MiddleRight;
                 _lblCardSupTitle.TextAlign = ContentAlignment.MiddleRight;
                 _lblHotkey.TextAlign = ContentAlignment.MiddleRight;
+                _lblTheme.TextAlign = ContentAlignment.MiddleRight;
                 _lblUnit.TextAlign = ContentAlignment.MiddleRight;
             }
             UpdateStatusUi();
@@ -3839,7 +4174,7 @@ namespace iBogyAssist
 
         private void EnsureComboBoxesVisible()
         {
-            ComboBox[] cmbs = new ComboBox[] { _cmbHotkey, _cmbHwMode, _cmbUnit, _cmbColor, _cmbFontSize };
+            ComboBox[] cmbs = new ComboBox[] { _cmbHotkey, _cmbHwMode, _cmbTheme, _cmbUnit, _cmbColor, _cmbFontSize };
             for (int i = 0; i < cmbs.Length; i++)
             {
                 if (cmbs[i] == null) continue;
@@ -3940,7 +4275,12 @@ namespace iBogyAssist
                 _chkHwGpuTmp.Checked = gTmp; _miHwGpuTmp.Checked = gTmp;
 
                 _chkNetLeft.Checked = AssistSettings.NetMonitorLeft; _miNetLeft.Checked = AssistSettings.NetMonitorLeft;
-                _chkNetPill.Checked = AssistSettings.NetPillTheme; _miNetPill.Checked = AssistSettings.NetPillTheme;
+                int tIdx = AssistSettings.ThemeModeToIndex(AssistSettings.NetThemeMode);
+                if (_cmbTheme.SelectedIndex != tIdx) _cmbTheme.SelectedIndex = tIdx;
+                for (int ti = 0; ti < _miThemes.Length; ti++) _miThemes[ti].Checked = (ti == tIdx);
+                int cIdx = AssistSettings.ColorModeToIndex(AssistSettings.NetColorMode);
+                if (_cmbColor.SelectedIndex != cIdx) _cmbColor.SelectedIndex = cIdx;
+                for (int ci = 0; ci < _miColors.Length; ci++) _miColors[ci].Checked = (ci == cIdx);
                 _chkStartup.Checked = st; _miStartup.Checked = st;
             }
             finally { _syncingUi = false; }
@@ -4089,6 +4429,7 @@ namespace iBogyAssist
                     int ih = Math.Max(18, S(20));
                     _cmbHotkey.ItemHeight = ih;
                     _cmbHwMode.ItemHeight = ih;
+                    _cmbTheme.ItemHeight = ih;
                     _cmbUnit.ItemHeight = ih;
                     _cmbColor.ItemHeight = ih;
                     _cmbFontSize.ItemHeight = ih;
@@ -4675,6 +5016,26 @@ namespace iBogyAssist
             if (AssistDiagnostics.IsVersionNewer("v4.1.6", "4.2.1") || !AssistDiagnostics.IsVersionNewer("v4.2.1", "4.1.6") || AssistDiagnostics.IsVersionNewer("v4.2.1", "4.2.1"))
             { Console.WriteLine("FAIL [anti_downgrade]"); failed++; }
             else Console.WriteLine("PASS [anti_downgrade]: v4.1.6 is NOT newer than 4.2.1");
+
+            // 6 Themes & 8 Color modes round-trip + contrast check
+            bool tcOk = true;
+            for (int ti = 0; ti < 6; ti++)
+                if (AssistSettings.ThemeModeToIndex(AssistSettings.IndexToThemeMode(ti)) != ti) tcOk = false;
+            for (int ci = 0; ci < 8; ci++)
+                if (AssistSettings.ColorModeToIndex(AssistSettings.IndexToColorMode(ci)) != ci) tcOk = false;
+            AssistSettings.NetColorMode = "auto";
+            AssistSettings.NetThemeMode = "light_pill";
+            if (AssistSettings.ResolveNetTextColor(false).R > 60) tcOk = false;
+            AssistSettings.NetThemeMode = "dark_pill";
+            if (AssistSettings.ResolveNetTextColor(true).R < 200) tcOk = false;
+            AssistSettings.NetColorMode = "cyan";
+            if (AssistSettings.ResolveNetTextColor(false) != Color.FromArgb(56, 189, 248)) tcOk = false;
+            AssistSettings.NetColorMode = "green";
+            if (AssistSettings.ResolveNetTextColor(false) != Color.FromArgb(74, 222, 128)) tcOk = false;
+            AssistSettings.NetColorMode = "gold";
+            if (AssistSettings.ResolveNetTextColor(false) != Color.FromArgb(250, 204, 21)) tcOk = false;
+            if (!tcOk) { Console.WriteLine("FAIL [themes_colors]"); failed++; }
+            else Console.WriteLine("PASS [themes_colors]: 6 themes & 8 colors verified with smart contrast");
 
             return failed == 0 ? 0 : 1;
         }

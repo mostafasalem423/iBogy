@@ -64,7 +64,7 @@
             "name": "لماذا يفصل الموبايل ويتصل باستمرار على كابل USB في نسخ الويندوز المعدّلة؟",
             "acceptedAnswer": {
               "@type": "Answer",
-              "text": "لأن النسخ الخفيفة غالباً ما تعطّل خدمات PlugPlay و DeviceInstall و DsmSvc و ShellHWDetection و WudfSvc وتفعّل وضع توفير الطاقة لمنافذ USB. زر إصلاح فصل الموبايل بالكابل في iBOGY يصلح الخدمات الخمس ويوقف نوم المنافذ بضغطة واحدة."
+              "text": "لأن النسخ الخفيفة غالباً ما تعطّل خدمات PlugPlay و DeviceInstall و DsmSvc و ShellHWDetection و WudfSvc وتفعّل وضع توفير الطاقة لمنافذ USB. زر إصلاح فصل الموبايل بالكابل في iBOGY يصلح 16 خدمة حيوية لـ <bdi>USB / PnP / Apple</bdi> ويوقف نوم المنافذ بضغطة واحدة (مع <bdi>Fix MTP</bdi> وزر تابلت المدرسة)."
             }
           },
           {
@@ -115,7 +115,7 @@
         حل مشكلة فصل الموبايل على الكابل في النسخ المعدّلة، وتعطيل توقيع التعريفات بدون ظهور علامة <bdi>Test Mode</bdi>.
       </p>
       <div class="cta-row">
-        <a class="btn btn-green" href="https://github.com/mostafasalem423/iBogy/releases/latest/download/iBogy.exe">تحميل <bdi>iBogy.exe</bdi> (<bdi>v4.2.1</bdi>)</a>
+        <a class="btn btn-green" href="https://github.com/mostafasalem423/iBogy/releases/latest/download/iBogy.exe">تحميل <bdi>iBogy.exe</bdi> (<bdi>v4.2.2</bdi>)</a>
         <a class="btn btn-slate" href="#tab2-preview">شاهد واجهة التبويب الثالث &darr;</a>
       </div>
     </section>
@@ -123,7 +123,7 @@
     <section id="tab2-preview">
       <div class="shots-grid" style="grid-template-columns:minmax(0,780px); justify-content:center;">
         <figure class="shot-card">
-          <button type="button" class="shot-trigger" data-lightbox-src="../assets/shots/tab2-mobile-ar.png" data-lightbox-cap="التبويب الثالث — فنيين صيانة الموبايل، توقيع التعريفات وإصلاح فصل الكابل (v4.2.1)">
+          <button type="button" class="shot-trigger" data-lightbox-src="../assets/shots/tab2-mobile-ar.png" data-lightbox-cap="التبويب الثالث — فنيين صيانة الموبايل، توقيع التعريفات وإصلاح فصل الكابل (v4.2.2)">
             <img src="../assets/shots/tab2-mobile-ar.png" alt="واجهة قسم فنيين صيانة الموبايل وتعريفات السوفت وير بالعربية في iBOGY" width="1036" height="795" />
             <span class="shot-zoom-hint">اضغط للتكبير</span>
           </button>
@@ -230,7 +230,7 @@
           <h3>إصلاح فصل الموبايل أثناء التوصيل بالكابل</h3>
           <p>يحل مشكلة تكرار صوت التوصيل والفصل أثناء تبديل أوضاع <bdi>MTK Preloader &rarr; BROM</bdi> و <bdi>Qualcomm 9008</bdi> و <bdi>iPhone DFU</bdi>:</p>
           <ul>
-            <li>إصلاح الخدمات الخمس الأساسية لمنافذ <bdi>USB</bdi>: <bdi><code>PlugPlay</code></bdi>، <bdi><code>DeviceInstall</code></bdi>، <bdi><code>DsmSvc</code></bdi>، <bdi><code>ShellHWDetection</code></bdi>، و <bdi><code>WudfSvc</code></bdi>.</li>
+            <li>إصلاح 16 خدمة أساسية لمنافذ <bdi>USB / PnP / Apple</bdi> (<bdi><code>PlugPlay</code></bdi>، <bdi><code>DeviceInstall</code></bdi>، <bdi><code>DsmSvc</code></bdi>، <bdi><code>WudfSvc</code></bdi>، <bdi><code>WinUSB</code></bdi>، <bdi><code>UsbDk</code></bdi>، <bdi><code>Apple Mobile Device Service</code></bdi>، إلخ) مع <strong><bdi>Fix MTP</bdi></strong> وتجهيز <strong>تابلت المدرسة</strong>.</li>
             <li>إيقاف وضع توفير الطاقة ونوم منافذ <bdi>USB</bdi> تلقائياً.</li>
             <li>أداة <strong>فك تعليقة منفذ الموبايل</strong> لإعادة تنشيط المنافذ المعلّقة فوراً.</li>
           </ul>
