@@ -5158,6 +5158,12 @@ namespace iBogyAssist
                 WaitForPidExit(waitPid);
                 CleanupTempExe(cleanupTemp);
             }
+            try
+            {
+                string staleOld = Path.Combine(Path.GetDirectoryName(Application.ExecutablePath) ?? "", "iBogyAssist.exe.old");
+                if (File.Exists(staleOld)) CleanupTempExe(staleOld);
+            }
+            catch { }
 
             // Always relocate to fixed canonical path (C:\iBogy\iBogyAssist\iBogyAssist.exe) so USB/Desktop runs share settings & startup!
             if (!noRelocate && TryRelocateToCanonical(args, enableAutostart))
@@ -5168,7 +5174,7 @@ namespace iBogyAssist
             if (enableAutostart) AssistTrayWindow.SetStartupEnabled(true);
 
             bool createdNew = false;
-            int tries = !string.IsNullOrWhiteSpace(cleanupTemp) ? 16 : 1;
+            int tries = (noRelocate || !string.IsNullOrWhiteSpace(cleanupTemp)) ? 16 : 2;
             for (int t = 0; t < tries; t++)
             {
                 bool isNew = false;
@@ -5198,6 +5204,8 @@ namespace iBogyAssist
                 try { if (exitEvt != null) exitEvt.Dispose(); } catch { }
                 return 0;
             }
+
+            try { if (exitEvt != null) exitEvt.Reset(); } catch { }
 
             RegisteredWaitHandle rwh = null;
             RegisteredWaitHandle rwhExit = null;
@@ -5252,10 +5260,14 @@ namespace iBogyAssist
                         try
                         {
                             if (!timedOut && mainWin != null && !mainWin.IsDisposed && mainWin.IsHandleCreated)
-                                mainWin.BeginInvoke(new Action(() => Application.Exit()));
+                                mainWin.BeginInvoke(new Action(() =>
+                                {
+                                    ReleaseSingleInstanceMutex();
+                                    Application.Exit();
+                                }));
                         }
                         catch { }
-                    }, null, -1, false);
+                    }, null, -1, true);
                 }
                 Application.Run(mainWin);
                 return 0;
