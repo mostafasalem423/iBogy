@@ -25,7 +25,7 @@ namespace iBogy
         private Label _lblSummary, _lblTabTip;
         private Button _btnTabRemoved, _btnTabActive, _btnTabAll;
         private Panel _listPanel;
-        private Button _btnCleanDangerous, _btnRestoreAll, _btnRefresh, _btnClose;
+        private Button _btnCleanDangerous, _btnRestoreAll, _btnAddFolder, _btnRefresh, _btnClose;
         private List<SystemTasks.DefenderExclusionRecord> _items = new List<SystemTasks.DefenderExclusionRecord>();
         private int _activeFilter = 0; // 0 = Saved Removed Archive (Restore After Full Scan), 1 = Active Now, 2 = All
         private bool _initializedTab = false;
@@ -64,6 +64,7 @@ namespace iBogy
 
             Text = _ar ? "إدارة واسترجاع الاستثناءات المحذوفة والمفعّلة" : "Windows Defender Exclusions & Saved Removed Archive";
             ClientSize = new Size(formW, formH);
+            AutoScaleMode = AutoScaleMode.None;
             StartPosition = FormStartPosition.CenterParent;
             FormBorderStyle = FormBorderStyle.FixedDialog;
             MaximizeBox = false;
@@ -172,26 +173,49 @@ namespace iBogy
 
             // ---- Bottom Action Bar ----
             int btnY = 552;
-            int wClean = 204, wRest = 266, wRef = 114, wCls = 104;
+            int wClean = 172, wRest = 216, wAdd = 162, wRef = 110, wCls = 96;
             if (_ar)
             {
-                _btnRestoreAll     = MakeBtn("استرجاع البرامج والألعاب المحذوفة", formW - 16 - wRest, btnY, wRest, 34, _cGreen, 8.6f);
-                _btnCleanDangerous = MakeBtn("حذف الاستثناءات الضارة فقط",       formW - 16 - wRest - 10 - wClean, btnY, wClean, 34, _cDanger, 8.5f);
-                _btnRefresh        = MakeBtn("تحديث القائمة",                     formW - 16 - wRest - 10 - wClean - 10 - wRef, btnY, wRef, 34, _cSlate, 8.5f);
-                _btnClose          = MakeBtn("إغلاق",                             16, btnY, wCls, 34, _cOrange, 9.0f);
+                _btnRestoreAll     = MakeBtn("استرجاع المحذوفة", formW - 16 - wRest, btnY, wRest, 34, _cGreen, 8.4f);
+                _btnAddFolder      = MakeBtn("إضافة مجلد آمن...", formW - 16 - wRest - 8 - wAdd, btnY, wAdd, 34, Color.FromArgb(0, 128, 136), 8.4f);
+                _btnCleanDangerous = MakeBtn("حذف الضارة فقط", formW - 16 - wRest - 8 - wAdd - 8 - wClean, btnY, wClean, 34, _cDanger, 8.4f);
+                _btnRefresh        = MakeBtn("تحديث القائمة", formW - 16 - wRest - 8 - wAdd - 8 - wClean - 8 - wRef, btnY, wRef, 34, _cSlate, 8.4f);
+                _btnClose          = MakeBtn("إغلاق", 16, btnY, wCls, 34, _cOrange, 9.0f);
             }
             else
             {
-                _btnRestoreAll     = MakeBtn("Restore Removed Apps / Games", 16, btnY, wRest, 34, _cGreen, 8.6f);
-                _btnCleanDangerous = MakeBtn("Clean Dangerous Only",         16 + wRest + 10, btnY, wClean, 34, _cDanger, 8.6f);
-                _btnRefresh        = MakeBtn("Refresh List",                 16 + wRest + 10 + wClean + 10, btnY, wRef, 34, _cSlate, 8.5f);
-                _btnClose          = MakeBtn("Close",                        formW - 16 - wCls, btnY, wCls, 34, _cOrange, 9.0f);
+                _btnRestoreAll     = MakeBtn("Restore Removed", 16, btnY, wRest, 34, _cGreen, 8.4f);
+                _btnAddFolder      = MakeBtn("Add Safe Folder...", 16 + wRest + 8, btnY, wAdd, 34, Color.FromArgb(0, 128, 136), 8.4f);
+                _btnCleanDangerous = MakeBtn("Clean Dangerous", 16 + wRest + 8 + wAdd + 8, btnY, wClean, 34, _cDanger, 8.4f);
+                _btnRefresh        = MakeBtn("Refresh List", 16 + wRest + 8 + wAdd + 8 + wClean + 8, btnY, wRef, 34, _cSlate, 8.4f);
+                _btnClose          = MakeBtn("Close", formW - 16 - wCls, btnY, wCls, 34, _cOrange, 9.0f);
             }
 
             Controls.Add(_btnRestoreAll);
+            Controls.Add(_btnAddFolder);
             Controls.Add(_btnCleanDangerous);
             Controls.Add(_btnRefresh);
             Controls.Add(_btnClose);
+
+            _btnAddFolder.Click += async (s, e) =>
+            {
+                if (_busy) return;
+                using (FolderBrowserDialog fbd = new FolderBrowserDialog())
+                {
+                    fbd.Description = _ar ? "اختر مجلد برنامج أو لعبة موثوقة لإضافته كاستثناء آمن" : "Select a trusted app or game folder to add as a safe Defender exclusion";
+                    if (fbd.ShowDialog(this) != DialogResult.OK || string.IsNullOrWhiteSpace(fbd.SelectedPath)) return;
+                    SetBusy(true);
+                    try
+                    {
+                        Tuple<bool, string> addRes = await Task.Run(() => SystemTasks.AddCustomSafeFolderExclusionAsync(fbd.SelectedPath, _logger));
+                        if (!IsAlive()) return;
+                        if (addRes == null || !addRes.Item1) ShowWarn(_ar ? ("تعذّر إضافة المجلد للاستثناءات: " + (addRes != null ? addRes.Item2 : "")) : ("Could not add folder exclusion: " + (addRes != null ? addRes.Item2 : "")));
+                        await ReloadListAsync();
+                    }
+                    catch (Exception ex) { if (IsAlive()) ShowWarn(ex.Message); }
+                    finally { if (IsAlive()) SetBusy(false); }
+                }
+            };
 
             _btnRefresh.Click += async (s, e) => { try { await ReloadListAsync(); } catch (Exception ex) { ShowWarn(ex.Message); } };
             _btnRestoreAll.Click += async (s, e) => { try { await RestoreAllAsync(); } catch (Exception ex) { ShowWarn(ex.Message); } };
@@ -323,7 +347,7 @@ namespace iBogy
             _btnRestoreAll.BackColor = _btnRestoreAll.Enabled ? _cGreen : _cSlate;
             _btnCleanDangerous.Enabled = !busy && HasActiveDangerousItems();
             _btnCleanDangerous.BackColor = _btnCleanDangerous.Enabled ? _cDanger : _cSlate;
-            _btnRefresh.Enabled = !busy;
+            _btnRefresh.Enabled = !busy; if (_btnAddFolder != null) _btnAddFolder.Enabled = !busy;
             _btnClose.Enabled = !busy;
             _btnTabRemoved.Enabled = !busy;
             _btnTabActive.Enabled = !busy;
@@ -607,6 +631,7 @@ namespace iBogy
                             if (!ok) ShowWarn(_ar ? "تعذّر حذف هذا الاستثناء (قد يكون محمياً بسياسة النظام)." : "Could not remove this exclusion (may be locked by system policy).");
                         }
                         _items = await Task.Run(() => SystemTasks.GetCombinedDefenderExclusionsViewAsync());
+                        if (!IsAlive()) return;
                         RenderItems();
                     }
                     catch (Exception ex) { ShowWarn(ex.Message); }

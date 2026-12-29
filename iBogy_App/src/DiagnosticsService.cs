@@ -619,9 +619,27 @@ namespace iBogy
 
                 try
                 {
-                    ProcResult pr = await NativeHelpers.RunProcessAsync("powercfg.exe", "/getactivescheme", 10, null, null, true);
-                    if (pr.ExitCode == 0 && !string.IsNullOrWhiteSpace(pr.StdOut))
-                        powerText = Regex.Replace(pr.StdOut, @"\s+", " ").Trim();
+                    object schemeObj = NativeHelpers.GetRegValue(@"HKLM:\SYSTEM\CurrentControlSet\Control\Power\User\PowerSchemes", "ActivePowerScheme");
+                    string guid = Convert.ToString(schemeObj ?? "").Trim().ToLowerInvariant();
+                    if (!string.IsNullOrEmpty(guid))
+                    {
+                        string sName = "";
+                        if (guid == "381b4222-f694-41f0-9685-ff5bb260df2e") sName = "Balanced";
+                        else if (guid == "8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c") sName = "High performance";
+                        else if (guid == "a1841308-3541-4fab-bc81-f71556f20b4a") sName = "Power saver";
+                        else if (guid == "e9a42b02-d5df-448d-aa00-03f14749eb61") sName = "Ultimate Performance";
+                        else
+                        {
+                            object fnObj = NativeHelpers.GetRegValue(@"HKLM:\SYSTEM\CurrentControlSet\Control\Power\User\PowerSchemes\" + guid, "FriendlyName");
+                            string fn = Convert.ToString(fnObj ?? "").Trim();
+                            if (!string.IsNullOrEmpty(fn))
+                            {
+                                int comma = fn.LastIndexOf(',');
+                                sName = comma >= 0 ? fn.Substring(comma + 1).Trim() : fn;
+                            }
+                        }
+                        powerText = string.IsNullOrEmpty(sName) ? ("GUID: " + guid) : ("GUID: " + guid + " (" + sName + ")");
+                    }
                 }
                 catch { }
 
@@ -671,13 +689,7 @@ namespace iBogy
                 string wgInfo = "Missing (LTSC / App Installer not installed)";
                 if (sp.HasWinget)
                 {
-                    try
-                    {
-                        ProcResult wv = await NativeHelpers.RunProcessAsync(wgPath, "--version", 10, null, null, true);
-                        string first = (wv.StdOut ?? "").Trim().Split('\n')[0].Trim();
-                        wgInfo = string.IsNullOrEmpty(first) ? ("Present (" + wgPath + ")") : ("Present (" + first + ")");
-                    }
-                    catch { wgInfo = "Present"; }
+                    wgInfo = "Present (" + wgPath + ")";
                 }
 
                 string tamperInfo = "N/A";

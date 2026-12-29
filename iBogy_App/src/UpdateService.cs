@@ -341,6 +341,16 @@ namespace iBogy
             Action<int, string, string> onProgress,
             AppLogger logger)
         {
+            return DownloadAndApplySelfUpdateAsync(info, currentExePath, onProgress, logger, System.Threading.CancellationToken.None);
+        }
+
+        public static Task<Tuple<bool, string>> DownloadAndApplySelfUpdateAsync(
+            UpdateCheckResult info,
+            string currentExePath,
+            Action<int, string, string> onProgress,
+            AppLogger logger,
+            System.Threading.CancellationToken cancelToken)
+        {
             return Task.Run(() =>
             {
                 string destPath = "";
@@ -354,17 +364,11 @@ namespace iBogy
                         : "";
                     if (string.IsNullOrWhiteSpace(targetDir) || !IsDirectoryWritable(targetDir))
                     {
-                        targetDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Downloads");
-                        if (!Directory.Exists(targetDir)) Directory.CreateDirectory(targetDir);
+                        targetDir = Path.GetTempPath();
                     }
 
                     string safeTag = Regex.Replace(info.LatestTag ?? "latest", @"[^A-Za-z0-9\.\-_]", "_");
-                    destPath = Path.Combine(targetDir, "iBogy_" + safeTag + ".exe");
-                    if (!string.IsNullOrWhiteSpace(currentExePath)
-                        && string.Equals(Path.GetFullPath(destPath), Path.GetFullPath(currentExePath), StringComparison.OrdinalIgnoreCase))
-                    {
-                        destPath = Path.Combine(targetDir, "iBogy_" + safeTag + "_new.exe");
-                    }
+                    destPath = Path.Combine(targetDir, "iBogy_update_" + safeTag + ".exe");
                     string partPath = destPath + ".download";
 
                     NativeHelpers.EnableModernTls();
@@ -393,6 +397,12 @@ namespace iBogy
                             int lastPct = 5;
                             while ((read = net.Read(buf, 0, buf.Length)) > 0)
                             {
+                                if (cancelToken.IsCancellationRequested)
+                                {
+                                    try { fs.Close(); } catch { }
+                                    try { if (File.Exists(partPath)) File.Delete(partPath); } catch { }
+                                    return Tuple.Create(false, "Cancelled");
+                                }
                                 fs.Write(buf, 0, read);
                                 downloaded += read;
                                 if (totalBytes > 0)
@@ -415,7 +425,6 @@ namespace iBogy
                     if (onProgress != null)
                         onProgress(84, "Verifying downloaded executable & SHA-256 checksum...", "جاري التحقق من سلامة الملف وبصمة SHA-256...");
 
-                    // 1) Basic binary sanity: size >= 200 KB & valid PE 'MZ' header
                     FileInfo fi = new FileInfo(partPath);
                     if (!fi.Exists || fi.Length < 200 * 1024)
                     {
@@ -434,7 +443,6 @@ namespace iBogy
                         return Tuple.Create(false, "Downloaded file is not a valid Windows executable.");
                     }
 
-                    // 2) Official SHA-256 verification against release iBogy.exe.sha256
                     string expectedSha = TryDownloadExpectedSha256(info.Sha256DownloadUrl);
                     string actualSha = ComputeSha256Hex(partPath);
                     if (!string.IsNullOrEmpty(expectedSha))
@@ -458,7 +466,7 @@ namespace iBogy
                     File.Move(partPath, destPath);
 
                     if (onProgress != null)
-                        onProgress(100, "Update verified and ready to launch!", "التحديث جاهز ومفحوص — جاهز للتشغيل الآن!");
+                        onProgress(100, "Update verified and ready to install!", "التحديث جاهز ومفحوص — جاري التثبيت...");
 
                     if (logger != null)
                         logger.Ok("Verified update saved cleanly to: " + destPath);
@@ -475,6 +483,87 @@ namespace iBogy
                     return Tuple.Create(false, ex.Message);
                 }
             });
+        }
+
+        /// <summary>
+        /// Pure C# seamless update handoff (zero batch/PowerShell scripts):
+        /// On NTFS, atomically renames the running EXE to .old, moves the verified EXE to iBogy.exe,
+        /// releases the single-instance mutex, launches the new version with --wait-pid + --cleanup-old.
+        /// On FAT32/locked volumes, falls back to launching the verified helper EXE with --apply-update.
+        /// </summary>
+        public static bool LaunchVerifiedUpdateAndCleanupOld(
+            string verifiedDownloadPath,
+            string currentExePath,
+            string currentVersion,
+            out string errorMessage)
+        {
+            errorMessage = "";
+            try
+            {
+                if (string.IsNullOrWhiteSpace(verifiedDownloadPath) || !File.Exists(verifiedDownloadPath))
+                {
+                    errorMessage = "Verified update file not found.";
+                    return false;
+                }
+
+                string fullCurrent = Path.GetFullPath(currentExePath);
+                string curDir = Path.GetDirectoryName(fullCurrent);
+                int myPid = Process.GetCurrentProcess().Id;
+
+                if (string.IsNullOrWhiteSpace(curDir) || !IsDirectoryWritable(curDir))
+                {
+                    // Read-only folder: just launch the verified EXE directly
+                    Program.ReleaseSingleInstanceMutex();
+                    Process.Start(new ProcessStartInfo(verifiedDownloadPath,
+                        string.Format("--wait-pid {0} --updated-from \"{1}\"", myPid, currentVersion ?? ""))
+                    { UseShellExecute = true, WorkingDirectory = Path.GetDirectoryName(verifiedDownloadPath) });
+                    return true;
+                }
+
+                string curFileName = Path.GetFileName(fullCurrent);
+                string finalExePath = Path.Combine(curDir,
+                    Regex.IsMatch(curFileName, @"^iBogy.*\.exe$", RegexOptions.IgnoreCase) ? "iBogy.exe" : curFileName);
+                string oldTrashPath = fullCurrent + ".old";
+
+                try
+                {
+                    if (File.Exists(oldTrashPath)) { try { File.Delete(oldTrashPath); } catch { } }
+                    // NTFS allows renaming a currently running executable!
+                    File.Move(fullCurrent, oldTrashPath);
+                    if (File.Exists(finalExePath) && !string.Equals(finalExePath, fullCurrent, StringComparison.OrdinalIgnoreCase))
+                    {
+                        try { File.Delete(finalExePath); } catch { }
+                    }
+                    File.Move(verifiedDownloadPath, finalExePath);
+
+                    Program.ReleaseSingleInstanceMutex();
+                    string launchArgs = string.Format("--wait-pid {0} --cleanup-old \"{1}\" --updated-from \"{2}\"",
+                        myPid, oldTrashPath, currentVersion ?? "");
+                    Process.Start(new ProcessStartInfo(finalExePath, launchArgs)
+                    { UseShellExecute = true, WorkingDirectory = curDir });
+                    return true;
+                }
+                catch
+                {
+                    // Restore current file if final move failed
+                    try { if (!File.Exists(fullCurrent) && File.Exists(oldTrashPath)) File.Move(oldTrashPath, fullCurrent); } catch { }
+
+                    // FAT32 / removable USB fallback: pure-C# helper --apply-update handoff (same proven pattern as iBogyAssist)
+                    Program.ReleaseSingleInstanceMutex();
+                    string helperArgs = string.Format("--apply-update \"{0}\" --wait-pid {1} --updated-from \"{2}\"",
+                        finalExePath, myPid, currentVersion ?? "");
+                    if (!string.Equals(finalExePath, fullCurrent, StringComparison.OrdinalIgnoreCase))
+                        helperArgs += string.Format(" --cleanup-old \"{0}\"", fullCurrent);
+                    Process.Start(new ProcessStartInfo(verifiedDownloadPath, helperArgs)
+                    { UseShellExecute = true, WorkingDirectory = Path.GetDirectoryName(verifiedDownloadPath) });
+                    return true;
+                }
+            }
+            catch (Exception ex)
+            {
+                errorMessage = ex.Message;
+                return false;
+            }
         }
     }
 }

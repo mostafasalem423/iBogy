@@ -337,6 +337,7 @@ namespace iBogy
                 };
                 updateLabel();
 
+                bool preparingReboot = false;
                 tmr.Tick += (s, e) =>
                 {
                     secondsLeft--;
@@ -351,9 +352,41 @@ namespace iBogy
                         updateLabel();
                     }
                 };
-                btnStop.Click += (s, e) => { tmr.Stop(); proceedToShutdown = false; cd.Close(); };
-                btnNow.Click += (s, e) => { tmr.Stop(); proceedToShutdown = true; cd.Close(); };
-                cd.FormClosing += (s, e) => { tmr.Stop(); };
+                btnStop.Click += (s, e) => { if (preparingReboot) return; tmr.Stop(); proceedToShutdown = false; cd.Close(); };
+                btnNow.Click += (s, e) => { if (preparingReboot) return; tmr.Stop(); proceedToShutdown = true; cd.Close(); };
+                cd.FormClosing += (s, e) =>
+                {
+                    tmr.Stop();
+                    if (proceedToShutdown && !preparingReboot && (beforeRestartAction != null || advancedF7Menu))
+                    {
+                        e.Cancel = true;
+                        preparingReboot = true;
+                        btnStop.Enabled = false;
+                        btnNow.Enabled = false;
+                        lblTimer.Text = ar ? "جاري تجهيز قائمة الإقلاع المتقدم (WinRE)..." : "Preparing Windows Recovery menu (WinRE)...";
+                        lblSub.Text = ar ? "يرجى الانتظار لحظات — سيتم إعادة التشغيل تلقائياً." : "Please wait a moment — PC will restart automatically.";
+                        System.Threading.Tasks.Task.Run(async () =>
+                        {
+                            if (beforeRestartAction != null) { try { await beforeRestartAction(); } catch { } }
+                            if (advancedF7Menu)
+                            {
+                                string reExe = NativeHelpers.ResolveSystemTool("reagentc.exe");
+                                try
+                                {
+                                    ProcResult reInfo = await NativeHelpers.RunProcessAsync(reExe, "/info", 15, null, null, true);
+                                    bool winReReady = reInfo.ExitCode == 0 && (reInfo.CombinedOutput ?? "").IndexOf("Enabled", StringComparison.OrdinalIgnoreCase) >= 0;
+                                    if (!winReReady)
+                                    {
+                                        if (logger != null) logger.Warn("WinRE is currently disabled — enabling WinRE (reagentc /enable) before Advanced Startup reboot...");
+                                        await NativeHelpers.RunProcessAsync(reExe, "/enable", 25, null, null, true);
+                                    }
+                                }
+                                catch { }
+                            }
+                            try { if (!cd.IsDisposed && cd.IsHandleCreated) cd.BeginInvoke(new Action(() => cd.Close())); } catch { }
+                        });
+                    }
+                };
                 cd.Shown += (s, e) => { try { btnStop.Focus(); } catch { } tmr.Start(); };
 
                 cd.ShowDialog(owner);
@@ -366,35 +399,14 @@ namespace iBogy
                 return false;
             }
 
-            if (beforeRestartAction != null)
-            {
-                try { await beforeRestartAction(); } catch { }
-            }
-
             if (advancedF7Menu)
             {
                 string shutExe = NativeHelpers.ResolveSystemTool("shutdown.exe");
-                string reExe   = NativeHelpers.ResolveSystemTool("reagentc.exe");
                 string bcdExe  = NativeHelpers.ResolveSystemTool("bcdedit.exe");
                 string shutArgs = "/r /o /f /t 0";
-                if (logger != null) logger.Info("User confirmed Advanced Startup (F7) reboot — verifying WinRE & executing shutdown.exe " + shutArgs);
+                if (logger != null) logger.Info("User confirmed Advanced Startup (F7) reboot — executing shutdown.exe " + shutArgs);
                 try
                 {
-                    // Proactively verify Windows Recovery Environment (WinRE) is enabled BEFORE calling shutdown /r /o!
-                    // Without WinRE enabled, shutdown /r /o either fails or Windows silently reboots normally without the Blue menu.
-                    try
-                    {
-                        ProcResult reInfo = await NativeHelpers.RunProcessAsync(reExe, "/info", 15, null, null, true);
-                        bool winReReady = reInfo.ExitCode == 0 &&
-                            (reInfo.CombinedOutput ?? "").IndexOf("Enabled", StringComparison.OrdinalIgnoreCase) >= 0;
-                        if (!winReReady)
-                        {
-                            if (logger != null) logger.Warn("WinRE is currently disabled — enabling WinRE (reagentc /enable) before Advanced Startup reboot...");
-                            await NativeHelpers.RunProcessAsync(reExe, "/enable", 25, null, null, true);
-                        }
-                    }
-                    catch { }
-
                     ProcResult sr = await NativeHelpers.RunProcessAsync(shutExe, shutArgs, 15, null, null, true);
                     if (sr.ExitCode != 0)
                     {

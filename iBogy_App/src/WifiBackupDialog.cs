@@ -266,12 +266,13 @@ namespace iBogy
                     curPtr = new IntPtr(curPtr.ToInt64() + itemSize);
                     Guid guid = ifInfo.InterfaceGuid;
 
-                    foreach (string xml in profileXmls)
+                    for (int pIdx = 0; pIdx < profileXmls.Count; pIdx++)
                     {
+                        string xml = profileXmls[pIdx];
                         uint reason;
                         uint sr = WlanSetProfile(hClient, ref guid, 0, xml, null, true, IntPtr.Zero, out reason);
-                        if (sr == 0) imported++;
-                        else failedCount++;
+                        if (sr == 0) { if (i == 0) imported++; }
+                        else { if (i == 0) failedCount++; }
                     }
                 }
             }
@@ -288,11 +289,13 @@ namespace iBogy
     public class WifiBackupDialog : Form
     {
         private readonly bool _ar;
+        private readonly bool _dark;
         private readonly string _appDir;
         private readonly AppLogger _logger;
         private readonly ListView _lv;
         private readonly Label _lblStatus;
         private readonly Button _btnBackup, _btnRestore, _btnSelAll, _btnRefresh;
+        private bool _busy = false;
         private List<WlanNativeHelper.WifiInterfaceInfo> _ifaces = new List<WlanNativeHelper.WifiInterfaceInfo>();
 
         public WifiBackupDialog(string appDir, AppLogger logger, Icon icon, bool darkMode, bool arabicMode)
@@ -300,6 +303,7 @@ namespace iBogy
             _appDir = appDir;
             _logger = logger;
             _ar = arabicMode;
+            _dark = darkMode;
 
             Color cOrange = Color.FromArgb(255, 102, 0);
             Color cTeal   = Color.FromArgb(18, 128, 140);
@@ -316,6 +320,7 @@ namespace iBogy
 
             Text = _ar ? "نسخ واسترجاع شبكات الواي فاي — iBOGY" : "Wi-Fi Networks Backup & Restore — iBOGY";
             ClientSize = new Size(560, 420);
+            AutoScaleMode = AutoScaleMode.None;
             StartPosition = FormStartPosition.CenterParent;
             FormBorderStyle = FormBorderStyle.FixedDialog;
             MaximizeBox = false;
@@ -364,39 +369,55 @@ namespace iBogy
             _lv.Columns.Add(_ar ? "كارت الواي فاي" : "Adapter", 160);
             Controls.Add(_lv);
 
-            _btnSelAll = MakeBtn(_ar ? "تحديد الكل" : "Select All", 16, 328, 120, 28, cSlate, 8.3f, _ar);
-            _btnRefresh = MakeBtn(_ar ? "تحديث القائمة" : "Refresh", 144, 328, 120, 28, cSlate, 8.3f, _ar);
+            _btnSelAll = MakeBtn(_ar ? "تحديد الكل" : "Select All", _ar ? 424 : 16, 328, 120, 28, cSlate, 8.3f, _ar, _dark);
+            _btnRefresh = MakeBtn(_ar ? "تحديث القائمة" : "Refresh", _ar ? 296 : 144, 328, 120, 28, cSlate, 8.3f, _ar, _dark);
             _btnSelAll.Click += (s, e) =>
             {
                 bool allChecked = true;
                 foreach (ListViewItem it in _lv.Items) if (!it.Checked) { allChecked = false; break; }
                 foreach (ListViewItem it in _lv.Items) it.Checked = !allChecked;
             };
-            _btnRefresh.Click += (s, e) => LoadProfiles();
+            _btnRefresh.Click += async (s, e) => await LoadProfilesAsync();
             Controls.Add(_btnSelAll);
             Controls.Add(_btnRefresh);
 
-            _btnBackup = MakeBtn(_ar ? "حفظ الشبكات المحددة في ملف..." : "Backup Selected Wi-Fi...", 16, 368, 214, 36, cOrange, 8.9f, _ar);
-            _btnRestore = MakeBtn(_ar ? "استرجاع شبكات من ملف..." : "Restore Wi-Fi from File...", 240, 368, 200, 36, cGreen, 8.9f, _ar);
-            Button btnClose = MakeBtn(_ar ? "إغلاق" : "Close", 450, 368, 94, 36, cSlate, 8.9f, _ar);
+            _btnBackup = MakeBtn(_ar ? "حفظ الشبكات المحددة في ملف..." : "Backup Selected Wi-Fi...", _ar ? 330 : 16, 368, 214, 36, cOrange, 8.9f, _ar, _dark);
+            _btnRestore = MakeBtn(_ar ? "استرجاع شبكات من ملف..." : "Restore Wi-Fi from File...", _ar ? 120 : 240, 368, 200, 36, cGreen, 8.9f, _ar, _dark);
+            Button btnClose = MakeBtn(_ar ? "إغلاق" : "Close", _ar ? 16 : 450, 368, 94, 36, cSlate, 8.9f, _ar, _dark);
 
-            _btnBackup.Click += (s, e) => DoBackup();
-            _btnRestore.Click += (s, e) => DoRestore();
-            btnClose.Click += (s, e) => Close();
+            _btnBackup.Click += async (s, e) => await DoBackupAsync();
+            _btnRestore.Click += async (s, e) => await DoRestoreAsync();
+            btnClose.Click += (s, e) => { if (!_busy) Close(); };
             Controls.Add(_btnBackup);
             Controls.Add(_btnRestore);
             Controls.Add(btnClose);
             CancelButton = btnClose;
+            FormClosing += (s, e) => { if (_busy && e.CloseReason == CloseReason.UserClosing) e.Cancel = true; };
 
-            LoadProfiles();
+            Shown += async (s, e) => await LoadProfilesAsync();
         }
 
         private static Color _cBgOr(Color c) { return c; }
 
-        private void LoadProfiles()
+        private bool IsAlive() { return !IsDisposed && IsHandleCreated; }
+
+        private async System.Threading.Tasks.Task LoadProfilesAsync()
         {
+            if (_busy || !IsAlive()) return;
+            _busy = true;
+            _btnBackup.Enabled = false;
+            _btnRestore.Enabled = false;
+            _btnSelAll.Enabled = false;
+            _btnRefresh.Enabled = false;
+            _lblStatus.Text = _ar ? "جاري فحص كارت الواي فاي والشبكات المحفوظة..." : "Scanning Wi-Fi adapters & saved networks...";
             _lv.Items.Clear();
-            _ifaces = WlanNativeHelper.EnumerateInterfacesWithProfiles();
+
+            List<WlanNativeHelper.WifiInterfaceInfo> found = await System.Threading.Tasks.Task.Run(() => WlanNativeHelper.EnumerateInterfacesWithProfiles());
+            _busy = false;
+            if (!IsAlive()) return;
+
+            _ifaces = found ?? new List<WlanNativeHelper.WifiInterfaceInfo>();
+            _btnRefresh.Enabled = true;
             if (_ifaces.Count == 0)
             {
                 _lblStatus.Text = _ar ? "لا يوجد كارت واي فاي متاح على هذا الجهاز حالياً." : "No Wi-Fi adapter detected on this PC.";
@@ -426,8 +447,9 @@ namespace iBogy
                 : string.Format("Detected {0} Wi-Fi adapter(s) and {1} saved network(s).", _ifaces.Count, _lv.Items.Count);
         }
 
-        private void DoBackup()
+        private async System.Threading.Tasks.Task DoBackupAsync()
         {
+            if (_busy) return;
             List<string> picked = new List<string>();
             foreach (ListViewItem it in _lv.Items)
                 if (it.Checked) picked.Add(it.Text);
@@ -445,11 +467,24 @@ namespace iBogy
                 if (!string.IsNullOrEmpty(_appDir) && Directory.Exists(_appDir)) sfd.InitialDirectory = _appDir;
                 if (sfd.ShowDialog(this) != DialogResult.OK) return;
 
-                string err;
-                int count = WlanNativeHelper.ExportSelectedProfiles(picked, sfd.FileName, out err);
+                string outFile = sfd.FileName;
+                _busy = true;
+                _btnBackup.Enabled = _btnRestore.Enabled = _btnRefresh.Enabled = false;
+                Tuple<int, string> res = await System.Threading.Tasks.Task.Run(() =>
+                {
+                    string e;
+                    int c = WlanNativeHelper.ExportSelectedProfiles(picked, outFile, out e);
+                    return Tuple.Create(c, e);
+                });
+                _busy = false;
+                if (!IsAlive()) return;
+                _btnBackup.Enabled = _btnRestore.Enabled = _btnRefresh.Enabled = true;
+
+                int count = res.Item1;
+                string err = res.Item2;
                 if (count > 0)
                 {
-                    if (_logger != null) _logger.Ok("Wi-Fi backup exported " + count + " network(s) to: " + sfd.FileName);
+                    if (_logger != null) _logger.Ok("Wi-Fi backup exported " + count + " network(s) to: " + outFile);
                     MessageBox.Show(this,
                         _ar ? string.Format("تم حفظ {0} شبكة واي فاي بنجاح!\r\nتنبيه أمني: احتفظ بالملف في مكان آمن على فلاشتك.", count)
                             : string.Format("Successfully backed up {0} Wi-Fi network(s)!\r\nSecurity note: keep this backup file safe on your USB drive.", count),
@@ -462,8 +497,9 @@ namespace iBogy
             }
         }
 
-        private void DoRestore()
+        private async System.Threading.Tasks.Task DoRestoreAsync()
         {
+            if (_busy) return;
             using (OpenFileDialog ofd = new OpenFileDialog())
             {
                 ofd.Title = _ar ? "اختر ملف نسخ شبكات الواي فاي" : "Select Wi-Fi Backup XML File(s)";
@@ -472,10 +508,20 @@ namespace iBogy
                 if (!string.IsNullOrEmpty(_appDir) && Directory.Exists(_appDir)) ofd.InitialDirectory = _appDir;
                 if (ofd.ShowDialog(this) != DialogResult.OK) return;
 
-                int failed;
-                string err;
-                int imported = WlanNativeHelper.ImportProfilesFromFiles(ofd.FileNames, out failed, out err);
-                LoadProfiles();
+                string[] files = ofd.FileNames;
+                _busy = true;
+                _btnBackup.Enabled = _btnRestore.Enabled = _btnRefresh.Enabled = false;
+                Tuple<int, int, string> res = await System.Threading.Tasks.Task.Run(() =>
+                {
+                    int f; string e;
+                    int imp = WlanNativeHelper.ImportProfilesFromFiles(files, out f, out e);
+                    return Tuple.Create(imp, f, e);
+                });
+                _busy = false;
+                if (!IsAlive()) return;
+                await LoadProfilesAsync();
+                if (!IsAlive()) return;
+                int imported = res.Item1, failed = res.Item2; string err = res.Item3;
                 if (imported > 0)
                 {
                     if (_logger != null) _logger.Ok("Wi-Fi restore imported " + imported + " profile(s).");
@@ -491,7 +537,7 @@ namespace iBogy
             }
         }
 
-        private static Button MakeBtn(string txt, int x, int y, int w, int h, Color back, float pt, bool rtl)
+        private static Button MakeBtn(string txt, int x, int y, int w, int h, Color back, float pt, bool rtl, bool dark)
         {
             Button b = new Button
             {
@@ -502,6 +548,22 @@ namespace iBogy
                 Font = new Font("Segoe UI Semibold", pt), Cursor = Cursors.Hand
             };
             b.FlatAppearance.BorderSize = 0;
+            b.EnabledChanged += (s, e) => b.Invalidate();
+            b.Paint += (s, e) =>
+            {
+                if (b.Enabled) return;
+                Color fill = dark ? Color.FromArgb(40, 44, 54) : Color.FromArgb(220, 224, 232);
+                Color bdr = dark ? Color.FromArgb(62, 68, 82) : Color.FromArgb(192, 198, 210);
+                Color fg = dark ? Color.FromArgb(154, 162, 178) : Color.FromArgb(112, 120, 134);
+                using (SolidBrush br = new SolidBrush(fill)) e.Graphics.FillRectangle(br, b.ClientRectangle);
+                using (Pen pen = new Pen(bdr, 1)) e.Graphics.DrawRectangle(pen, 0, 0, b.Width - 1, b.Height - 1);
+                using (SolidBrush tb = new SolidBrush(fg))
+                using (StringFormat sf = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center })
+                {
+                    if (rtl) sf.FormatFlags |= StringFormatFlags.DirectionRightToLeft;
+                    e.Graphics.DrawString(b.Text, b.Font, tb, b.ClientRectangle, sf);
+                }
+            };
             return b;
         }
     }

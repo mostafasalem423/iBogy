@@ -404,14 +404,16 @@ namespace iBogy
     public class OemDriversDialog : Form
     {
         private readonly bool _ar;
+        private readonly bool _dark;
         private readonly AppLogger _logger;
-        private OemDriverInfo _info;
+        private OemDriverInfo _info = new OemDriverInfo { BrandName = "Scanning..." };
         private readonly Color _cBg, _cCard, _cBorder, _cText, _cMuted, _cOrange, _cTeal, _cGreen, _cAmber, _cSlate, _cInput;
 
         public OemDriversDialog(AppLogger logger, Icon icon, bool darkMode, bool arabicMode)
         {
             _logger = logger;
             _ar = arabicMode;
+            _dark = darkMode;
             _cOrange = Color.FromArgb(255, 102, 0);
             _cTeal   = Color.FromArgb(18, 128, 140);
             _cGreen  = Color.FromArgb(24, 142, 82);
@@ -424,10 +426,9 @@ namespace iBogy
             _cSlate  = darkMode ? Color.FromArgb(56, 60, 74) : Color.FromArgb(72, 78, 92);
             _cInput  = darkMode ? Color.FromArgb(18, 20, 26) : Color.FromArgb(242, 245, 250);
 
-            _info = OemDriversHelper.DetectOemInfo();
-
             Text = _ar ? "تعريفات الجهاز الرسمية (Service Tag / السيريال)" : "Official PC Drivers & Service Tag Finder";
             ClientSize = new Size(588, 434);
+            AutoScaleMode = AutoScaleMode.None;
             StartPosition = FormStartPosition.CenterParent;
             FormBorderStyle = FormBorderStyle.FixedDialog;
             MaximizeBox = false;
@@ -470,114 +471,131 @@ namespace iBogy
             };
             Controls.Add(card);
 
-            AddRow(card, 14, _ar ? "الشركة:" : "Brand:", _info.BrandName, _cOrange, rtl, false);
-            string modelDisp = !string.IsNullOrEmpty(_info.CleanModel) ? _info.CleanModel : (!string.IsNullOrEmpty(_info.CleanBoard) ? _info.CleanBoard : "—");
-            if (!string.IsNullOrEmpty(_info.CleanBoard) && !string.Equals(_info.CleanBoard, _info.CleanModel, StringComparison.OrdinalIgnoreCase))
-                modelDisp += "  (" + _info.CleanBoard + ")";
-            AddRow(card, 42, _ar ? "الموديل:" : "Model / Board:", modelDisp, _cText, rtl, false);
-
-            string snDisp = !string.IsNullOrEmpty(_info.CleanSerial) ? _info.CleanSerial : (_ar ? "غير متاح (تم اختيار الموديل)" : "N/A (Using Model)");
-            AddRow(card, 70, _ar ? "السيريال / Tag:" : "Service Tag / S/N:", snDisp, _cText, rtl, true);
-
+            Label lblBrandVal = AddRow(card, 14, _ar ? "الشركة:" : "Brand:", _ar ? "جاري الفحص..." : "Scanning...", _cOrange, rtl, false);
+            Label lblModelVal = AddRow(card, 42, _ar ? "الموديل:" : "Model / Board:", "—", _cText, rtl, false);
+            Label lblSnVal    = AddRow(card, 70, _ar ? "السيريال / Tag:" : "Service Tag / S/N:", "—", _cText, rtl, true);
             Button btnCopy = MakeBtn(_ar ? "نسخ" : "Copy", _ar ? 12 : 458, 67, 84, 26, _cSlate, 8.3f, _ar);
-            btnCopy.Enabled = !string.IsNullOrEmpty(_info.ClipboardToken);
+            btnCopy.Enabled = false;
             btnCopy.Click += (s, e) =>
             {
-                if (OemDriversHelper.CopyTextStaSafe(_info.ClipboardToken))
+                if (!string.IsNullOrEmpty(_info.ClipboardToken) && OemDriversHelper.CopyTextStaSafe(_info.ClipboardToken))
                     MessageBox.Show(this, (_ar ? "تم النسخ للحافظة: " : "Copied to clipboard: ") + _info.ClipboardToken, "iBOGY", MessageBoxButtons.OK, MessageBoxIcon.Information);
             };
             card.Controls.Add(btnCopy);
-
-            string hwLine = string.IsNullOrEmpty(_info.CpuName) ? "—" : _info.CpuName;
-            if (!string.IsNullOrEmpty(_info.GpuSummary)) hwLine += " | " + _info.GpuSummary;
-            AddRow(card, 98, _ar ? "المعالج والكارت:" : "CPU / GPU:", hwLine, _cMuted, rtl, false);
+            Label lblHwVal = AddRow(card, 98, _ar ? "المعالج والكارت:" : "CPU / GPU:", "—", _cMuted, rtl, false);
 
             // Missing Drivers Box
-            bool hasMissing = _info.MissingDevices.Count > 0;
+            bool hasMissing = false;
             Panel missBox = new Panel { Location = new Point(16, 250), Size = new Size(556, 62), BackColor = _cInput };
             missBox.Paint += (s, e) => { using (Pen p = new Pen(hasMissing ? _cAmber : _cGreen)) e.Graphics.DrawRectangle(p, 0, 0, missBox.Width - 1, missBox.Height - 1); };
             Controls.Add(missBox);
 
-            string missHeader = hasMissing
-                ? (_ar ? string.Format("أجهزة ناقصة تعريف في إدارة الأجهزة ({0}):", _info.MissingDevices.Count)
-                       : string.Format("Devices needing drivers in Device Manager ({0}):", _info.MissingDevices.Count))
-                : (_ar ? "ممتاز! لا توجد أجهزة بدون تعريف في إدارة الأجهزة (0)."
-                       : "All clear! Zero devices with missing drivers in Device Manager.");
-
-            missBox.Controls.Add(new Label
+            Label lblMissHdr = new Label
             {
-                Text = missHeader, UseMnemonic = false, RightToLeft = rtl, TextAlign = align,
+                Text = _ar ? "جاري فحص إدارة الأجهزة..." : "Scanning Device Manager for missing drivers...",
+                UseMnemonic = false, RightToLeft = rtl, TextAlign = align,
                 Location = new Point(12, 6), Size = new Size(532, 20),
-                Font = new Font("Segoe UI Semibold", 8.8f), ForeColor = hasMissing ? _cAmber : _cGreen
-            });
-            missBox.Controls.Add(new Label
+                Font = new Font("Segoe UI Semibold", 8.8f), ForeColor = _cMuted
+            };
+            missBox.Controls.Add(lblMissHdr);
+            Label lblMissBody = new Label
             {
-                Text = hasMissing ? string.Join("  •  ", _info.MissingDevices.ToArray()) : (_ar ? "يمكنك أيضاً فتح صفحة الشركة أو تعريفات الشيبست/الكارت للتحديث." : "You can still open your OEM page or chipset/GPU drivers below for latest updates."),
-                UseMnemonic = false, RightToLeft = hasMissing ? RightToLeft.No : rtl, TextAlign = align,
+                Text = "", UseMnemonic = false, RightToLeft = rtl, TextAlign = align,
                 Location = new Point(12, 28), Size = new Size(532, 28),
                 Font = new Font("Segoe UI", 8.0f), ForeColor = _cMuted, AutoEllipsis = true
-            });
+            };
+            missBox.Controls.Add(lblMissBody);
 
             // Buttons Row 1: Primary OEM Site + Alt Search fallback (when OEM site is under maintenance!)
-            Button btnOem = MakeBtn(
-                _ar ? ("موقع " + _info.BrandName + " الرسمي (Chrome)") : ("Official " + _info.BrandName + " Drivers (Chrome)"),
-                _ar ? 180 : 16, 326, 392, 38, _cOrange, 9.2f, _ar);
+            Button btnOem = MakeBtn(_ar ? "جاري الفحص..." : "Scanning PC Hardware...", _ar ? 180 : 16, 326, 392, 38, _cOrange, 9.2f, _ar);
+            btnOem.Enabled = false;
             btnOem.Click += (s, e) => OpenAndLog(_info.OfficialDriversUrl, _info.BrandName + " Official Drivers", true);
             Controls.Add(btnOem);
 
-            string searchTarget = (_info.BrandName + " " + (!string.IsNullOrEmpty(_info.CleanBoard) ? _info.CleanBoard : _info.CleanModel) + " official drivers support download").Trim();
-            string altSearchUrl = "https://www.google.com/search?q=" + Uri.EscapeDataString(searchTarget);
-            Button btnAlt = MakeBtn(
-                _ar ? "بحث بديل (لو صيانة)" : "Alt Search (Backup)",
-                _ar ? 16 : 416, 326, 156, 38, _cSlate, 8.3f, _ar);
-            btnAlt.Click += (s, e) => OpenAndLog(altSearchUrl, _info.BrandName + " Alt Search", true);
+            Button btnAlt = MakeBtn(_ar ? "بحث بديل (لو صيانة)" : "Alt Search (Backup)", _ar ? 16 : 416, 326, 156, 38, _cSlate, 8.3f, _ar);
+            btnAlt.Enabled = false;
+            string altSearchUrl = "";
+            btnAlt.Click += (s, e) => { if (!string.IsNullOrEmpty(altSearchUrl)) OpenAndLog(altSearchUrl, _info.BrandName + " Alt Search", true); };
             Controls.Add(btnAlt);
 
-            // Buttons Row 2: Chipset + NVIDIA (if present) + uBlock Lite + Close
-            bool showNv = _info.HasNvidiaGpu;
-            string chipLbl = _info.CpuVendor == "AMD"
-                ? (_ar ? "تعريفات AMD الرسمية" : "AMD Official Drivers")
-                : (_ar ? "أداة Intel التلقائية" : "Intel Auto-Detect (DSA)");
-            string chipUrl = _info.CpuVendor == "AMD" ? OemDriversHelper.AmdDriversUrl : OemDriversHelper.IntelDsaUrl;
-
+            // Buttons Row 2: Chipset + NVIDIA (shown after scan) + uBlock Lite + Close
             int btnY = 376;
-            if (showNv)
+            string chipUrl = OemDriversHelper.IntelDsaUrl;
+            string chipLbl = _ar ? "أداة Intel التلقائية" : "Intel Auto-Detect (DSA)";
+            Button bChip = MakeBtn(chipLbl, _ar ? 360 : 16, btnY, 212, 34, _cTeal, 8.4f, _ar);
+            bChip.Click += (s, e) => OpenAndLog(chipUrl, chipLbl, false);
+            Controls.Add(bChip);
+
+            Button bNv = MakeBtn(_ar ? "تعريفات NVIDIA" : "NVIDIA Drivers", _ar ? 270 : 176, btnY, 126, 34, _cGreen, 8.2f, _ar);
+            bNv.Visible = false;
+            bNv.Click += (s, e) => OpenAndLog(OemDriversHelper.NvidiaDriversUrl, "NVIDIA Official Drivers", false);
+            Controls.Add(bNv);
+
+            Button bUb = MakeBtn("uBlock Origin Lite (Chrome)", _ar ? 126 : 238, btnY, 224, 34, Color.FromArgb(168, 36, 48), 8.4f, false);
+            bUb.Click += (s, e) => OpenAndLog(OemDriversHelper.UBlockLiteStoreUrl, "uBlock Origin Lite (Chrome Web Store)", false);
+            Controls.Add(bUb);
+
+            Button bCls = MakeBtn(_ar ? "إغلاق" : "Close", _ar ? 16 : 472, btnY, 100, 34, _cSlate, 8.8f, _ar);
+            bCls.Click += (s, e) => Close();
+            Controls.Add(bCls);
+            CancelButton = bCls;
+
+            Shown += async (s, e) =>
             {
-                Button bChip = MakeBtn(chipLbl, 16, btnY, 152, 34, _cTeal, 8.2f, _ar);
-                bChip.Click += (s, e) => OpenAndLog(chipUrl, chipLbl, false);
-                Controls.Add(bChip);
+                OemDriverInfo detected = await System.Threading.Tasks.Task.Run(() => OemDriversHelper.DetectOemInfo());
+                if (IsDisposed || !IsHandleCreated) return;
+                _info = detected ?? new OemDriverInfo { BrandName = "Unknown" };
 
-                Button bNv = MakeBtn(_ar ? "تعريفات NVIDIA" : "NVIDIA Drivers", 176, btnY, 126, 34, _cGreen, 8.2f, _ar);
-                bNv.Click += (s, e) => OpenAndLog(OemDriversHelper.NvidiaDriversUrl, "NVIDIA Official Drivers", false);
-                Controls.Add(bNv);
+                lblBrandVal.Text = _info.BrandName;
+                string modelDisp = !string.IsNullOrEmpty(_info.CleanModel) ? _info.CleanModel : (!string.IsNullOrEmpty(_info.CleanBoard) ? _info.CleanBoard : "—");
+                if (!string.IsNullOrEmpty(_info.CleanBoard) && !string.Equals(_info.CleanBoard, _info.CleanModel, StringComparison.OrdinalIgnoreCase))
+                    modelDisp += "  (" + _info.CleanBoard + ")";
+                lblModelVal.Text = modelDisp;
+                lblSnVal.Text = !string.IsNullOrEmpty(_info.CleanSerial) ? _info.CleanSerial : (_ar ? "غير متاح (تم اختيار الموديل)" : "N/A (Using Model)");
+                btnCopy.Enabled = !string.IsNullOrEmpty(_info.ClipboardToken);
+                string hwLine = string.IsNullOrEmpty(_info.CpuName) ? "—" : _info.CpuName;
+                if (!string.IsNullOrEmpty(_info.GpuSummary)) hwLine += " | " + _info.GpuSummary;
+                lblHwVal.Text = hwLine;
 
-                Button bUb = MakeBtn("uBlock Origin Lite", 310, btnY, 158, 34, Color.FromArgb(168, 36, 48), 8.2f, false);
-                bUb.Click += (s, e) => OpenAndLog(OemDriversHelper.UBlockLiteStoreUrl, "uBlock Origin Lite (Chrome Web Store)", false);
-                Controls.Add(bUb);
+                hasMissing = _info.MissingDevices.Count > 0;
+                lblMissHdr.ForeColor = hasMissing ? _cAmber : _cGreen;
+                lblMissHdr.Text = hasMissing
+                    ? (_ar ? string.Format("أجهزة ناقصة تعريف في إدارة الأجهزة ({0}):", _info.MissingDevices.Count)
+                           : string.Format("Devices needing drivers in Device Manager ({0}):", _info.MissingDevices.Count))
+                    : (_ar ? "ممتاز! لا توجد أجهزة بدون تعريف في إدارة الأجهزة (0)."
+                           : "All clear! Zero devices with missing drivers in Device Manager.");
+                lblMissBody.RightToLeft = hasMissing ? RightToLeft.No : rtl;
+                lblMissBody.Text = hasMissing
+                    ? string.Join("  •  ", _info.MissingDevices.ToArray())
+                    : (_ar ? "يمكنك أيضاً فتح صفحة الشركة أو تعريفات الشيبست/الكارت للتحديث." : "You can still open your OEM page or chipset/GPU drivers below for latest updates.");
+                missBox.Invalidate();
 
-                Button bCls = MakeBtn(_ar ? "إغلاق" : "Close", 476, btnY, 96, 34, _cSlate, 8.8f, _ar);
-                bCls.Click += (s, e) => Close();
-                Controls.Add(bCls);
-                CancelButton = bCls;
-            }
-            else
-            {
-                Button bChip = MakeBtn(chipLbl, 16, btnY, 212, 34, _cTeal, 8.4f, _ar);
-                bChip.Click += (s, e) => OpenAndLog(chipUrl, chipLbl, false);
-                Controls.Add(bChip);
+                btnOem.Text = _ar ? ("موقع " + _info.BrandName + " الرسمي (Chrome)") : ("Official " + _info.BrandName + " Drivers (Chrome)");
+                btnOem.Enabled = true;
 
-                Button bUb = MakeBtn("uBlock Origin Lite (Chrome)", 238, btnY, 224, 34, Color.FromArgb(168, 36, 48), 8.4f, false);
-                bUb.Click += (s, e) => OpenAndLog(OemDriversHelper.UBlockLiteStoreUrl, "uBlock Origin Lite (Chrome Web Store)", false);
-                Controls.Add(bUb);
+                string searchTarget = (_info.BrandName + " " + (!string.IsNullOrEmpty(_info.CleanBoard) ? _info.CleanBoard : _info.CleanModel) + " official drivers support download").Trim();
+                altSearchUrl = "https://www.google.com/search?q=" + Uri.EscapeDataString(searchTarget);
+                btnAlt.Enabled = true;
 
-                Button bCls = MakeBtn(_ar ? "إغلاق" : "Close", 472, btnY, 100, 34, _cSlate, 8.8f, _ar);
-                bCls.Click += (s, e) => Close();
-                Controls.Add(bCls);
-                CancelButton = bCls;
-            }
+                chipLbl = _info.CpuVendor == "AMD"
+                    ? (_ar ? "تعريفات AMD الرسمية" : "AMD Official Drivers")
+                    : (_ar ? "أداة Intel التلقائية" : "Intel Auto-Detect (DSA)");
+                chipUrl = _info.CpuVendor == "AMD" ? OemDriversHelper.AmdDriversUrl : OemDriversHelper.IntelDsaUrl;
+                bChip.Text = chipLbl;
+
+                if (_info.HasNvidiaGpu)
+                {
+                    bChip.SetBounds(_ar ? 420 : 16, btnY, 152, 34);
+                    bNv.SetBounds(_ar ? 286 : 176, btnY, 126, 34);
+                    bNv.Visible = true;
+                    bUb.Text = "uBlock Origin Lite";
+                    bUb.SetBounds(_ar ? 120 : 310, btnY, 158, 34);
+                    bCls.SetBounds(_ar ? 16 : 476, btnY, 96, 34);
+                }
+            };
         }
 
-        private void AddRow(Panel card, int y, string label, string value, Color valColor, RightToLeft rtl, bool hasSideButton = false)
+        private Label AddRow(Panel card, int y, string label, string value, Color valColor, RightToLeft rtl, bool hasSideButton = false)
         {
             card.Controls.Add(new Label
             {
@@ -586,14 +604,16 @@ namespace iBogy
                 Location = new Point(_ar ? 426 : 16, y), Size = new Size(116, 22),
                 Font = new Font("Segoe UI Semibold", 8.6f), ForeColor = _cMuted
             });
-            card.Controls.Add(new Label
+            Label valLbl = new Label
             {
                 Text = value, UseMnemonic = false, RightToLeft = RightToLeft.No,
                 TextAlign = _ar ? ContentAlignment.MiddleRight : ContentAlignment.MiddleLeft,
                 Location = new Point(_ar ? (hasSideButton ? 104 : 16) : 134, y),
                 Size = new Size(hasSideButton ? 286 : 406, 22),
                 Font = new Font("Segoe UI Semibold", 8.8f), ForeColor = valColor, AutoEllipsis = true
-            });
+            };
+            card.Controls.Add(valLbl);
+            return valLbl;
         }
 
         private void OpenAndLog(string url, string label, bool copyToken)
@@ -609,7 +629,7 @@ namespace iBogy
             }
         }
 
-        private static Button MakeBtn(string txt, int x, int y, int w, int h, Color back, float pt, bool rtl)
+        private Button MakeBtn(string txt, int x, int y, int w, int h, Color back, float pt, bool rtl)
         {
             Button b = new Button
             {
@@ -620,6 +640,22 @@ namespace iBogy
                 Font = new Font("Segoe UI Semibold", pt), Cursor = Cursors.Hand
             };
             b.FlatAppearance.BorderSize = 0;
+            b.EnabledChanged += (s, e) => b.Invalidate();
+            b.Paint += (s, e) =>
+            {
+                if (b.Enabled) return;
+                Color fill = _dark ? Color.FromArgb(40, 44, 54) : Color.FromArgb(220, 224, 232);
+                Color bdr = _dark ? Color.FromArgb(62, 68, 82) : Color.FromArgb(192, 198, 210);
+                Color fg = _dark ? Color.FromArgb(154, 162, 178) : Color.FromArgb(112, 120, 134);
+                using (SolidBrush br = new SolidBrush(fill)) e.Graphics.FillRectangle(br, b.ClientRectangle);
+                using (Pen pen = new Pen(bdr, 1)) e.Graphics.DrawRectangle(pen, 0, 0, b.Width - 1, b.Height - 1);
+                using (SolidBrush tb = new SolidBrush(fg))
+                using (StringFormat sf = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center })
+                {
+                    if (rtl) sf.FormatFlags |= StringFormatFlags.DirectionRightToLeft;
+                    e.Graphics.DrawString(b.Text, b.Font, tb, b.ClientRectangle, sf);
+                }
+            };
             return b;
         }
     }

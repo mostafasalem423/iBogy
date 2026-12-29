@@ -169,16 +169,53 @@ namespace iBogy
             return Task.Run<bool>(() => NativeHelpers.WaitInternet(timeoutSec));
         }
 
-        private static async Task<bool> IsMicrosoftStoreITunesInstalledAsync()
+        private static bool IsAppxInstalledByPrefix(string pkgPrefix, out Version highestVer)
         {
+            highestVer = new Version(0, 0, 0, 0);
+            bool found = false;
             try
             {
-                ProcResult r = await NativeHelpers.RunPowerShellAsync(
-                    "$p = @(Get-AppxPackage -AllUsers -Name 'AppleInc.iTunes' -ErrorAction SilentlyContinue); if (-not $p) { $p = @(Get-AppxPackage -Name 'AppleInc.iTunes' -ErrorAction SilentlyContinue) }; if ($p.Count -gt 0) { Write-Output 'STORE_ITUNES_YES' }",
-                    12, null, null);
-                return r.StdOut != null && r.StdOut.Contains("STORE_ITUNES_YES");
+                RegistryView view = Environment.Is64BitOperatingSystem ? RegistryView.Registry64 : RegistryView.Default;
+                Tuple<RegistryHive, string>[] roots = new Tuple<RegistryHive, string>[]
+                {
+                    Tuple.Create(RegistryHive.LocalMachine, @"SOFTWARE\Microsoft\Windows\CurrentVersion\Appx\AppxAllUserStore\Applications"),
+                    Tuple.Create(RegistryHive.CurrentUser, @"Software\Classes\Local Settings\Software\Microsoft\Windows\CurrentVersion\AppModel\Repository\Packages")
+                };
+                foreach (var rootPair in roots)
+                {
+                    try
+                    {
+                        using (RegistryKey baseKey = RegistryKey.OpenBaseKey(rootPair.Item1, rootPair.Item1 == RegistryHive.LocalMachine ? view : RegistryView.Default))
+                        using (RegistryKey k = baseKey.OpenSubKey(rootPair.Item2, false))
+                        {
+                            if (k == null) continue;
+                            foreach (string sub in k.GetSubKeyNames())
+                            {
+                                if (sub.StartsWith(pkgPrefix, StringComparison.OrdinalIgnoreCase))
+                                {
+                                    found = true;
+                                    string[] parts = sub.Split('_');
+                                    if (parts.Length >= 2)
+                                    {
+                                        Version v = NativeHelpers.ParseLooseVersion(parts[1]);
+                                        if (v > highestVer) highestVer = v;
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    catch { }
+                }
             }
-            catch { return false; }
+            catch { }
+            return found;
+        }
+
+        private static Task<bool> IsMicrosoftStoreITunesInstalledAsync()
+        {
+            Version dummy;
+            bool found = IsAppxInstalledByPrefix("AppleInc.iTunes_", out dummy);
+            return Task.FromResult(found);
         }
 
         private static async Task<bool> RemoveMicrosoftStoreITunesAsync(AppLogger logger)
@@ -2420,23 +2457,12 @@ Write-Output 'FAIL'
             }
             compat.Sort((a, b) => NativeHelpers.ParseLooseVersion(b.FileName).CompareTo(NativeHelpers.ParseLooseVersion(a.FileName)));
             Version highestVer = NativeHelpers.ParseLooseVersion(compat[0].FileName);
-            string psCheck = @"
-$p = Get-AppxPackage -Name '*HEVCVideoExtension*' -ErrorAction SilentlyContinue | Select-Object -First 1
-if ($p) { Write-Output ('CUR:' + $p.Version) } else { Write-Output 'NONE' }
-";
-            ProcResult chk = await NativeHelpers.RunPowerShellAsync(psCheck, 20, null, null);
-            foreach (string line in chk.StdOut.Split(new char[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries))
+            Version curV;
+            if (IsAppxInstalledByPrefix("Microsoft.HEVCVideoExtension_", out curV) && curV.Major > 0 && curV >= highestVer)
             {
-                if (line.StartsWith("CUR:"))
-                {
-                    Version curV = NativeHelpers.ParseLooseVersion(line.Substring(4).Trim());
-                    if (curV.Major > 0 && curV >= highestVer)
-                    {
-                        logger.Info("HEVC Video Extension: already installed (" + curV + " >= " + highestVer + ") - skipped cloud download.");
-                        logger.AddResult("Cloud HEVC Video Extension", "SKIP", "Already installed (" + curV + ")");
-                        return;
-                    }
-                }
+                logger.Info("HEVC Video Extension: already installed (" + curV + " >= " + highestVer + ") - skipped cloud download.");
+                logger.AddResult("Cloud HEVC Video Extension", "SKIP", "Already installed (" + curV + ")");
+                return;
             }
 
             string tmpDir = Path.Combine(Path.GetTempPath(), "iBogy_hevc_" + Guid.NewGuid().ToString("N").Substring(0, 8));
@@ -2507,10 +2533,56 @@ if ($p) { Write-Output ('CUR:' + $p.Version) } else { Write-Output 'NONE' }
             finally { try { Directory.Delete(tmpDir, true); } catch { } }
         }
 
-        private static bool MapWingetToDriveFallback(string pkgName, List<string> wingetIds, out string fileRegex, out string instType, out string silentArgs, out bool isWinRar)
+        private static async Task<bool> InstallDotNetDirectAsync(List<string> wingetIds, string arch, AppLogger logger)
+        {
+            if (wingetIds == null || wingetIds.Count == 0) return false;
+            string effectiveArch = string.Equals(arch, "x86", StringComparison.OrdinalIgnoreCase)
+                ? "x86"
+                : (Environment.Is64BitOperatingSystem ? "x64" : "x86");
+            foreach (string id in wingetIds)
+            {
+                Match md = Regex.Match(id ?? "", @"^Microsoft\.DotNet\.DesktopRuntime\.(\d+)$", RegexOptions.IgnoreCase);
+                if (md.Success)
+                {
+                    string maj = md.Groups[1].Value;
+                    string url = string.Format("https://aka.ms/dotnet/{0}.0/windowsdesktop-runtime-win-{1}.exe", maj, effectiveArch);
+                    string tmp = Path.Combine(Path.GetTempPath(), string.Format("iBogy_dotnet{0}_{1}_{2}.exe", maj, effectiveArch, Guid.NewGuid().ToString("N").Substring(0, 6)));
+                    try
+                    {
+                        if (await OnlinePackageManager.DownloadFileAsync(url, tmp, "", logger, ".NET Desktop Runtime " + maj + " (" + effectiveArch + ")"))
+                        {
+                            ProcResult r = await NativeHelpers.RunProcessAsync(tmp, "/install /quiet /norestart", 480, logger, ".NET Desktop Runtime " + maj + " (" + effectiveArch + ")", true);
+                            if (r.ExitCode == 0 || r.ExitCode == 3010 || r.ExitCode == 1638) return true;
+                        }
+                    }
+                    finally { try { if (File.Exists(tmp)) File.Delete(tmp); } catch { } }
+                }
+                Match ms = Regex.Match(id ?? "", @"^Microsoft\.DotNet\.SDK\.(\d+)$", RegexOptions.IgnoreCase);
+                if (ms.Success)
+                {
+                    string maj = ms.Groups[1].Value;
+                    string url = string.Format("https://aka.ms/dotnet/{0}.0/dotnet-sdk-win-{1}.exe", maj, effectiveArch);
+                    string tmp = Path.Combine(Path.GetTempPath(), string.Format("iBogy_dotnetsdk{0}_{1}_{2}.exe", maj, effectiveArch, Guid.NewGuid().ToString("N").Substring(0, 6)));
+                    try
+                    {
+                        if (await OnlinePackageManager.DownloadFileAsync(url, tmp, "", logger, ".NET SDK " + maj + " (" + effectiveArch + ")"))
+                        {
+                            ProcResult r = await NativeHelpers.RunProcessAsync(tmp, "/install /quiet /norestart", 600, logger, ".NET SDK " + maj + " (" + effectiveArch + ")", true);
+                            if (r.ExitCode == 0 || r.ExitCode == 3010 || r.ExitCode == 1638) return true;
+                        }
+                    }
+                    finally { try { if (File.Exists(tmp)) File.Delete(tmp); } catch { } }
+                }
+            }
+            return false;
+        }
+
+        private static bool MapWingetToDriveFallback(string pkgName, List<string> wingetIds, string arch, out string fileRegex, out string instType, out string silentArgs, out bool isWinRar)
         {
             fileRegex = null; instType = "Exe"; silentArgs = "/S"; isWinRar = false;
             string all = (pkgName ?? "") + " " + string.Join(" ", wingetIds.ToArray());
+            bool wantX86 = string.Equals(arch, "x86", StringComparison.OrdinalIgnoreCase) || Regex.IsMatch(pkgName ?? "", @"\(x86\)|\bx86\b", RegexOptions.IgnoreCase);
+            string archPat = wantX86 ? @".*win-?x86" : @"(?!.*win-?x86).*";
 
             if (Regex.IsMatch(all, @"Google\.Chrome", RegexOptions.IgnoreCase)) { fileRegex = @"^(ChromeSetup.*\.(exe|msi)|(?:Google)?ChromeStandalone.*\.(exe|msi))$"; silentArgs = "/silent /install"; return true; }
             if (Regex.IsMatch(all, @"7zip\.7zip", RegexOptions.IgnoreCase)) { fileRegex = @"^7z.*\.exe$"; silentArgs = "/S"; return true; }
@@ -2520,12 +2592,12 @@ if ($p) { Write-Output ('CUR:' + $p.Version) } else { Write-Output 'NONE' }
             if (Regex.IsMatch(all, @"InternetDownloadManager|\bIDM\b", RegexOptions.IgnoreCase)) { fileRegex = @"^idman.*\.exe$"; silentArgs = "/skipdlgs"; return true; }
             if (Regex.IsMatch(all, @"EdgeWebView2", RegexOptions.IgnoreCase)) { fileRegex = @"^(MS_EdgeWebview2|MicrosoftEdgeWeb[Vv]iew2).*\.exe$"; silentArgs = "/silent /install"; return true; }
             if (Regex.IsMatch(all, @"Microsoft\.DirectX", RegexOptions.IgnoreCase)) { fileRegex = @"^(directx.*redist|dxwebsetup).*\.exe$"; instType = "DirectX"; silentArgs = "/Q"; return true; }
-            if (Regex.IsMatch(all, @"DesktopRuntime\.5\b", RegexOptions.IgnoreCase)) { fileRegex = @"^windowsdesktop-runtime-5\..*\.exe$"; silentArgs = "/install /quiet /norestart"; return true; }
-            if (Regex.IsMatch(all, @"DesktopRuntime\.6\b", RegexOptions.IgnoreCase)) { fileRegex = @"^windowsdesktop-runtime-6\..*\.exe$"; silentArgs = "/install /quiet /norestart"; return true; }
-            if (Regex.IsMatch(all, @"DesktopRuntime\.7\b", RegexOptions.IgnoreCase)) { fileRegex = @"^windowsdesktop-runtime-7\..*\.exe$"; silentArgs = "/install /quiet /norestart"; return true; }
-            if (Regex.IsMatch(all, @"DesktopRuntime\.8\b", RegexOptions.IgnoreCase)) { fileRegex = @"^windowsdesktop-runtime-8\..*\.exe$"; silentArgs = "/install /quiet /norestart"; return true; }
-            if (Regex.IsMatch(all, @"DesktopRuntime\.9\b", RegexOptions.IgnoreCase)) { fileRegex = @"^windowsdesktop-runtime-9\..*\.exe$"; silentArgs = "/install /quiet /norestart"; return true; }
-            if (Regex.IsMatch(all, @"DesktopRuntime\.10\b", RegexOptions.IgnoreCase)) { fileRegex = @"^windowsdesktop-runtime-10\..*\.exe$"; silentArgs = "/install /quiet /norestart"; return true; }
+            if (Regex.IsMatch(all, @"DesktopRuntime\.5\b", RegexOptions.IgnoreCase)) { fileRegex = @"^windowsdesktop-runtime-5\." + archPat + @"\.exe$"; silentArgs = "/install /quiet /norestart"; return true; }
+            if (Regex.IsMatch(all, @"DesktopRuntime\.6\b", RegexOptions.IgnoreCase)) { fileRegex = @"^windowsdesktop-runtime-6\." + archPat + @"\.exe$"; silentArgs = "/install /quiet /norestart"; return true; }
+            if (Regex.IsMatch(all, @"DesktopRuntime\.7\b", RegexOptions.IgnoreCase)) { fileRegex = @"^windowsdesktop-runtime-7\." + archPat + @"\.exe$"; silentArgs = "/install /quiet /norestart"; return true; }
+            if (Regex.IsMatch(all, @"DesktopRuntime\.8\b", RegexOptions.IgnoreCase)) { fileRegex = @"^windowsdesktop-runtime-8\." + archPat + @"\.exe$"; silentArgs = "/install /quiet /norestart"; return true; }
+            if (Regex.IsMatch(all, @"DesktopRuntime\.9\b", RegexOptions.IgnoreCase)) { fileRegex = @"^windowsdesktop-runtime-9\." + archPat + @"\.exe$"; silentArgs = "/install /quiet /norestart"; return true; }
+            if (Regex.IsMatch(all, @"DesktopRuntime\.10\b", RegexOptions.IgnoreCase)) { fileRegex = @"^windowsdesktop-runtime-10\." + archPat + @"\.exe$"; silentArgs = "/install /quiet /norestart"; return true; }
             if (Regex.IsMatch(all, @"DotNet\.SDK\.10\b", RegexOptions.IgnoreCase)) { fileRegex = @"^dotnet-sdk-10\..*\.exe$"; silentArgs = "/install /quiet /norestart"; return true; }
             if (Regex.IsMatch(all, @"DotNet\.SDK\.11\b", RegexOptions.IgnoreCase)) { fileRegex = @"^dotnet-sdk-11\..*\.exe$"; silentArgs = "/install /quiet /norestart"; return true; }
             if (Regex.IsMatch(all, @"Git\.Git\b", RegexOptions.IgnoreCase)) { fileRegex = @"^Git-.*\.exe$"; silentArgs = "/VERYSILENT /NORESTART /NOCANCEL /SP-"; return true; }
@@ -2535,9 +2607,9 @@ if ($p) { Write-Output ('CUR:' + $p.Version) } else { Write-Output 'NONE' }
             if (Regex.IsMatch(all, @"AccessDatabaseEngine", RegexOptions.IgnoreCase)) { fileRegex = @"^AccessDatabaseEngine.*\.exe$"; silentArgs = "/quiet"; return true; }
             if (Regex.IsMatch(all, @"MSXML\.6\b", RegexOptions.IgnoreCase)) { fileRegex = @"^msxml6.*\.msi$"; instType = "Msi"; silentArgs = "/qn /norestart"; return true; }
             if (Regex.IsMatch(all, @"MSXML", RegexOptions.IgnoreCase)) { fileRegex = @"^msxml(?!6).*\.msi$"; instType = "Msi"; silentArgs = "/qn /norestart"; return true; }
-            if (Regex.IsMatch(all, @"MySQL\.ODBC\.51", RegexOptions.IgnoreCase)) { fileRegex = @"^MySql.*\.msi$"; instType = "Msi"; silentArgs = "/qn /norestart"; return true; }
+            if (Regex.IsMatch(all, @"MySQL\.ODBC\.51", RegexOptions.IgnoreCase)) { fileRegex = @"^MySql(?!.*connector).*\.msi$"; instType = "Msi"; silentArgs = "/qn /norestart"; return true; }
             if (Regex.IsMatch(all, @"MySQLConnectorODBC", RegexOptions.IgnoreCase)) { fileRegex = @"^mysql-connector-odbc.*\.(msi|exe)$"; instType = "Msi"; silentArgs = "/qn /norestart"; return true; }
-            if (Regex.IsMatch(all, @"VSTORuntime", RegexOptions.IgnoreCase)) { fileRegex = @"^VisualCppRedist_AIO.*\.exe$"; silentArgs = "/aiT /gm2"; return true; }
+            if (Regex.IsMatch(all, @"VSTORuntime", RegexOptions.IgnoreCase)) { if (_vcAioInstalledThisSession) return false; fileRegex = @"^VisualCppRedist_AIO.*\.exe$"; silentArgs = "/aiT /gm2"; return true; }
             if (Regex.IsMatch(all, @"Python\.Python", RegexOptions.IgnoreCase)) { fileRegex = @"^python-3\..*\.exe$"; silentArgs = "/quiet InstallAllUsers=1 PrependPath=1"; return true; }
             if (Regex.IsMatch(all, @"Temurin|Java", RegexOptions.IgnoreCase)) { fileRegex = @"^(OpenJDK|jdk|jre).*\.(msi|exe)$"; silentArgs = "/qn /norestart"; return true; }
             if (Regex.IsMatch(all, @"NodeJS", RegexOptions.IgnoreCase)) { fileRegex = @"^node-v.*\.(msi|exe)$"; silentArgs = "/qn /norestart"; return true; }
@@ -2545,22 +2617,27 @@ if ($p) { Write-Output ('CUR:' + $p.Version) } else { Write-Output 'NONE' }
             return false;
         }
 
-        private static async Task<bool> TryInstallFromDriveFallbackAsync(string pkgName, List<string> wingetIds, List<DriveFolderEntry> driveFiles, string localDir, AppLogger logger)
+        private static async Task<bool> TryInstallFromDriveFallbackAsync(string pkgName, List<string> wingetIds, string arch, List<DriveFolderEntry> driveFiles, string localDir, AppLogger logger)
         {
-            // Check localDir first (e.g. USB already has MySql.msi) before downloading from Google Drive!
-            if (wingetIds != null && wingetIds.Contains("MySQL.ODBC.51") && !string.IsNullOrWhiteSpace(localDir) && Directory.Exists(localDir))
+            string regex, instType, args; bool isWinRar;
+            if (!MapWingetToDriveFallback(pkgName, wingetIds, arch, out regex, out instType, out args, out isWinRar)) return false;
+
+            // Always check localDir (Installers\ on USB/PC) FIRST before downloading from Google Drive!
+            if (!string.IsNullOrWhiteSpace(localDir) && Directory.Exists(localDir))
             {
-                FileInfo localMySql = new DirectoryInfo(localDir).GetFiles("*.msi")
-                    .FirstOrDefault(f => Regex.IsMatch(f.Name, @"^MySql(?!.*connector).*\.msi$", RegexOptions.IgnoreCase));
-                if (localMySql != null)
+                FileInfo localHit = new DirectoryInfo(localDir).GetFiles()
+                    .Where(f => Regex.IsMatch(f.Name, regex, RegexOptions.IgnoreCase))
+                    .OrderByDescending(f => NativeHelpers.ParseLooseVersion(f.Name))
+                    .FirstOrDefault();
+                if (localHit != null)
                 {
-                    await ExecuteInstallerBinaryAsync(pkgName + " (Local)", localMySql.FullName, "Msi", "/qn /norestart", false, localDir, logger);
+                    string lType = localHit.Extension.Equals(".msi", StringComparison.OrdinalIgnoreCase) ? "Msi" : instType;
+                    string lArgs = lType == "Msi" ? "/qn /norestart" : args;
+                    await ExecuteInstallerBinaryAsync(pkgName + " (Local)", localHit.FullName, lType, lArgs, isWinRar, localDir, logger);
                     return true;
                 }
             }
             if (driveFiles == null || driveFiles.Count == 0) return false;
-            string regex, instType, args; bool isWinRar;
-            if (!MapWingetToDriveFallback(pkgName, wingetIds, out regex, out instType, out args, out isWinRar)) return false;
 
             DriveFolderEntry hit = OnlinePackageManager.FindBestDriveFile(driveFiles, regex);
             if (hit == null) return false;
@@ -3609,6 +3686,8 @@ if ($p) { Write-Output ('CUR:' + $p.Version) } else { Write-Output 'NONE' }
                         { ok = true; note = "Microsoft Direct EXE"; }
                         else if (p.Item2.Contains("Microsoft.VCRedist.2008.x64") && await InstallVisualCpp2008DirectAsync(true, logger))
                         { ok = true; note = "Microsoft Direct EXE"; }
+                        else if (await InstallDotNetDirectAsync(p.Item2, p.Item3, logger))
+                        { ok = true; note = "aka.ms (Microsoft Official .NET)"; }
                     }
 
                     if (ok)
@@ -3624,7 +3703,7 @@ if ($p) { Write-Output ('CUR:' + $p.Version) } else { Write-Output 'NONE' }
                     }
                     else
                     {
-                        bool fbOk = await TryInstallFromDriveFallbackAsync(p.Item1, p.Item2, driveBackups, localDir, logger);
+                        bool fbOk = await TryInstallFromDriveFallbackAsync(p.Item1, p.Item2, p.Item3, driveBackups, localDir, logger);
                         if (!fbOk)
                         {
                             string detail = (!string.IsNullOrWhiteSpace(note) && !note.Trim().StartsWith("exit ", StringComparison.OrdinalIgnoreCase)) ? (" " + note.Trim()) : "";
@@ -3829,9 +3908,10 @@ if ($p) { Write-Output ('CUR:' + $p.Version) } else { Write-Output 'NONE' }
             }
             else
             {
-                ProcResult mp = await NativeHelpers.RunPowerShellAsync("try { Set-MpPreference -DisableRealtimeMonitoring $false -ErrorAction Stop; Write-Output 'OK' } catch { Write-Output $_.Exception.Message }", 30, null, null);
-                if (mp.StdOut.Contains("OK")) { logger.Ok("Real-time protection enabled."); logger.AddResult("Defender real-time protection", "OK", "Enabled"); }
-                else { logger.Warn("Defender preference note: " + mp.CombinedOutput); logger.AddResult("Defender real-time protection", "WARN", "Restart may be needed"); }
+                string wmiErr;
+                bool okRtp = TrySetDefenderPreferenceWmi("DisableRealtimeMonitoring", false, out wmiErr);
+                if (okRtp) { logger.Ok("Real-time protection enabled."); logger.AddResult("Defender real-time protection", "OK", "Enabled"); }
+                else { logger.Warn("Defender preference note: " + wmiErr); logger.AddResult("Defender real-time protection", "WARN", "Restart may be needed"); }
             }
 
             // Also turn Windows Firewall ON across ALL profiles (Domain, Private, Public)!
@@ -4375,45 +4455,56 @@ if ($p) { Write-Output ('CUR:' + $p.Version) } else { Write-Output 'NONE' }
             }
             catch (Exception ex) { logger.Warn("USB Selective Suspend note: " + ex.Message); }
 
-            // Disable EnhancedPowerManagementEnabled / AllowIdleIrpInD3 on USB Root Hubs & Mobile USB entries
-            string psUsbPwr = @"
-$cnt = 0
-try {
-    Get-ChildItem 'HKLM:\SYSTEM\CurrentControlSet\Enum\USB' -ErrorAction SilentlyContinue | ForEach-Object {
-        Get-ChildItem $_.PSPath -ErrorAction SilentlyContinue | ForEach-Object {
-            $dp = Join-Path $_.PSPath 'Device Parameters'
-            if (Test-Path -LiteralPath $dp) {
-                $cur = Get-ItemProperty -LiteralPath $dp -ErrorAction SilentlyContinue
-                if ($null -ne $cur.EnhancedPowerManagementEnabled -and $cur.EnhancedPowerManagementEnabled -ne 0) {
-                    Set-ItemProperty -LiteralPath $dp -Name 'EnhancedPowerManagementEnabled' -Value 0 -Type DWord -ErrorAction SilentlyContinue
-                    $cnt++
-                }
-                if ($null -ne $cur.AllowIdleIrpInD3 -and $cur.AllowIdleIrpInD3 -ne 0) {
-                    Set-ItemProperty -LiteralPath $dp -Name 'AllowIdleIrpInD3' -Value 0 -Type DWord -ErrorAction SilentlyContinue
-                    $cnt++
-                }
-                if ($null -ne $cur.DeviceSelectiveSuspended -and $cur.DeviceSelectiveSuspended -ne 0) {
-                    Set-ItemProperty -LiteralPath $dp -Name 'DeviceSelectiveSuspended' -Value 0 -Type DWord -ErrorAction SilentlyContinue
-                    $cnt++
-                }
-            }
-        }
-    }
-} catch {}
-Write-Output ('USB_PWR_FIXED:' + $cnt)
-";
-            ProcResult ur = await NativeHelpers.RunPowerShellAsync(psUsbPwr, 45, null, null);
-            foreach (string line in ur.StdOut.Split(new char[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries))
+            // Disable EnhancedPowerManagementEnabled / AllowIdleIrpInD3 on USB Root Hubs & Mobile USB entries (native Registry, zero PowerShell!)
+            // 3) Disable USB selective suspend / EnhancedPowerManagement via instant native Registry API (zero PowerShell!)
+            int usbPwrCnt = await Task.Run<int>(() =>
             {
-                if (line.StartsWith("USB_PWR_FIXED:"))
+                int cnt = 0;
+                try
                 {
-                    int n;
-                    if (int.TryParse(line.Substring(14), out n) && n > 0)
+                    RegistryView view = Environment.Is64BitOperatingSystem ? RegistryView.Registry64 : RegistryView.Default;
+                    using (RegistryKey baseKey = RegistryKey.OpenBaseKey(RegistryHive.LocalMachine, view))
+                    using (RegistryKey usbRoot = baseKey.OpenSubKey(@"SYSTEM\CurrentControlSet\Enum\USB", false))
                     {
-                        fixedCount += n;
-                        logger.Ok("  Disabled USB sleep / D3 idle power saving on " + n + " USB device parameter(s).");
+                        if (usbRoot != null)
+                        {
+                            foreach (string devId in usbRoot.GetSubKeyNames())
+                            {
+                                using (RegistryKey devKey = usbRoot.OpenSubKey(devId, false))
+                                {
+                                    if (devKey == null) continue;
+                                    foreach (string instId in devKey.GetSubKeyNames())
+                                    {
+                                        try
+                                        {
+                                            using (RegistryKey dp = devKey.OpenSubKey(instId + @"\Device Parameters", true))
+                                            {
+                                                if (dp == null) continue;
+                                                foreach (string valName in new string[] { "EnhancedPowerManagementEnabled", "AllowIdleIrpInD3", "DeviceSelectiveSuspended" })
+                                                {
+                                                    object cur = dp.GetValue(valName);
+                                                    if (cur != null && Convert.ToInt32(cur) != 0)
+                                                    {
+                                                        dp.SetValue(valName, 0, RegistryValueKind.DWord);
+                                                        cnt++;
+                                                    }
+                                                }
+                                            }
+                                        }
+                                        catch { }
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
+                catch { }
+                return cnt;
+            });
+            if (usbPwrCnt > 0)
+            {
+                fixedCount += usbPwrCnt;
+                logger.Ok("  Disabled USB sleep / D3 idle power saving on " + usbPwrCnt + " USB device parameter(s).");
             }
             logger.SetSubProgress(0.88);
 
@@ -5533,10 +5624,10 @@ try {
             // Step 0: Remove conflicting Microsoft Store iTunes (AppleInc.iTunes) first — otherwise desktop iTunes fails with Error 1603 and Apple Mobile Device Service stays stopped!
             await RemoveMicrosoftStoreITunesAsync(logger);
 
-            // Step 1: Launch Apple's official interactive setup wizard (NO silent /quiet!) so license terms, repair options & progress are clearly shown to the user!
+            // Step 1: Launch Apple's official interactive setup wizard (visible window via UseShellExecute = true!)
             logger.SetStatus("Opening Apple iTunes Installer (complete Next -> Install -> Finish) ...");
             logger.Info("Launching official Apple iTunes interactive setup (" + Path.GetFileName(exePath) + ") ...");
-            ProcResult ir = await NativeHelpers.RunProcessAsync(exePath, "", 1800, logger, "Apple iTunes Setup (Interactive)", false);
+            ProcResult ir = await NativeHelpers.RunInteractiveProcessAsync(exePath, "", 1800, logger, "Apple iTunes Setup (Interactive)");
             logger.Info("Apple iTunes interactive setup closed (exit " + ir.ExitCode + ").");
 
             // Step 2: Ensure Apple Mobile Device Service & Bonjour Service are Automatic & Running
@@ -5821,7 +5912,7 @@ try {
             {
                 logger.SetStatus("Opening Samsung Smart Switch Installer (complete Next -> Install) ...");
                 logger.Info("Launching official Samsung Smart Switch installer (" + Path.GetFileName(localSmartSwitch) + ")...");
-                ProcResult sr = await NativeHelpers.RunProcessAsync(localSmartSwitch, "", 900, logger, "Samsung Smart Switch (Interactive)", false);
+                ProcResult sr = await NativeHelpers.RunInteractiveProcessAsync(localSmartSwitch, "", 900, logger, "Samsung Smart Switch (Interactive)");
                 OnlinePackageManager.ClearCaches();
                 if (sr.ExitCode == 0 || sr.ExitCode == 3010 || OnlinePackageManager.TestInstalledName(@"(SAMSUNG USB Driver|Smart Switch)", ""))
                 {
@@ -7017,10 +7108,19 @@ try {
             int fixedCount = 0;
 
             bool needsMergedPack = false;
+            HashSet<string> mergedPackKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+            {
+                "mtk", "mtk_v1", "mtk_v2", "mtk_v3", "mtk_v4", "mtk_v5", "mtk_v6",
+                "qualcomm", "qualcomm_v1", "qualcomm_v2", "qualcomm_v3",
+                "spd", "spd_v1", "spd_v2", "spd_v3",
+                "huawei", "huawei_v2",
+                "rockchip", "rockchip_v1", "rockchip_v2",
+                "allwinner"
+            };
             foreach (string rawKey in keysToFix)
             {
                 string k = (rawKey ?? "").ToLowerInvariant();
-                if (k != "win_usb_svcs" && k != "motorola")
+                if (mergedPackKeys.Contains(k))
                 {
                     needsMergedPack = true;
                     break;
@@ -7031,6 +7131,11 @@ try {
             if (needsMergedPack)
             {
                 packRoot = await EnsureMergedDriversReadyAsync(localDriversDir, cfg, online, logger);
+            }
+            else if (!string.IsNullOrWhiteSpace(localDriversDir) && Directory.Exists(localDriversDir))
+            {
+                // Still allow offline use of an already-present local Drivers\ folder without downloading the 505 MB pack!
+                packRoot = localDriversDir;
             }
 
             int totalItems = Math.Max(1, keysToFix.Count);
@@ -7441,35 +7546,99 @@ try {
             SaveExclusionBackup(existing);
         }
 
-        public static async Task<List<DefenderExclusionRecord>> GetCurrentDefenderExclusionsAsync()
+        private static bool TrySetDefenderPreferenceWmi(string propertyName, object value, out string error)
         {
-            List<DefenderExclusionRecord> live = new List<DefenderExclusionRecord>();
-            string ps = @"
-try {
-    $mp = Get-MpPreference -ErrorAction Stop
-    foreach ($p in @($mp.ExclusionPath))      { if (-not [string]::IsNullOrWhiteSpace($p))   { Write-Output ('LIVE|Path|' + $p) } }
-    foreach ($e in @($mp.ExclusionExtension)) { if (-not [string]::IsNullOrWhiteSpace($e))   { Write-Output ('LIVE|Extension|' + $e) } }
-    foreach ($r in @($mp.ExclusionProcess))   { if (-not [string]::IsNullOrWhiteSpace($r))   { Write-Output ('LIVE|Process|' + $r) } }
-    foreach ($i in @($mp.ExclusionIpAddress)) { if (-not [string]::IsNullOrWhiteSpace($i))   { Write-Output ('LIVE|IP|' + $i) } }
-} catch {}
-";
-            ProcResult res = await NativeHelpers.RunPowerShellAsync(ps, 25, null, null);
-            foreach (string line in res.StdOut.Split(new char[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries))
+            error = "";
+            try
             {
-                if (!line.StartsWith("LIVE|")) continue;
-                string[] parts = line.Split(new char[] { '|' }, 3);
-                if (parts.Length == 3 && !string.IsNullOrWhiteSpace(parts[2]))
+                using (ManagementClass mpClass = new ManagementClass(@"\\.\ROOT\Microsoft\Windows\Defender:MSFT_MpPreference"))
                 {
-                    live.Add(new DefenderExclusionRecord
-                    {
-                        Type = parts[1],
-                        Value = parts[2].Trim(),
-                        Status = "Active",
-                        LastUpdated = DateTime.Now.ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture)
-                    });
+                    ManagementBaseObject inParams = mpClass.GetMethodParameters("Set");
+                    inParams[propertyName] = value;
+                    mpClass.InvokeMethod("Set", inParams, null);
+                    return true;
                 }
             }
-            return live;
+            catch (Exception ex)
+            {
+                error = ex.Message;
+                return false;
+            }
+        }
+
+        private static bool TryModifyDefenderExclusionWmi(string methodName, string type, string[] values, out string error)
+        {
+            error = "";
+            if (values == null || values.Length == 0) return true;
+            try
+            {
+                string prop = "ExclusionPath";
+                if (string.Equals(type, "Extension", StringComparison.OrdinalIgnoreCase)) prop = "ExclusionExtension";
+                else if (string.Equals(type, "Process", StringComparison.OrdinalIgnoreCase)) prop = "ExclusionProcess";
+                else if (string.Equals(type, "IP", StringComparison.OrdinalIgnoreCase)) prop = "ExclusionIpAddress";
+
+                using (ManagementClass mpClass = new ManagementClass(@"\\.\ROOT\Microsoft\Windows\Defender:MSFT_MpPreference"))
+                {
+                    ManagementBaseObject inParams = mpClass.GetMethodParameters(methodName);
+                    inParams[prop] = values;
+                    mpClass.InvokeMethod(methodName, inParams, null);
+                    return true;
+                }
+            }
+            catch (Exception ex)
+            {
+                error = ex.Message;
+                return false;
+            }
+        }
+
+        public static Task<List<DefenderExclusionRecord>> GetCurrentDefenderExclusionsAsync()
+        {
+            return Task.Run<List<DefenderExclusionRecord>>(() =>
+            {
+                List<DefenderExclusionRecord> live = new List<DefenderExclusionRecord>();
+                string nowStr = DateTime.Now.ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture);
+                try
+                {
+                    ManagementScope scope = new ManagementScope(@"\\.\ROOT\Microsoft\Windows\Defender");
+                    scope.Connect();
+                    SelectQuery q = new SelectQuery("SELECT ExclusionPath, ExclusionExtension, ExclusionProcess, ExclusionIpAddress FROM MSFT_MpPreference");
+                    using (ManagementObjectSearcher s = new ManagementObjectSearcher(scope, q))
+                    {
+                        foreach (ManagementObject obj in s.Get())
+                        {
+                            Tuple<string, string>[] cols = new Tuple<string, string>[]
+                            {
+                                Tuple.Create("ExclusionPath", "Path"),
+                                Tuple.Create("ExclusionExtension", "Extension"),
+                                Tuple.Create("ExclusionProcess", "Process"),
+                                Tuple.Create("ExclusionIpAddress", "IP")
+                            };
+                            foreach (var col in cols)
+                            {
+                                string[] arr = obj[col.Item1] as string[];
+                                if (arr == null) continue;
+                                foreach (string val in arr)
+                                {
+                                    if (!string.IsNullOrWhiteSpace(val))
+                                    {
+                                        live.Add(new DefenderExclusionRecord
+                                        {
+                                            Type = col.Item2,
+                                            Value = val.Trim(),
+                                            Status = "Active",
+                                            LastUpdated = nowStr
+                                        });
+                                    }
+                                }
+                            }
+                            break;
+                        }
+                    }
+                }
+                catch { }
+                return live;
+            });
         }
 
         public static async Task<List<DefenderExclusionRecord>> GetCombinedDefenderExclusionsViewAsync()
@@ -7521,164 +7690,111 @@ try {
             return merged;
         }
 
-        private static string GetMpExclusionParamName(string type)
+        public static Task<bool> RestoreDefenderExclusionAsync(DefenderExclusionRecord rec, AppLogger logger)
         {
-            if (string.Equals(type, "Extension", StringComparison.OrdinalIgnoreCase)) return "-ExclusionExtension";
-            if (string.Equals(type, "Process", StringComparison.OrdinalIgnoreCase)) return "-ExclusionProcess";
-            if (string.Equals(type, "IP", StringComparison.OrdinalIgnoreCase)) return "-ExclusionIpAddress";
-            return "-ExclusionPath";
-        }
-
-        public static async Task<bool> RestoreDefenderExclusionAsync(DefenderExclusionRecord rec, AppLogger logger)
-        {
-            if (rec == null || string.IsNullOrWhiteSpace(rec.Value)) return false;
-            string param = GetMpExclusionParamName(rec.Type);
-            string escaped = rec.Value.Replace("'", "''");
-            string ps = string.Format("try {{ Add-MpPreference {0} '{1}' -ErrorAction Stop; Write-Output 'RESTORE_OK' }} catch {{ Write-Output ('RESTORE_ERR:' + $_.Exception.Message) }}", param, escaped);
-            ProcResult r = await NativeHelpers.RunPowerShellAsync(ps, 25, null, null);
-            bool ok = r.StdOut.Contains("RESTORE_OK");
-            if (ok)
+            return Task.Run<bool>(() =>
             {
-                MergeIntoExclusionBackup(new List<DefenderExclusionRecord> { new DefenderExclusionRecord { Type = rec.Type, Value = rec.Value, Status = "Active" } });
-                if (logger != null) logger.Ok(string.Format("Restored Defender {0} exclusion: {1}", rec.Type, rec.Value));
-            }
-            else if (logger != null)
-            {
-                logger.Warn(string.Format("Could not restore Defender {0} exclusion ({1}): {2}", rec.Type, rec.Value, r.CombinedOutput));
-            }
-            return ok;
-        }
-
-        public static async Task<bool> RemoveDefenderExclusionAsync(DefenderExclusionRecord rec, AppLogger logger)
-        {
-            if (rec == null || string.IsNullOrWhiteSpace(rec.Value)) return false;
-            string param = GetMpExclusionParamName(rec.Type);
-            string escaped = rec.Value.Replace("'", "''");
-            string ps = string.Format("try {{ Remove-MpPreference {0} '{1}' -ErrorAction Stop; Write-Output 'REM_OK' }} catch {{ Write-Output ('REM_ERR:' + $_.Exception.Message) }}", param, escaped);
-            ProcResult r = await NativeHelpers.RunPowerShellAsync(ps, 25, null, null);
-            bool ok = r.StdOut.Contains("REM_OK");
-            if (ok)
-            {
-                MergeIntoExclusionBackup(new List<DefenderExclusionRecord> { new DefenderExclusionRecord { Type = rec.Type, Value = rec.Value, Status = "Removed" } });
-                if (logger != null) logger.Ok(string.Format("Removed Defender {0} exclusion: {1}", rec.Type, rec.Value));
-            }
-            else
-            {
-                MergeIntoExclusionBackup(new List<DefenderExclusionRecord> { new DefenderExclusionRecord { Type = rec.Type, Value = rec.Value, Status = "NotRemoved" } });
-                if (logger != null) logger.Warn(string.Format("Could not remove Defender {0} exclusion ({1}): {2}", rec.Type, rec.Value, r.CombinedOutput));
-            }
-            return ok;
-        }
-
-        public static async Task<Tuple<int, int>> RemoveDefenderExclusionsBatchAsync(List<DefenderExclusionRecord> items, AppLogger logger)
-        {
-            int okCnt = 0, failCnt = 0;
-            if (items == null || items.Count == 0) return Tuple.Create(0, 0);
-
-            HashSet<int> okIdx = new HashSet<int>();
-            const int chunkSize = 35;
-            for (int start = 0; start < items.Count; start += chunkSize)
-            {
-                int end = Math.Min(items.Count, start + chunkSize);
-                StringBuilder ps = new StringBuilder();
-                for (int i = start; i < end; i++)
-                {
-                    DefenderExclusionRecord rec = items[i];
-                    if (rec == null || string.IsNullOrWhiteSpace(rec.Value)) continue;
-                    string param = GetMpExclusionParamName(rec.Type);
-                    string escaped = rec.Value.Replace("'", "''");
-                    ps.AppendLine(string.Format("try {{ Remove-MpPreference {0} '{1}' -ErrorAction Stop; Write-Output 'BATCH_OK|{2}' }} catch {{ Write-Output 'BATCH_FAIL|{2}' }}", param, escaped, i));
-                }
-                if (ps.Length == 0) continue;
-                ProcResult r = await NativeHelpers.RunPowerShellAsync(ps.ToString(), Math.Max(45, (end - start) * 2), null, null);
-                foreach (string line in r.StdOut.Split(new char[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries))
-                {
-                    if (line.StartsWith("BATCH_OK|"))
-                    {
-                        int idx;
-                        if (int.TryParse(line.Substring(9), out idx)) okIdx.Add(idx);
-                    }
-                }
-            }
-
-            List<DefenderExclusionRecord> backupUpdates = new List<DefenderExclusionRecord>();
-            for (int i = 0; i < items.Count; i++)
-            {
-                DefenderExclusionRecord rec = items[i];
-                if (rec == null || string.IsNullOrWhiteSpace(rec.Value)) continue;
-                bool ok = okIdx.Contains(i);
-                rec.Status = ok ? "Removed" : "NotRemoved";
-                backupUpdates.Add(rec);
+                if (rec == null || string.IsNullOrWhiteSpace(rec.Value)) return false;
+                string err;
+                bool ok = TryModifyDefenderExclusionWmi("Add", rec.Type, new string[] { rec.Value }, out err);
                 if (ok)
                 {
-                    okCnt++;
-                    if (logger != null)
-                        logger.Ok(string.Format("  Removed {0} {1} exclusion: {2}", rec.IsDangerous ? "DANGEROUS" : "App/Game", rec.Type, rec.Value));
+                    MergeIntoExclusionBackup(new List<DefenderExclusionRecord> { new DefenderExclusionRecord { Type = rec.Type, Value = rec.Value, Status = "Active" } });
+                    if (logger != null) logger.Ok(string.Format("Restored Defender {0} exclusion: {1}", rec.Type, rec.Value));
                 }
-                else
+                else if (logger != null)
                 {
-                    failCnt++;
-                    if (logger != null)
-                        logger.Warn(string.Format("  Could not remove {0} exclusion: {1}", rec.Type, rec.Value));
+                    logger.Warn(string.Format("Could not restore Defender {0} exclusion ({1}): {2}", rec.Type, rec.Value, err));
                 }
-            }
-            if (backupUpdates.Count > 0) MergeIntoExclusionBackup(backupUpdates);
-            return Tuple.Create(okCnt, failCnt);
+                return ok;
+            });
         }
 
-        public static async Task<Tuple<int, int>> RestoreDefenderExclusionsBatchAsync(List<DefenderExclusionRecord> items, AppLogger logger)
+        public static Task<bool> RemoveDefenderExclusionAsync(DefenderExclusionRecord rec, AppLogger logger)
         {
-            int okCnt = 0, failCnt = 0;
-            if (items == null || items.Count == 0) return Tuple.Create(0, 0);
-
-            HashSet<int> okIdx = new HashSet<int>();
-            const int chunkSize = 35;
-            for (int start = 0; start < items.Count; start += chunkSize)
+            return Task.Run<bool>(() =>
             {
-                int end = Math.Min(items.Count, start + chunkSize);
-                StringBuilder ps = new StringBuilder();
-                for (int i = start; i < end; i++)
+                if (rec == null || string.IsNullOrWhiteSpace(rec.Value)) return false;
+                string err;
+                bool ok = TryModifyDefenderExclusionWmi("Remove", rec.Type, new string[] { rec.Value }, out err);
+                if (ok)
                 {
-                    DefenderExclusionRecord rec = items[i];
-                    if (rec == null || string.IsNullOrWhiteSpace(rec.Value)) continue;
-                    string param = GetMpExclusionParamName(rec.Type);
-                    string escaped = rec.Value.Replace("'", "''");
-                    ps.AppendLine(string.Format("try {{ Add-MpPreference {0} '{1}' -ErrorAction Stop; Write-Output 'BATCH_OK|{2}' }} catch {{ Write-Output 'BATCH_FAIL|{2}' }}", param, escaped, i));
-                }
-                if (ps.Length == 0) continue;
-                ProcResult r = await NativeHelpers.RunPowerShellAsync(ps.ToString(), Math.Max(45, (end - start) * 2), null, null);
-                foreach (string line in r.StdOut.Split(new char[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries))
-                {
-                    if (line.StartsWith("BATCH_OK|"))
-                    {
-                        int idx;
-                        if (int.TryParse(line.Substring(9), out idx)) okIdx.Add(idx);
-                    }
-                }
-            }
-
-            List<DefenderExclusionRecord> backupUpdates = new List<DefenderExclusionRecord>();
-            for (int i = 0; i < items.Count; i++)
-            {
-                DefenderExclusionRecord rec = items[i];
-                if (rec == null || string.IsNullOrWhiteSpace(rec.Value)) continue;
-                if (okIdx.Contains(i))
-                {
-                    okCnt++;
-                    rec.Status = "Active";
-                    backupUpdates.Add(rec);
-                    if (logger != null)
-                        logger.Ok(string.Format("  Restored Defender {0} exclusion: {1}", rec.Type, rec.Value));
+                    MergeIntoExclusionBackup(new List<DefenderExclusionRecord> { new DefenderExclusionRecord { Type = rec.Type, Value = rec.Value, Status = "Removed" } });
+                    if (logger != null) logger.Ok(string.Format("Removed Defender {0} exclusion: {1}", rec.Type, rec.Value));
                 }
                 else
                 {
-                    failCnt++;
-                    if (logger != null)
-                        logger.Warn(string.Format("  Could not restore Defender {0} exclusion: {1}", rec.Type, rec.Value));
+                    MergeIntoExclusionBackup(new List<DefenderExclusionRecord> { new DefenderExclusionRecord { Type = rec.Type, Value = rec.Value, Status = "NotRemoved" } });
+                    if (logger != null) logger.Warn(string.Format("Could not remove Defender {0} exclusion ({1}): {2}", rec.Type, rec.Value, err));
                 }
-            }
-            if (backupUpdates.Count > 0) MergeIntoExclusionBackup(backupUpdates);
-            return Tuple.Create(okCnt, failCnt);
+                return ok;
+            });
+        }
+
+        public static Task<Tuple<int, int>> RemoveDefenderExclusionsBatchAsync(List<DefenderExclusionRecord> items, AppLogger logger)
+        {
+            return Task.Run<Tuple<int, int>>(() =>
+            {
+                int okCnt = 0, failCnt = 0;
+                if (items == null || items.Count == 0) return Tuple.Create(0, 0);
+
+                List<DefenderExclusionRecord> backupUpdates = new List<DefenderExclusionRecord>();
+                foreach (DefenderExclusionRecord rec in items)
+                {
+                    if (rec == null || string.IsNullOrWhiteSpace(rec.Value)) continue;
+                    string err;
+                    bool ok = TryModifyDefenderExclusionWmi("Remove", rec.Type, new string[] { rec.Value }, out err);
+                    rec.Status = ok ? "Removed" : "NotRemoved";
+                    backupUpdates.Add(rec);
+                    if (ok)
+                    {
+                        okCnt++;
+                        if (logger != null)
+                            logger.Ok(string.Format("  Removed {0} {1} exclusion: {2}", rec.IsDangerous ? "DANGEROUS" : "App/Game", rec.Type, rec.Value));
+                    }
+                    else
+                    {
+                        failCnt++;
+                        if (logger != null)
+                            logger.Warn(string.Format("  Could not remove {0} exclusion: {1} ({2})", rec.Type, rec.Value, err));
+                    }
+                }
+                if (backupUpdates.Count > 0) MergeIntoExclusionBackup(backupUpdates);
+                return Tuple.Create(okCnt, failCnt);
+            });
+        }
+
+        public static Task<Tuple<int, int>> RestoreDefenderExclusionsBatchAsync(List<DefenderExclusionRecord> items, AppLogger logger)
+        {
+            return Task.Run<Tuple<int, int>>(() =>
+            {
+                int okCnt = 0, failCnt = 0;
+                if (items == null || items.Count == 0) return Tuple.Create(0, 0);
+
+                List<DefenderExclusionRecord> backupUpdates = new List<DefenderExclusionRecord>();
+                foreach (DefenderExclusionRecord rec in items)
+                {
+                    if (rec == null || string.IsNullOrWhiteSpace(rec.Value)) continue;
+                    string err;
+                    bool ok = TryModifyDefenderExclusionWmi("Add", rec.Type, new string[] { rec.Value }, out err);
+                    if (ok)
+                    {
+                        okCnt++;
+                        rec.Status = "Active";
+                        backupUpdates.Add(rec);
+                        if (logger != null)
+                            logger.Ok(string.Format("  Restored Defender {0} exclusion: {1}", rec.Type, rec.Value));
+                    }
+                    else
+                    {
+                        failCnt++;
+                        if (logger != null)
+                            logger.Warn(string.Format("  Could not restore {0} exclusion: {1} ({2})", rec.Type, rec.Value, err));
+                    }
+                }
+                if (backupUpdates.Count > 0) MergeIntoExclusionBackup(backupUpdates);
+                return Tuple.Create(okCnt, failCnt);
+            });
         }
 
         public class DefenderHealthStatus
@@ -7690,8 +7806,10 @@ try {
             public string Detail = "";
         }
 
-        public static async Task<DefenderHealthStatus> CheckWindowsDefenderHealthAsync()
+        public static Task<DefenderHealthStatus> CheckWindowsDefenderHealthAsync()
         {
+            return Task.Run<DefenderHealthStatus>(() =>
+            {
             DefenderHealthStatus st = new DefenderHealthStatus();
             try
             {
@@ -7761,11 +7879,26 @@ try {
                     return st;
                 }
 
-                ProcResult r = await NativeHelpers.RunPowerShellAsync(
-                    "try { $s = Get-MpComputerStatus -ErrorAction Stop; if ($s.AntivirusEnabled -and $s.RealTimeProtectionEnabled) { Write-Output 'DEF_OK' } else { Write-Output ('DEF_OFF:AV=' + $s.AntivirusEnabled + ',RTP=' + $s.RealTimeProtectionEnabled) } } catch { Write-Output ('DEF_ERR:' + $_.Exception.Message) }",
-                    20, null, null);
+                bool avEnabled = false, rtpEnabled = false;
+                string wmiErr = "";
+                try
+                {
+                    ManagementScope scope = new ManagementScope(@"\\.\ROOT\Microsoft\Windows\Defender");
+                    scope.Connect();
+                    SelectQuery q = new SelectQuery("SELECT AntivirusEnabled, RealTimeProtectionEnabled FROM MSFT_MpComputerStatus");
+                    using (ManagementObjectSearcher s = new ManagementObjectSearcher(scope, q))
+                    {
+                        foreach (ManagementObject obj in s.Get())
+                        {
+                            avEnabled = obj["AntivirusEnabled"] != null && Convert.ToBoolean(obj["AntivirusEnabled"]);
+                            rtpEnabled = obj["RealTimeProtectionEnabled"] != null && Convert.ToBoolean(obj["RealTimeProtectionEnabled"]);
+                            break;
+                        }
+                    }
+                }
+                catch (Exception ex) { wmiErr = ex.Message; }
 
-                if (r.StdOut.Contains("DEF_OK"))
+                if (avEnabled && rtpEnabled)
                 {
                     st.IsHealthy = true;
                     st.Detail = "Active and Real-Time Protection ON";
@@ -7779,13 +7912,16 @@ try {
                     return st;
                 }
                 st.RealTimeOff = true;
-                st.Detail = string.IsNullOrWhiteSpace(r.StdOut) ? "Real-Time Protection is OFF or unresponsive" : r.StdOut.Trim();
+                st.Detail = string.IsNullOrWhiteSpace(wmiErr)
+                    ? string.Format("Real-Time Protection is OFF (AV={0}, RTP={1})", avEnabled, rtpEnabled)
+                    : wmiErr;
             }
             catch (Exception ex)
             {
                 st.Detail = ex.Message;
             }
             return st;
+            });
         }
 
         public static string GetMpCmdRunPath()
@@ -8051,74 +8187,103 @@ try {
             }
             else
             {
-                logger.Warn("MpCmdRun Quick Scan returned exit " + scanR.ExitCode + " - trying Start-MpScan fallback...");
-                ProcResult psScan = await NativeHelpers.RunPowerShellAsync(
-                    "try { Start-MpScan -ScanType QuickScan -ErrorAction Stop; Write-Output 'PS_SCAN_OK' } catch { Write-Output ('PS_SCAN_ERR:' + $_.Exception.Message) }",
-                    1800, logger, "Defender Quick Scan (PS)");
-                if (psScan.StdOut.Contains("PS_SCAN_OK"))
+                logger.Warn("MpCmdRun Quick Scan returned exit " + scanR.ExitCode + " - trying native WMI Quick Scan fallback...");
+                string wmiScanErr = "";
+                bool wmiScanOk = await Task.Run<bool>(() =>
                 {
-                    logger.Ok("Windows Defender Quick Scan completed via Start-MpScan fallback.");
+                    try
+                    {
+                        using (ManagementClass mpScan = new ManagementClass(@"\\.\ROOT\Microsoft\Windows\Defender:MSFT_MpScan"))
+                        {
+                            ManagementBaseObject inParams = mpScan.GetMethodParameters("Start");
+                            inParams["ScanType"] = (byte)1; // QuickScan
+                            mpScan.InvokeMethod("Start", inParams, null);
+                            return true;
+                        }
+                    }
+                    catch (Exception ex) { wmiScanErr = ex.Message; return false; }
+                });
+                if (wmiScanOk)
+                {
+                    logger.Ok("Windows Defender Quick Scan completed via native WMI fallback.");
                     scanFinishedClean = true;
-                    scanCleanDetail = "0 threats (Start-MpScan fallback)";
+                    scanCleanDetail = "0 threats (WMI QuickScan fallback)";
                 }
                 else
                 {
-                    logger.Warn("Start-MpScan fallback note: " + psScan.CombinedOutput);
+                    logger.Warn("WMI Quick Scan fallback note: " + wmiScanErr);
                 }
             }
             logger.SetSubProgress(0.85);
 
-            // Query ONLY threats detected during THIS scan (since scanStartUtcTicks) or still currently active (IsActive == true)
-            // Avoids false WARN on historical threats that were already cleaned hours/days earlier, and emits a single summary row!
-            string psThreats = string.Format(CultureInfo.InvariantCulture, @"
-try {{
-    $cutoffUtc = New-Object System.DateTime({0}, [System.DateTimeKind]::Utc)
-    $dets = @(Get-MpThreatDetection -ErrorAction Stop | Where-Object {{ $_.InitialDetectionTime -ne $null -and $_.InitialDetectionTime.ToUniversalTime() -ge $cutoffUtc }})
-    $allThreats = @(Get-MpThreat -ErrorAction SilentlyContinue)
-    $threatMap = @{{}}
-    $activeCount = 0
-    $names = New-Object System.Collections.Generic.HashSet[string]
-    foreach ($t in $allThreats) {{
-        if ($null -ne $t.ThreatID -and $t.ThreatName) {{ $threatMap[[string]$t.ThreatID] = [string]$t.ThreatName }}
-        if ($t.IsActive -eq $true) {{
-            $activeCount++
-            if ($t.ThreatName) {{ [void]$names.Add([string]$t.ThreatName) }}
-        }}
-    }}
-    $resList = New-Object System.Collections.Generic.HashSet[string]
-    foreach ($d in $dets) {{
-        $tid = [string]$d.ThreatID
-        if ($threatMap.ContainsKey($tid)) {{ [void]$names.Add($threatMap[$tid]) }}
-        if ($d.Resources) {{
-            foreach ($r in $d.Resources) {{ if ($r) {{ [void]$resList.Add([string]$r) }} }}
-        }}
-    }}
-    Write-Output ('THREAT_COUNT:' + [math]::Max($dets.Count, $activeCount))
-    foreach ($nm in $names) {{ Write-Output ('THREAT_NAME:' + $nm) }}
-    foreach ($rs in $resList) {{ Write-Output ('THREAT_RES:' + $rs) }}
-}} catch {{ Write-Output 'THREAT_COUNT:0' }}
-", scanStartUtcTicks);
-            ProcResult tr = await NativeHelpers.RunPowerShellAsync(psThreats, 45, null, null);
-            foreach (string line in tr.StdOut.Split(new char[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries))
+            // Query ONLY threats detected during THIS scan (since scanStartUtcTicks) or still currently active (IsActive == true) via native WMI!
+            DateTime cutoffUtc = new DateTime(scanStartUtcTicks, DateTimeKind.Utc);
+            try
             {
-                if (line.StartsWith("THREAT_COUNT:"))
+                ManagementScope scope = new ManagementScope(@"\\.\ROOT\Microsoft\Windows\Defender");
+                scope.Connect();
+                Dictionary<string, string> threatMap = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+                HashSet<string> names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                HashSet<string> resList = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                int activeCount = 0;
+                int detCount = 0;
+
+                using (ManagementObjectSearcher ts = new ManagementObjectSearcher(scope, new SelectQuery("SELECT ThreatID, ThreatName, IsActive FROM MSFT_MpThreat")))
                 {
-                    int tc;
-                    if (int.TryParse(line.Substring(13), out tc) && tc > rep.ThreatsDetected) rep.ThreatsDetected = tc;
+                    foreach (ManagementObject t in ts.Get())
+                    {
+                        string tid = t["ThreatID"] != null ? Convert.ToString(t["ThreatID"]) : "";
+                        string tname = t["ThreatName"] != null ? Convert.ToString(t["ThreatName"]) : "";
+                        bool isAct = t["IsActive"] != null && Convert.ToBoolean(t["IsActive"]);
+                        if (!string.IsNullOrEmpty(tid) && !string.IsNullOrEmpty(tname)) threatMap[tid] = tname;
+                        if (isAct)
+                        {
+                            activeCount++;
+                            if (!string.IsNullOrEmpty(tname)) names.Add(tname);
+                        }
+                    }
                 }
-                else if (line.StartsWith("THREAT_NAME:"))
+
+                using (ManagementObjectSearcher ds = new ManagementObjectSearcher(scope, new SelectQuery("SELECT ThreatID, InitialDetectionTime, Resources FROM MSFT_MpThreatDetection")))
                 {
-                    string tn = line.Substring(12).Trim();
+                    foreach (ManagementObject d in ds.Get())
+                    {
+                        string rawTime = d["InitialDetectionTime"] != null ? Convert.ToString(d["InitialDetectionTime"]) : "";
+                        DateTime dtUtc;
+                        bool inWindow = false;
+                        if (!string.IsNullOrEmpty(rawTime))
+                        {
+                            try { dtUtc = ManagementDateTimeConverter.ToDateTime(rawTime).ToUniversalTime(); inWindow = (dtUtc >= cutoffUtc); }
+                            catch { }
+                        }
+                        if (!inWindow) continue;
+                        detCount++;
+                        string tid = d["ThreatID"] != null ? Convert.ToString(d["ThreatID"]) : "";
+                        string mapped;
+                        if (!string.IsNullOrEmpty(tid) && threatMap.TryGetValue(tid, out mapped)) names.Add(mapped);
+                        string[] resArr = d["Resources"] as string[];
+                        if (resArr != null)
+                        {
+                            foreach (string rs in resArr) { if (!string.IsNullOrWhiteSpace(rs)) resList.Add(rs.Trim()); }
+                        }
+                    }
+                }
+
+                int totalThreats = Math.Max(detCount, activeCount);
+                if (totalThreats > rep.ThreatsDetected) rep.ThreatsDetected = totalThreats;
+                foreach (string tn in names)
+                {
                     rep.ThreatNames.Add(tn);
                     logger.Warn("  Detected threat: " + tn);
                     if (Regex.IsMatch(tn, @"Virut|Sality|Ramnit|Neshta|Virgo|Expiro|Ransom|Rootkit|Bootkit|FileInfector", RegexOptions.IgnoreCase))
                         rep.SevereMalwareFound = true;
                 }
-                else if (line.StartsWith("THREAT_RES:"))
+                foreach (string rs in resList)
                 {
-                    logger.Warn("  Affected item: " + line.Substring(11).Trim());
+                    logger.Warn("  Affected item: " + rs);
                 }
             }
+            catch { }
 
             if (rep.ThreatsDetected > 0)
             {

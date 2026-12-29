@@ -63,6 +63,7 @@ namespace iBogy
 
         private bool _busy = false;
         private bool _loadingItems = false;
+        private volatile bool _cancelRequested = false;
         private readonly List<AppUpgradeItem> _items = new List<AppUpgradeItem>();
 
         public UpdateAppsDialog(string appDir, AppLogger logger, Icon icon, bool darkMode, bool arabicMode)
@@ -75,6 +76,7 @@ namespace iBogy
             if (icon != null) Icon = icon;
             Text = _ar ? "تحديث البرامج المثبتة (اختيار يدوي آمن) — iBOGY" : "Update Installed Apps (Safe Selective) — iBOGY";
             ClientSize = new Size(760, 510);
+            AutoScaleMode = AutoScaleMode.None;
             FormBorderStyle = FormBorderStyle.FixedDialog;
             StartPosition = FormStartPosition.CenterParent;
             MaximizeBox = false;
@@ -135,10 +137,10 @@ namespace iBogy
             };
             Controls.Add(_lv);
 
-            _btnAll = MakeBtn(_ar ? "تحديد الكل" : "Select All", 16, 392, 108, Color.FromArgb(62, 68, 82));
-            _btnSafe = MakeBtn(_ar ? "الآمنة فقط" : "Safe Only", 130, 392, 110, Color.FromArgb(0, 128, 128));
-            _btnNone = MakeBtn(_ar ? "إلغاء الكل" : "Unselect All", 246, 392, 110, Color.FromArgb(62, 68, 82));
-            _btnRefresh = MakeBtn(_ar ? "إعادة الفحص" : "Refresh", 362, 392, 110, Color.FromArgb(0, 120, 212));
+            _btnAll = MakeBtn(_ar ? "تحديد الكل" : "Select All", _ar ? 636 : 16, 392, 108, Color.FromArgb(62, 68, 82));
+            _btnSafe = MakeBtn(_ar ? "الآمنة فقط" : "Safe Only", _ar ? 520 : 130, 392, 110, Color.FromArgb(0, 128, 128));
+            _btnNone = MakeBtn(_ar ? "إلغاء الكل" : "Unselect All", _ar ? 404 : 246, 392, 110, Color.FromArgb(62, 68, 82));
+            _btnRefresh = MakeBtn(_ar ? "إعادة الفحص" : "Refresh", _ar ? 288 : 362, 392, 110, Color.FromArgb(0, 120, 212));
 
             _btnAll.Click += (s, e) => { if (_busy) return; foreach (ListViewItem it in _lv.Items) it.Checked = true; };
             _btnSafe.Click += (s, e) =>
@@ -158,7 +160,7 @@ namespace iBogy
 
             _lblStatus = new Label
             {
-                Location = new Point(16, 448),
+                Location = new Point(_ar ? 300 : 16, 448),
                 Size = new Size(444, 44),
                 RightToLeft = _ar ? RightToLeft.Yes : RightToLeft.No,
                 TextAlign = ContentAlignment.MiddleLeft,
@@ -168,15 +170,27 @@ namespace iBogy
             };
             Controls.Add(_lblStatus);
 
-            _btnUpdate = MakeBtn(_ar ? "تحديث المحدد فقط" : "Update Selected", 468, 454, 170, cOrange);
+            _btnUpdate = MakeBtn(_ar ? "تحديث المحدد فقط" : "Update Selected", _ar ? 122 : 468, 454, 170, cOrange);
             _btnUpdate.Font = new Font("Segoe UI Semibold", 9.2f, FontStyle.Bold);
             _btnUpdate.Click += async (s, e) => await RunSelectedUpdatesAsync();
 
-            _btnClose = MakeBtn(_ar ? "إغلاق" : "Close", 646, 454, 98, Color.FromArgb(90, 96, 110));
-            _btnClose.Click += (s, e) => { if (!_busy) Close(); };
+            _btnClose = MakeBtn(_ar ? "إغلاق" : "Close", _ar ? 16 : 646, 454, 98, Color.FromArgb(90, 96, 110));
+            _btnClose.Click += (s, e) =>
+            {
+                if (_busy) { _cancelRequested = true; _btnClose.Enabled = false; _lblStatus.Text = _ar ? "جاري الإيقاف بعد انتهاء الخطوة الحالية..." : "Stopping after current step..."; return; }
+                Close();
+            };
 
             Shown += async (s, e) => await LoadUpgradesAsync();
-            FormClosing += (s, e) => { if (_busy && e.CloseReason == CloseReason.UserClosing) e.Cancel = true; };
+            FormClosing += (s, e) =>
+            {
+                if (_busy && e.CloseReason == CloseReason.UserClosing)
+                {
+                    _cancelRequested = true;
+                    _lblStatus.Text = _ar ? "جاري الإيقاف بأمان بعد انتهاء الخطوة الحالية..." : "Stopping safely after current step...";
+                    e.Cancel = true;
+                }
+            };
         }
 
         private Button MakeBtn(string text, int x, int y, int w, Color bg)
@@ -203,9 +217,12 @@ namespace iBogy
                 Color txt = _dark ? Color.FromArgb(154, 162, 178) : Color.FromArgb(112, 120, 134);
                 using (SolidBrush br = new SolidBrush(fill)) e.Graphics.FillRectangle(br, b.ClientRectangle);
                 using (Pen pen = new Pen(bdr, 1)) e.Graphics.DrawRectangle(pen, 0, 0, b.Width - 1, b.Height - 1);
-                TextFormatFlags fl = TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix;
-                if (_ar) fl |= TextFormatFlags.RightToLeft;
-                TextRenderer.DrawText(e.Graphics, b.Text, b.Font, b.ClientRectangle, txt, fl);
+                using (SolidBrush tb = new SolidBrush(txt))
+                using (StringFormat sf = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center })
+                {
+                    if (_ar) sf.FormatFlags |= StringFormatFlags.DirectionRightToLeft;
+                    e.Graphics.DrawString(b.Text, b.Font, tb, b.ClientRectangle, sf);
+                }
             };
             Controls.Add(b);
             return b;
@@ -327,24 +344,43 @@ namespace iBogy
             }
             if (sepIdx <= 0) return list;
 
+            // Try English column indices first when present; otherwise fall back to language-independent right-to-left parsing
+            // so Arabic/French/German/etc. Windows display languages parse 100% accurately!
             string hdr = lines[sepIdx - 1];
             int idxId = hdr.IndexOf("Id", StringComparison.OrdinalIgnoreCase);
             int idxVer = hdr.IndexOf("Version", StringComparison.OrdinalIgnoreCase);
             int idxAvail = hdr.IndexOf("Available", StringComparison.OrdinalIgnoreCase);
-            if (idxId < 0 || idxVer < 0 || idxAvail < 0) return list;
+            bool hasEngCols = (idxId >= 0 && idxVer > idxId && idxAvail > idxVer);
 
             for (int i = sepIdx + 1; i < lines.Length; i++)
             {
                 string ln = lines[i];
-                if (ln.Length < idxAvail) continue;
-                if (ln.TrimStart().StartsWith("The following packages", StringComparison.OrdinalIgnoreCase)) break;
-                if (Regex.IsMatch(ln.Trim(), @"^\d+\s+upgrades?\s+available", RegexOptions.IgnoreCase)) break;
+                string trimmed = ln.Trim();
+                if (string.IsNullOrEmpty(trimmed)) continue;
+                if (trimmed.StartsWith("The following packages", StringComparison.OrdinalIgnoreCase)) break;
+                if (Regex.IsMatch(trimmed, @"^\d+\s+(upgrades?|تحديث|تحديثات)", RegexOptions.IgnoreCase)) break;
+                if (Regex.IsMatch(trimmed, @"^-{5,}$")) continue;
 
-                string name = ln.Substring(0, Math.Min(idxId, ln.Length)).Trim();
-                string idPart = ln.Substring(idxId, Math.Min(idxVer - idxId, ln.Length - idxId)).Trim();
-                string verPart = ln.Substring(idxVer, Math.Min(idxAvail - idxVer, ln.Length - idxVer)).Trim();
-                string rest = ln.Substring(idxAvail).Trim();
-                string avail = rest.Split(new char[] { ' ', '\t' }, StringSplitOptions.RemoveEmptyEntries)[0];
+                string name = "", idPart = "", verPart = "", avail = "";
+                if (hasEngCols && ln.Length >= idxAvail)
+                {
+                    name = ln.Substring(0, Math.Min(idxId, ln.Length)).Trim();
+                    idPart = ln.Substring(idxId, Math.Min(idxVer - idxId, ln.Length - idxId)).Trim();
+                    verPart = ln.Substring(idxVer, Math.Min(idxAvail - idxVer, ln.Length - idxVer)).Trim();
+                    string rest = ln.Substring(idxAvail).Trim();
+                    string[] rp = rest.Split(new char[] { ' ', '\t' }, StringSplitOptions.RemoveEmptyEntries);
+                    avail = rp.Length > 0 ? rp[0] : "";
+                }
+                else
+                {
+                    // Language-independent row match: <Name> <Id.With.Dot> [<] <CurVer> <AvailVer> [Source]
+                    Match mr = Regex.Match(trimmed, @"^(.+?)\s+([A-Za-z0-9_+-]+(?:\.[A-Za-z0-9_+-]+)+)\s+(?:<\s*)?([^\s]+)\s+([^\s]+)(?:\s+([^\s]+))?$");
+                    if (!mr.Success) continue;
+                    name = mr.Groups[1].Value.Trim();
+                    idPart = mr.Groups[2].Value.Trim();
+                    verPart = mr.Groups[3].Value.Trim();
+                    avail = mr.Groups[4].Value.Trim();
+                }
 
                 if (string.IsNullOrWhiteSpace(idPart) || !idPart.Contains(".")) continue;
                 if (idPart.Equals("Microsoft.DotNet.DesktopRuntime.8", StringComparison.OrdinalIgnoreCase) && avail == verPart) continue;
@@ -538,17 +574,28 @@ namespace iBogy
             try
             {
                 Directory.CreateDirectory(sessionRoot);
+                _cancelRequested = false;
+                _btnClose.Enabled = true;
+                _btnClose.Text = _ar ? "إيقاف" : "Cancel";
                 uiTimer.Start();
 
                 // Producer: start downloads in list order (max 2 concurrent) — immediately feeds install queue!
-                Task downloadAllTask = Task.Run(async () =>
+                Task downloadAllTask = null;
+                downloadAllTask = Task.Run(async () =>
                 {
                     List<Task> dlTasks = new List<Task>();
                     foreach (PipelineWorkItem wItem in work)
                     {
                         PipelineWorkItem w = wItem;
                         await dlSlots.WaitAsync();
-                        if (!IsAlive()) { dlSlots.Release(); break; }
+                        if (!IsAlive() || _cancelRequested)
+                        {
+                            w.Phase = WorkPhase.Done;
+                            lock (qLock) { readyQueue.Enqueue(w); }
+                            readySignal.Release();
+                            dlSlots.Release();
+                            continue;
+                        }
 
                         Task t = Task.Run(async () =>
                         {
@@ -599,10 +646,11 @@ namespace iBogy
                 for (int processed = 0; processed < total; processed++)
                 {
                     await readySignal.WaitAsync();
-                    if (!IsAlive()) break;
+                    if (!IsAlive() || _cancelRequested) break;
 
                     PipelineWorkItem w;
                     lock (qLock) { w = readyQueue.Dequeue(); }
+                    if (w.Phase == WorkPhase.Done) continue;
                     currentInstalling = w;
                     w.InstallStartUtc = DateTime.UtcNow;
                     w.Phase = WorkPhase.Installing;
@@ -686,10 +734,13 @@ namespace iBogy
             finally
             {
                 try { uiTimer.Stop(); uiTimer.Dispose(); } catch { }
-                try { readySignal.Dispose(); } catch { }
-                try { dlSlots.Dispose(); } catch { }
+                _cancelRequested = true;
                 try { if (Directory.Exists(sessionRoot)) Directory.Delete(sessionRoot, true); } catch { }
-                SetBusy(false);
+                if (IsAlive())
+                {
+                    _btnClose.Text = _ar ? "إغلاق" : "Close";
+                    SetBusy(false);
+                }
             }
             if (IsAlive()) await LoadUpgradesAsync();
         }

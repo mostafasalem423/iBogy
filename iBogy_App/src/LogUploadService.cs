@@ -100,7 +100,7 @@ namespace iBogy
             payload["appToken"] = config.LogUploadToken ?? "";
             payload["app"] = "iBogy";
             payload["eventType"] = evt;
-            payload["version"] = AppConfig.Version;
+            payload["version"] = "v" + AppConfig.Version;
             payload["osTag"] = profile != null ? profile.OSTag : "Windows";
             payload["osBuild"] = profile != null ? profile.OSBuild.ToString(CultureInfo.InvariantCulture) : "";
             payload["isLtsc"] = profile != null && profile.IsLTSC;
@@ -253,7 +253,10 @@ namespace iBogy
                 dlg.FormBorderStyle = FormBorderStyle.FixedDialog;
                 dlg.MaximizeBox = false;
                 dlg.MinimizeBox = false;
+                dlg.AutoScaleMode = AutoScaleMode.None;
                 dlg.StartPosition = FormStartPosition.CenterParent;
+                bool sendingReport = false;
+                dlg.FormClosing += (s0, e0) => { if (sendingReport && e0.CloseReason == CloseReason.UserClosing) e0.Cancel = true; };
                 dlg.BackColor = cBg;
                 dlg.ForeColor = cText;
                 dlg.Font = new Font("Segoe UI", 9.0f);
@@ -308,9 +311,9 @@ namespace iBogy
                 };
                 dlg.Controls.Add(lblFb);
 
-                Button btnPreview = new Button { Text = ar ? "معاينة التقرير" : "Preview Report", UseMnemonic = false, Location = new Point(20, 276), Size = new Size(140, 38), FlatStyle = FlatStyle.Flat, BackColor = Color.FromArgb(62, 70, 88), ForeColor = Color.White, Cursor = Cursors.Hand };
-                Button btnSend = new Button { Text = ar ? "إرسال التقرير" : "Send Report", UseMnemonic = false, Location = new Point(172, 276), Size = new Size(184, 38), FlatStyle = FlatStyle.Flat, BackColor = cOrange, ForeColor = Color.White, Font = new Font("Segoe UI Semibold", 9.2f, FontStyle.Bold), Cursor = Cursors.Hand };
-                Button btnCancel = new Button { Text = ar ? "إلغاء" : "Cancel", UseMnemonic = false, Location = new Point(368, 276), Size = new Size(102, 38), FlatStyle = FlatStyle.Flat, BackColor = Color.FromArgb(90, 96, 110), ForeColor = Color.White, Cursor = Cursors.Hand };
+                Button btnPreview = new Button { Text = ar ? "معاينة التقرير" : "Preview Report", UseMnemonic = false, Location = new Point(ar ? 330 : 20, 276), Size = new Size(140, 38), FlatStyle = FlatStyle.Flat, BackColor = Color.FromArgb(62, 70, 88), ForeColor = Color.White, Cursor = Cursors.Hand };
+                Button btnSend = new Button { Text = ar ? "إرسال التقرير" : "Send Report", UseMnemonic = false, Location = new Point(ar ? 134 : 172, 276), Size = new Size(184, 38), FlatStyle = FlatStyle.Flat, BackColor = cOrange, ForeColor = Color.White, Font = new Font("Segoe UI Semibold", 9.2f, FontStyle.Bold), Cursor = Cursors.Hand };
+                Button btnCancel = new Button { Text = ar ? "إلغاء" : "Cancel", UseMnemonic = false, Location = new Point(ar ? 20 : 368, 276), Size = new Size(102, 38), FlatStyle = FlatStyle.Flat, BackColor = Color.FromArgb(90, 96, 110), ForeColor = Color.White, Cursor = Cursors.Hand };
                 btnPreview.FlatAppearance.BorderSize = 0;
                 btnSend.FlatAppearance.BorderSize = 0;
                 btnCancel.FlatAppearance.BorderSize = 0;
@@ -325,19 +328,29 @@ namespace iBogy
                         Color txt = dark ? Color.FromArgb(154, 162, 178) : Color.FromArgb(112, 120, 134);
                         using (SolidBrush br = new SolidBrush(fill)) e2.Graphics.FillRectangle(br, btn.ClientRectangle);
                         using (Pen pen = new Pen(bdr, 1)) e2.Graphics.DrawRectangle(pen, 0, 0, btn.Width - 1, btn.Height - 1);
-                        TextFormatFlags fl = TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix;
-                        if (ar) fl |= TextFormatFlags.RightToLeft;
-                        TextRenderer.DrawText(e2.Graphics, btn.Text, btn.Font, btn.ClientRectangle, txt, fl);
+                        using (SolidBrush tb = new SolidBrush(txt))
+                        using (StringFormat sf = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center })
+                        {
+                            if (ar) sf.FormatFlags |= StringFormatFlags.DirectionRightToLeft;
+                            e2.Graphics.DrawString(btn.Text, btn.Font, tb, btn.ClientRectangle, sf);
+                        }
                     };
                 };
                 wireDisabled(btnPreview);
                 wireDisabled(btnSend);
                 wireDisabled(btnCancel);
 
-                btnPreview.Click += (s, e) =>
+                btnPreview.Click += async (s, e) =>
                 {
-                    string avN, fails;
-                    string preview = BuildSanitizedReportPreview(config, profile, logger, eventType, txtNote.Text, out avN, out fails);
+                    btnPreview.Enabled = false;
+                    string noteSnap = txtNote.Text;
+                    string preview = await Task.Run(() =>
+                    {
+                        string avN, fails;
+                        return BuildSanitizedReportPreview(config, profile, logger, eventType, noteSnap, out avN, out fails);
+                    });
+                    if (dlg.IsDisposed || dlg.Disposing) return;
+                    btnPreview.Enabled = true;
                     using (Form pf = new Form())
                     {
                         pf.Text = ar ? "معاينة التقرير الدقيق قبل الإرسال" : "Exact Sanitized Report Preview";
@@ -363,10 +376,12 @@ namespace iBogy
 
                 btnSend.Click += async (s, e) =>
                 {
+                    sendingReport = true;
                     btnSend.Enabled = false; btnPreview.Enabled = false; btnCancel.Enabled = false;
                     lblFb.ForeColor = cMuted;
                     lblFb.Text = ar ? "جارٍ إرسال التقرير..." : "Sending anonymous report...";
                     bool ok = await UploadBetaLogAsync(config, profile, logger, eventType, txtNote.Text);
+                    sendingReport = false;
                     if (dlg.IsDisposed || dlg.Disposing) return;
                     if (ok)
                     {

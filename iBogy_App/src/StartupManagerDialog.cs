@@ -17,6 +17,7 @@ namespace iBogy
             public bool IsRegistry;
             public bool IsHklm;
             public bool IsWow64;
+            public bool IsCommonStartup;
             public string FilePath;
             public bool InitialEnabled;
         }
@@ -25,6 +26,8 @@ namespace iBogy
         private const string ApprovedSubKey = @"Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run";
         private const string ApprovedSubKey32 = @"Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run32";
         private static readonly string DisabledFolderBackup = @"C:\ProgramData\iBogy\StartupDisabled";
+        private static readonly string DisabledUserBackup = @"C:\ProgramData\iBogy\StartupDisabled\User";
+        private static readonly string DisabledCommonBackup = @"C:\ProgramData\iBogy\StartupDisabled\Common";
 
         private readonly AppLogger _logger;
         private readonly bool _dark;
@@ -47,6 +50,7 @@ namespace iBogy
             if (icon != null) Icon = icon;
             Text = _ar ? "إدارة برامج بداية التشغيل (Startup Manager) — iBOGY" : "Startup Apps Manager — iBOGY";
             ClientSize = new Size(760, 490);
+            AutoScaleMode = AutoScaleMode.None;
             FormBorderStyle = FormBorderStyle.FixedDialog;
             StartPosition = FormStartPosition.CenterParent;
             MaximizeBox = false;
@@ -99,7 +103,7 @@ namespace iBogy
 
             _lblStatus = new Label
             {
-                Location = new Point(16, 434),
+                Location = new Point(_ar ? 404 : 16, 434),
                 Size = new Size(340, 34),
                 RightToLeft = _ar ? RightToLeft.Yes : RightToLeft.No,
                 TextAlign = ContentAlignment.MiddleLeft,
@@ -109,10 +113,10 @@ namespace iBogy
             };
             Controls.Add(_lblStatus);
 
-            _btnRefresh = MakeBtn(_ar ? "تحديث القائمة" : "Refresh", 368, 434, 114, Color.FromArgb(0, 120, 212));
-            _btnApply = MakeBtn(_ar ? "حفظ التغييرات" : "Apply Changes", 490, 434, 146, cOrange);
+            _btnRefresh = MakeBtn(_ar ? "تحديث القائمة" : "Refresh", _ar ? 282 : 368, 434, 114, Color.FromArgb(0, 120, 212));
+            _btnApply = MakeBtn(_ar ? "حفظ التغييرات" : "Apply Changes", _ar ? 126 : 490, 434, 146, cOrange);
             _btnApply.Font = new Font("Segoe UI Semibold", 9.1f, FontStyle.Bold);
-            _btnClose = MakeBtn(_ar ? "إغلاق" : "Close", 644, 434, 100, Color.FromArgb(90, 96, 110));
+            _btnClose = MakeBtn(_ar ? "إغلاق" : "Close", _ar ? 16 : 644, 434, 100, Color.FromArgb(90, 96, 110));
 
             _btnRefresh.Click += (s, e) => LoadStartupEntries();
             _btnApply.Click += (s, e) => ApplyChanges();
@@ -145,9 +149,12 @@ namespace iBogy
                 Color txt = _dark ? Color.FromArgb(154, 162, 178) : Color.FromArgb(112, 120, 134);
                 using (SolidBrush br = new SolidBrush(fill)) e.Graphics.FillRectangle(br, b.ClientRectangle);
                 using (Pen pen = new Pen(bdr, 1)) e.Graphics.DrawRectangle(pen, 0, 0, b.Width - 1, b.Height - 1);
-                TextFormatFlags fl = TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix;
-                if (_ar) fl |= TextFormatFlags.RightToLeft;
-                TextRenderer.DrawText(e.Graphics, b.Text, b.Font, b.ClientRectangle, txt, fl);
+                using (SolidBrush tb = new SolidBrush(txt))
+                using (StringFormat sf = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center })
+                {
+                    if (_ar) sf.FormatFlags |= StringFormatFlags.DirectionRightToLeft;
+                    e.Graphics.DrawString(b.Text, b.Font, tb, b.ClientRectangle, sf);
+                }
             };
             Controls.Add(b);
             return b;
@@ -164,6 +171,8 @@ namespace iBogy
 
             ReadStartupFolder(Environment.GetFolderPath(Environment.SpecialFolder.Startup), "User Startup", true);
             ReadStartupFolder(Environment.GetFolderPath(Environment.SpecialFolder.CommonStartup), "All Users Startup", true);
+            ReadStartupFolder(DisabledUserBackup, _ar ? "معطّل (مستخدم)" : "Disabled (User)", false);
+            ReadStartupFolder(DisabledCommonBackup, _ar ? "معطّل (الجميع)" : "Disabled (All Users)", false);
             ReadStartupFolder(DisabledFolderBackup, _ar ? "معطّل (مجلد)" : "Disabled Folder", false);
 
             _lv.BeginUpdate();
@@ -295,19 +304,26 @@ namespace iBogy
                     }
                     else
                     {
-                        Directory.CreateDirectory(DisabledFolderBackup);
+                        bool isCommon = e.IsCommonStartup
+                            || e.FilePath.StartsWith(Environment.GetFolderPath(Environment.SpecialFolder.CommonStartup), StringComparison.OrdinalIgnoreCase)
+                            || e.FilePath.StartsWith(DisabledCommonBackup, StringComparison.OrdinalIgnoreCase);
+                        string backupDir = isCommon ? DisabledCommonBackup : DisabledUserBackup;
+                        Directory.CreateDirectory(backupDir);
                         string fn = Path.GetFileName(e.FilePath);
                         if (!li.Checked)
                         {
-                            string dst = Path.Combine(DisabledFolderBackup, fn);
+                            string dst = Path.Combine(backupDir, fn);
                             if (File.Exists(dst)) File.Delete(dst);
                             File.Move(e.FilePath, dst);
                             e.FilePath = dst;
+                            e.IsCommonStartup = isCommon;
                         }
                         else
                         {
-                            string userStartup = Environment.GetFolderPath(Environment.SpecialFolder.Startup);
-                            string dst = Path.Combine(userStartup, fn);
+                            string restoreStartup = isCommon
+                                ? Environment.GetFolderPath(Environment.SpecialFolder.CommonStartup)
+                                : Environment.GetFolderPath(Environment.SpecialFolder.Startup);
+                            string dst = Path.Combine(restoreStartup, fn);
                             if (File.Exists(dst)) File.Delete(dst);
                             File.Move(e.FilePath, dst);
                             e.FilePath = dst;

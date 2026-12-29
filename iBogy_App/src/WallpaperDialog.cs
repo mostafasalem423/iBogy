@@ -273,6 +273,7 @@ namespace iBogy
             BackColor = cBg;
             ForeColor = cText;
             Font = new Font("Segoe UI", 9f);
+            AutoScaleMode = AutoScaleMode.None;
             RightToLeft = _ar ? RightToLeft.Yes : RightToLeft.No;
             RightToLeftLayout = _ar;
 
@@ -428,14 +429,17 @@ namespace iBogy
                 Color txt = _dark ? Color.FromArgb(154, 162, 178) : Color.FromArgb(112, 120, 134);
                 using (SolidBrush br = new SolidBrush(fill)) e.Graphics.FillRectangle(br, b.ClientRectangle);
                 using (Pen pen = new Pen(bdr, 1)) e.Graphics.DrawRectangle(pen, 0, 0, b.Width - 1, b.Height - 1);
-                TextFormatFlags fl = TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix;
-                if (_ar) fl |= TextFormatFlags.RightToLeft;
-                TextRenderer.DrawText(e.Graphics, b.Text, b.Font, b.ClientRectangle, txt, fl);
+                using (SolidBrush tb = new SolidBrush(txt))
+                using (StringFormat sf = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center })
+                {
+                    if (_ar) sf.FormatFlags |= StringFormatFlags.DirectionRightToLeft;
+                    e.Graphics.DrawString(b.Text, b.Font, tb, b.ClientRectangle, sf);
+                }
             };
             return b;
         }
 
-        private void OnApplyClick()
+        private async void OnApplyClick()
         {
             ResOption sel = _cmbRes.SelectedItem as ResOption;
             int w = sel != null ? sel.Width : _nativeRes.Width;
@@ -443,11 +447,17 @@ namespace iBogy
 
             Cursor = Cursors.WaitCursor;
             _btnApply.Enabled = false;
+            _btnExport.Enabled = false;
             try
             {
-                string path;
-                bool ok = WallpaperHelper.ApplyWallpaper(w, h, _logger, out path);
-                if (ok)
+                Tuple<bool, string> res = await System.Threading.Tasks.Task.Run(() =>
+                {
+                    string p;
+                    bool okVal = WallpaperHelper.ApplyWallpaper(w, h, _logger, out p);
+                    return Tuple.Create(okVal, p);
+                });
+                if (IsDisposed) return;
+                if (res.Item1)
                 {
                     WallpaperApplied = true;
                     _lblStatus.ForeColor = Color.FromArgb(30, 180, 96);
@@ -465,12 +475,16 @@ namespace iBogy
             }
             finally
             {
-                _btnApply.Enabled = true;
-                Cursor = Cursors.Default;
+                if (!IsDisposed)
+                {
+                    _btnApply.Enabled = true;
+                    _btnExport.Enabled = true;
+                    Cursor = Cursors.Default;
+                }
             }
         }
 
-        private void OnExportClick()
+        private async void OnExportClick()
         {
             using (FolderBrowserDialog fbd = new FolderBrowserDialog())
             {
@@ -482,10 +496,12 @@ namespace iBogy
 
                 string outDir = Path.Combine(fbd.SelectedPath, "iBOGY_Wallpapers_HD_4K");
                 Cursor = Cursors.WaitCursor;
+                _btnApply.Enabled = false;
                 _btnExport.Enabled = false;
                 try
                 {
-                    int n = WallpaperHelper.ExportAllResolutions(outDir, _logger);
+                    int n = await System.Threading.Tasks.Task.Run(() => WallpaperHelper.ExportAllResolutions(outDir, _logger));
+                    if (IsDisposed) return;
                     _lblStatus.ForeColor = Color.FromArgb(30, 180, 96);
                     _lblStatus.Text = _ar
                         ? string.Format("✓ تم حفظ {0} خلفيات بكل المقاسات داخل مجلد iBOGY_Wallpapers_HD_4K!", n)
@@ -494,13 +510,20 @@ namespace iBogy
                 }
                 catch (Exception ex)
                 {
-                    _lblStatus.ForeColor = Color.FromArgb(220, 72, 72);
-                    _lblStatus.Text = "Error: " + ex.Message;
+                    if (!IsDisposed)
+                    {
+                        _lblStatus.ForeColor = Color.FromArgb(220, 72, 72);
+                        _lblStatus.Text = "Error: " + ex.Message;
+                    }
                 }
                 finally
                 {
-                    _btnExport.Enabled = true;
-                    Cursor = Cursors.Default;
+                    if (!IsDisposed)
+                    {
+                        _btnApply.Enabled = true;
+                        _btnExport.Enabled = true;
+                        Cursor = Cursors.Default;
+                    }
                 }
             }
         }

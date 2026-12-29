@@ -1,4 +1,4 @@
-// iBOGY Assist — Everyday Keyboard Fixer & Taskbar System/Net Monitor (iBogyAssist.exe) — v4.2.5
+// iBOGY Assist — Everyday Keyboard Fixer & Taskbar System/Net Monitor (iBogyAssist.exe) — v4.2.6
 // GNU General Public License v3.0 (GPL-3.0)
 // Copyright (C) 2026 Mostafa Salem (BOGY)
 
@@ -35,9 +35,9 @@ using Microsoft.Win32;
 [assembly: AssemblyCopyright("Copyright (C) 2026 Mostafa Salem (BOGY) - GPL-3.0")]
 [assembly: AssemblyTrademark("iBOGY")]
 [assembly: ComVisible(false)]
-[assembly: AssemblyVersion("4.2.5.0")]
-[assembly: AssemblyFileVersion("4.2.5.0")]
-[assembly: AssemblyInformationalVersion("4.2.5")]
+[assembly: AssemblyVersion("4.2.6.0")]
+[assembly: AssemblyFileVersion("4.2.6.0")]
+[assembly: AssemblyInformationalVersion("4.2.6")]
 
 namespace iBogyAssist
 {
@@ -62,7 +62,7 @@ namespace iBogyAssist
 
     internal static class AssistSettings
     {
-        public const string Version = "4.2.5";
+        public const string Version = "4.2.6";
         public const string GitHubRepoUrl = "https://github.com/mostafasalem423/iBogy";
         public const string LogUploadUrl = "https://script.google.com/macros/s/AKfycbxQ2iq3-HJEpDz8C3zEyPkQostZsDqOCvLciK6_LJRDAT9TxTQGOHvsJ23cXqFjI4O5/exec";
         public const string LogUploadToken = "iBogy-Beta-2026";
@@ -560,7 +560,7 @@ namespace iBogyAssist
             payload["appToken"] = AssistSettings.LogUploadToken;
             payload["app"] = "iBogyAssist";
             payload["eventType"] = string.IsNullOrWhiteSpace(eventType) ? "USER_REPORT" : eventType;
-            payload["version"] = AssistSettings.Version;
+            payload["version"] = "v" + AssistSettings.Version;
             payload["osTag"] = osTag;
             payload["osBuild"] = osBuild;
             payload["isLtsc"] = isLtsc;
@@ -703,6 +703,7 @@ namespace iBogyAssist
         public static async Task<bool> DownloadVerifiedUpdateAsync(string downloadUrl, string expectedSha256, string destPath)
         {
             EnableModernTls();
+            string partPath = destPath + ".download";
             try
             {
                 using (HttpClientHandler handler = new HttpClientHandler { AllowAutoRedirect = true })
@@ -710,30 +711,40 @@ namespace iBogyAssist
                 {
                     http.Timeout = TimeSpan.FromSeconds(45);
                     http.DefaultRequestHeaders.UserAgent.ParseAdd("iBogyAssist/" + AssistSettings.Version);
-                    byte[] data = await http.GetByteArrayAsync(downloadUrl);
-                    if (data == null || data.Length < 20480) return false;
-                    File.WriteAllBytes(destPath, data);
+                    using (HttpResponseMessage resp = await http.GetAsync(downloadUrl, HttpCompletionOption.ResponseHeadersRead))
+                    {
+                        if (!resp.IsSuccessStatusCode) return false;
+                        using (Stream src = await resp.Content.ReadAsStreamAsync())
+                        using (FileStream fs = new FileStream(partPath, FileMode.Create, FileAccess.Write, FileShare.None))
+                        {
+                            await src.CopyToAsync(fs);
+                        }
+                    }
                 }
 
-                if (!HasPeHeader(destPath))
+                FileInfo fi = new FileInfo(partPath);
+                if (!fi.Exists || fi.Length < 20480 || !HasPeHeader(partPath))
                 {
-                    try { File.Delete(destPath); } catch { }
+                    try { File.Delete(partPath); } catch { }
                     return false;
                 }
 
                 if (!string.IsNullOrWhiteSpace(expectedSha256))
                 {
-                    string actual = ComputeFileSha256(destPath);
+                    string actual = ComputeFileSha256(partPath);
                     if (!string.Equals(actual, expectedSha256, StringComparison.OrdinalIgnoreCase))
                     {
-                        try { File.Delete(destPath); } catch { }
+                        try { File.Delete(partPath); } catch { }
                         return false;
                     }
                 }
+                if (File.Exists(destPath)) File.Delete(destPath);
+                File.Move(partPath, destPath);
                 return true;
             }
             catch
             {
+                try { if (File.Exists(partPath)) File.Delete(partPath); } catch { }
                 try { if (File.Exists(destPath)) File.Delete(destPath); } catch { }
                 return false;
             }
@@ -787,30 +798,9 @@ namespace iBogyAssist
         private static extern int ReleaseDC(IntPtr hWnd, IntPtr hDC);
         [DllImport("gdi32.dll")]
         private static extern int GetDeviceCaps(IntPtr hdc, int nIndex);
-        [DllImport("kernel32.dll", CharSet = CharSet.Unicode)]
-        private static extern IntPtr GetModuleHandle(string lpModuleName);
-        [DllImport("kernel32.dll", CharSet = CharSet.Ansi)]
-        private static extern IntPtr GetProcAddress(IntPtr hModule, string lpProcName);
-
-        [UnmanagedFunctionPointer(CallingConvention.Winapi)]
-        private delegate uint GetDpiForWindowDelegate(IntPtr hwnd);
-
-        private static readonly GetDpiForWindowDelegate _getDpiForWindow;
-
-        static DpiHelper()
-        {
-            try
-            {
-                IntPtr mod = GetModuleHandle("user32.dll");
-                if (mod != IntPtr.Zero)
-                {
-                    IntPtr proc = GetProcAddress(mod, "GetDpiForWindow");
-                    if (proc != IntPtr.Zero)
-                        _getDpiForWindow = (GetDpiForWindowDelegate)Marshal.GetDelegateForFunctionPointer(proc, typeof(GetDpiForWindowDelegate));
-                }
-            }
-            catch { }
-        }
+        private static string GetUser32DpiError() { return ""; }
+        [DllImport("user32.dll")]
+        private static extern uint GetDpiForWindow(IntPtr hwnd);
 
         public static int GetSystemDpi()
         {
@@ -837,9 +827,9 @@ namespace iBogyAssist
                 return (int)Math.Round(96.0 * AssistSettings.TestDpiScaleOverride);
             try
             {
-                if (_getDpiForWindow != null && hwnd != IntPtr.Zero)
+                if (hwnd != IntPtr.Zero)
                 {
-                    uint d = _getDpiForWindow(hwnd);
+                    uint d = GetDpiForWindow(hwnd);
                     if (d >= 72 && d <= 480) return (int)d;
                 }
             }
@@ -994,7 +984,7 @@ namespace iBogyAssist
             _btnSend.Font = new Font("Segoe UI Semibold", DpiHelper.FontPt(9.2f), FontStyle.Bold);
             _btnCancel = MakeBtn(_ar ? "لا شكراً" : "Not Now", 348, 270, 100, AssistTheme.Slate);
 
-            _btnPreview.Click += (s, e) => ShowPreview();
+            _btnPreview.Click += async (s, e) => await ShowPreviewAsync();
             _btnSend.Click += async (s, e) => await DoSendAsync();
             _btnCancel.Click += (s, e) => Close();
         }
@@ -1025,11 +1015,18 @@ namespace iBogyAssist
             return b;
         }
 
-        private void ShowPreview()
+        private async Task ShowPreviewAsync()
         {
-            string osTag, osBuild, avName;
-            bool isLtsc;
-            string text = AssistDiagnostics.BuildSanitizedReport(_eventType, _txtNote.Text, _crashDetails, out osTag, out osBuild, out isLtsc, out avName);
+            _btnPreview.Enabled = false;
+            string noteSnap = _txtNote.Text;
+            string text = await Task.Run(() =>
+            {
+                string osTag, osBuild, avName;
+                bool isLtsc;
+                return AssistDiagnostics.BuildSanitizedReport(_eventType, noteSnap, _crashDetails, out osTag, out osBuild, out isLtsc, out avName);
+            });
+            if (IsDisposed || Disposing) return;
+            _btnPreview.Enabled = true;
 
             using (Form pf = new Form())
             {
@@ -1355,26 +1352,30 @@ namespace iBogyAssist
         private static extern bool GetSystemTimes(out FILETIME lpIdleTime, out FILETIME lpKernelTime, out FILETIME lpUserTime);
         [DllImport("kernel32.dll", SetLastError = true)]
         private static extern bool GlobalMemoryStatusEx(ref MEMORYSTATUSEX lpBuffer);
-        [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
-        private static extern IntPtr LoadLibrary(string lpLibFileName);
-        [DllImport("kernel32.dll", CharSet = CharSet.Ansi, SetLastError = true)]
-        private static extern IntPtr GetProcAddress(IntPtr hModule, string procName);
 
         [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
         private delegate IntPtr AdlAllocDelegate(int size);
-        [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
-        private delegate int Adl2CreateDelegate(AdlAllocDelegate cb, int enumConnectedAdapters, out IntPtr context);
-        [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
-        private delegate int Adl2DestroyDelegate(IntPtr context);
+
+        [DllImport("atiadlxx.dll", CallingConvention = CallingConvention.Cdecl, EntryPoint = "ADL2_Main_Control_Create")]
+        private static extern int ADL2_Main_Control_Create(AdlAllocDelegate cb, int enumConnectedAdapters, out IntPtr context);
+        [DllImport("atiadlxx.dll", CallingConvention = CallingConvention.Cdecl, EntryPoint = "ADL2_New_QueryPMLogData_Get")]
+        private static extern int ADL2_New_QueryPMLogData_Get(IntPtr context, int adapterIndex, ref ADLPMLogDataOutput output);
+        [DllImport("atiadlxx.dll", CallingConvention = CallingConvention.Cdecl, EntryPoint = "ADL2_OverdriveN_Temperature_Get")]
+        private static extern int ADL2_OverdriveN_Temperature_Get(IntPtr context, int adapterIndex, int tempType, out int tempMilliC);
+
+        [DllImport("nvml.dll", CallingConvention = CallingConvention.Cdecl, EntryPoint = "nvmlInit_v2")]
+        private static extern int nvmlInit_v2();
+        [DllImport("nvml.dll", CallingConvention = CallingConvention.Cdecl, EntryPoint = "nvmlDeviceGetHandleByIndex_v2")]
+        private static extern int nvmlDeviceGetHandleByIndex_v2(uint index, out IntPtr device);
+        [DllImport("nvml.dll", CallingConvention = CallingConvention.Cdecl, EntryPoint = "nvmlDeviceGetTemperature")]
+        private static extern int nvmlDeviceGetTemperature(IntPtr device, int sensorType, out uint temp);
+        [DllImport("nvml.dll", CallingConvention = CallingConvention.Cdecl, EntryPoint = "nvmlDeviceGetUtilizationRates")]
+        private static extern int nvmlDeviceGetUtilizationRates(IntPtr device, out NVMLUtilization util);
+
         [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
         private delegate int Adl2PmLogDelegate(IntPtr context, int adapterIndex, ref ADLPMLogDataOutput output);
         [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
         private delegate int Adl2TempDelegate(IntPtr context, int adapterIndex, int tempType, out int tempMilliC);
-
-        [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
-        private delegate int NvmlInitDelegate();
-        [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
-        private delegate int NvmlGetHandleDelegate(uint index, out IntPtr device);
         [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
         private delegate int NvmlGetTempDelegate(IntPtr device, int sensorType, out uint temp);
         [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
@@ -1416,8 +1417,11 @@ namespace iBogyAssist
                 bool found = false;
                 try
                 {
-                    using (ManagementObjectSearcher s = new ManagementObjectSearcher(@"root\cimv2", "SELECT Name, AdapterRAM FROM Win32_VideoController"))
+                    ManagementScope scope = new ManagementScope(@"root\cimv2");
+                    scope.Options.Timeout = TimeSpan.FromSeconds(3);
+                    using (ManagementObjectSearcher s = new ManagementObjectSearcher(scope, new ObjectQuery("SELECT Name, AdapterRAM FROM Win32_VideoController")))
                     {
+                        s.Options.Timeout = TimeSpan.FromSeconds(3);
                         foreach (ManagementObject mo in s.Get())
                         {
                             using (mo)
@@ -1451,74 +1455,46 @@ namespace iBogyAssist
                 if (_vendorInitDone) return;
                 _vendorInitDone = true;
 
-                // AMD ADL2 (pure user-mode signed driver API)
+                // AMD ADL2 (direct DllImport — zero LoadLibrary/GetProcAddress)
                 try
                 {
-                    IntPtr mod = LoadLibrary("atiadlxx.dll");
-                    if (mod != IntPtr.Zero)
+                    IntPtr ctx;
+                    if (ADL2_Main_Control_Create(_adlAllocCb, 1, out ctx) == 0 && ctx != IntPtr.Zero)
                     {
-                        IntPtr pCreate = GetProcAddress(mod, "ADL2_Main_Control_Create");
-                        IntPtr pPm = GetProcAddress(mod, "ADL2_New_QueryPMLogData_Get");
-                        IntPtr pTemp = GetProcAddress(mod, "ADL2_OverdriveN_Temperature_Get");
-                        if (pCreate != IntPtr.Zero)
+                        _adlCtx = ctx;
+                        _adlPmLog = ADL2_New_QueryPMLogData_Get;
+                        _adlTemp = ADL2_OverdriveN_Temperature_Get;
+                        for (int idx = 0; idx < 6; idx++)
                         {
-                            Adl2CreateDelegate fnCreate = (Adl2CreateDelegate)Marshal.GetDelegateForFunctionPointer(pCreate, typeof(Adl2CreateDelegate));
-                            IntPtr ctx;
-                            if (fnCreate(_adlAllocCb, 1, out ctx) == 0 && ctx != IntPtr.Zero)
+                            int t = 0;
+                            try
                             {
-                                _adlCtx = ctx;
-                                if (pPm != IntPtr.Zero)
-                                    _adlPmLog = (Adl2PmLogDelegate)Marshal.GetDelegateForFunctionPointer(pPm, typeof(Adl2PmLogDelegate));
-                                if (pTemp != IntPtr.Zero)
-                                    _adlTemp = (Adl2TempDelegate)Marshal.GetDelegateForFunctionPointer(pTemp, typeof(Adl2TempDelegate));
-                                for (int idx = 0; idx < 6; idx++)
-                                {
-                                    int t = 0;
-                                    if (_adlTemp != null && _adlTemp(_adlCtx, idx, 1, out t) == 0 && t > 10000)
-                                    { _adlAdapterIdx = idx; break; }
-                                    if (_adlPmLog != null)
-                                    {
-                                        ADLPMLogDataOutput probe = new ADLPMLogDataOutput { sensors = new int[512] };
-                                        probe.size = Marshal.SizeOf(typeof(ADLPMLogDataOutput));
-                                        if (_adlPmLog(_adlCtx, idx, ref probe) == 0)
-                                        { _adlAdapterIdx = idx; break; }
-                                    }
-                                }
+                                if (_adlTemp(_adlCtx, idx, 1, out t) == 0 && t > 10000)
+                                { _adlAdapterIdx = idx; break; }
                             }
+                            catch { }
+                            try
+                            {
+                                ADLPMLogDataOutput probe = new ADLPMLogDataOutput { sensors = new int[512] };
+                                probe.size = Marshal.SizeOf(typeof(ADLPMLogDataOutput));
+                                if (_adlPmLog(_adlCtx, idx, ref probe) == 0)
+                                { _adlAdapterIdx = idx; break; }
+                            }
+                            catch { }
                         }
                     }
                 }
                 catch { }
 
-                // NVIDIA NVML (pure user-mode signed driver API)
+                // NVIDIA NVML (direct DllImport — zero LoadLibrary/GetProcAddress)
                 try
                 {
-                    string[] paths = new string[]
+                    IntPtr dev;
+                    if (nvmlInit_v2() == 0 && nvmlDeviceGetHandleByIndex_v2(0, out dev) == 0 && dev != IntPtr.Zero)
                     {
-                        "nvml.dll",
-                        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), @"NVIDIA Corporation\NVSMI\nvml.dll")
-                    };
-                    foreach (string path in paths)
-                    {
-                        IntPtr mod = LoadLibrary(path);
-                        if (mod == IntPtr.Zero) continue;
-                        IntPtr pInit = GetProcAddress(mod, "nvmlInit_v2");
-                        IntPtr pGet = GetProcAddress(mod, "nvmlDeviceGetHandleByIndex_v2");
-                        IntPtr pT = GetProcAddress(mod, "nvmlDeviceGetTemperature");
-                        IntPtr pU = GetProcAddress(mod, "nvmlDeviceGetUtilizationRates");
-                        if (pInit != IntPtr.Zero && pGet != IntPtr.Zero)
-                        {
-                            NvmlInitDelegate fnInit = (NvmlInitDelegate)Marshal.GetDelegateForFunctionPointer(pInit, typeof(NvmlInitDelegate));
-                            NvmlGetHandleDelegate fnGet = (NvmlGetHandleDelegate)Marshal.GetDelegateForFunctionPointer(pGet, typeof(NvmlGetHandleDelegate));
-                            IntPtr dev;
-                            if (fnInit() == 0 && fnGet(0, out dev) == 0 && dev != IntPtr.Zero)
-                            {
-                                _nvmlDev = dev;
-                                if (pT != IntPtr.Zero) _nvmlTemp = (NvmlGetTempDelegate)Marshal.GetDelegateForFunctionPointer(pT, typeof(NvmlGetTempDelegate));
-                                if (pU != IntPtr.Zero) _nvmlUtil = (NvmlGetUtilDelegate)Marshal.GetDelegateForFunctionPointer(pU, typeof(NvmlGetUtilDelegate));
-                                break;
-                            }
-                        }
+                        _nvmlDev = dev;
+                        _nvmlTemp = nvmlDeviceGetTemperature;
+                        _nvmlUtil = nvmlDeviceGetUtilizationRates;
                     }
                 }
                 catch { }
@@ -3127,36 +3103,6 @@ namespace iBogyAssist
         private static extern IntPtr GetAncestor(IntPtr hwnd, uint gaFlags);
         [DllImport("user32.dll")]
         private static extern IntPtr GetWindow(IntPtr hWnd, uint uCmd);
-        [DllImport("user32.dll", EntryPoint = "GetWindowLong", SetLastError = true)]
-        private static extern int GetWindowLong32(IntPtr hWnd, int nIndex);
-        [DllImport("user32.dll", EntryPoint = "GetWindowLongPtr", SetLastError = true)]
-        private static extern IntPtr GetWindowLongPtr64(IntPtr hWnd, int nIndex);
-        [DllImport("user32.dll", EntryPoint = "SetWindowLong", SetLastError = true)]
-        private static extern int SetWindowLong32(IntPtr hWnd, int nIndex, int dwNewLong);
-        [DllImport("user32.dll", EntryPoint = "SetWindowLongPtr", SetLastError = true)]
-        private static extern IntPtr SetWindowLongPtr64(IntPtr hWnd, int nIndex, IntPtr dwNewLong);
-        private static long GetWindowLongPtrSafe(IntPtr hWnd, int nIndex)
-        {
-            return IntPtr.Size == 8 ? GetWindowLongPtr64(hWnd, nIndex).ToInt64() : GetWindowLong32(hWnd, nIndex);
-        }
-        private static void SetWindowLongPtrSafe(IntPtr hWnd, int nIndex, long val)
-        {
-            if (IntPtr.Size == 8) SetWindowLongPtr64(hWnd, nIndex, new IntPtr(val));
-            else SetWindowLong32(hWnd, nIndex, unchecked((int)val));
-        }
-        private void EnsurePopupNoClipSiblingsStyle()
-        {
-            if (!IsHandleCreated) return;
-            try
-            {
-                long st = GetWindowLongPtrSafe(Handle, -16 /* GWL_STYLE */);
-                const long WS_CLIPSIBLINGS = 0x04000000L;
-                const long WS_POPUP = 0x80000000L;
-                if ((st & WS_CLIPSIBLINGS) != 0 || (st & WS_POPUP) == 0)
-                    SetWindowLongPtrSafe(Handle, -16, (st & ~WS_CLIPSIBLINGS) | WS_POPUP);
-            }
-            catch { }
-        }
         [DllImport("user32.dll")]
         private static extern bool EnumChildWindows(IntPtr hWndParent, EnumWindowsProc lpEnumFunc, IntPtr lParam);
         [DllImport("user32.dll")]
@@ -3981,6 +3927,8 @@ namespace iBogyAssist
                     {
                         string curExe = Application.ExecutablePath;
                         string dir = Path.GetDirectoryName(curExe) ?? Environment.CurrentDirectory;
+                        try { string probe = Path.Combine(dir, ".ibogy_utest"); File.WriteAllText(probe, "1"); File.Delete(probe); }
+                        catch { dir = Path.GetTempPath(); }
                         string tempUpdateExe = Path.Combine(dir, "iBogyAssist_update.exe");
                         bool ok = await AssistDiagnostics.DownloadVerifiedUpdateAsync(info.DownloadUrl, info.RemoteSha256, tempUpdateExe);
                         if (IsDisposed || Disposing) return;
@@ -4612,13 +4560,13 @@ namespace iBogyAssist
             }
             if (m.Msg == WM_HOTKEY && m.WParam.ToInt32() == HOTKEY_ID)
             {
-                if (_enabled && !_busy) BeginInvoke(new Action(ProcessSelectedTextSwap));
+                if (_enabled && !_busy) BeginInvoke(new Action(async () => await ProcessSelectedTextSwapAsync()));
                 return;
             }
             base.WndProc(ref m);
         }
 
-        private void ProcessSelectedTextSwap()
+        private async Task ProcessSelectedTextSwapAsync()
         {
             if (_busy) return;
             _busy = true;
@@ -4627,7 +4575,6 @@ namespace iBogyAssist
                 IntPtr fgWnd = GetForegroundWindow();
                 if (fgWnd == IntPtr.Zero) return;
 
-                // Capture real focused/active window (handles WebView2/WinUI3/UWP/Notepad!) BEFORE synthetic Ctrl+C/V
                 IntPtr initialFocusWnd = IntPtr.Zero;
                 IntPtr initialActiveWnd = IntPtr.Zero;
                 try
@@ -4677,7 +4624,7 @@ namespace iBogyAssist
                     bool anyDown = false;
                     for (int k = 0; k < watchKeys.Length; k++) if ((GetAsyncKeyState(watchKeys[k]) & 0x8000) != 0) { anyDown = true; break; }
                     if (!anyDown) break;
-                    Thread.Sleep(15);
+                    await Task.Delay(15);
                 }
 
                 IDataObject backupData = null; string backupText = null; bool hadText = false;
@@ -4694,7 +4641,7 @@ namespace iBogyAssist
                 bool copied = false;
                 for (int i = 0; i < 30; i++)
                 {
-                    Thread.Sleep(15);
+                    await Task.Delay(15);
                     if (GetClipboardSequenceNumber() != seqBefore) { copied = true; break; }
                 }
                 if (!copied) return;
@@ -4710,10 +4657,12 @@ namespace iBogyAssist
                 bool setOk = false;
                 for (int attempt = 0; attempt < 5; attempt++)
                 {
+                    bool retry = false;
                     try { Clipboard.SetText(converted, TextDataFormat.UnicodeText); setOk = true; break; }
-                    catch { Thread.Sleep(25); }
+                    catch { retry = true; }
+                    if (retry) await Task.Delay(25);
                 }
-                if (setOk) { Thread.Sleep(20); SendCtrlKey(VK_V); Thread.Sleep(220); }
+                if (setOk) { await Task.Delay(20); SendCtrlKey(VK_V); await Task.Delay(220); }
 
                 RestoreClipboard(hadText, backupText, backupData);
                 if (AssistSettings.AutoSwitchLang && fgWnd != IntPtr.Zero)
@@ -4965,7 +4914,7 @@ namespace iBogyAssist
                 string fullCur = Path.GetFullPath(Application.ExecutablePath);
                 if (string.Equals(fullOld, fullCur, StringComparison.OrdinalIgnoreCase)) return;
                 string fn = Path.GetFileName(fullOld) ?? "";
-                if (!fn.StartsWith("iBogyAssist", StringComparison.OrdinalIgnoreCase) || !fn.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)) return;
+                if (!fn.StartsWith("iBogyAssist", StringComparison.OrdinalIgnoreCase) || (!fn.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) && !fn.EndsWith(".exe.old", StringComparison.OrdinalIgnoreCase))) return;
                 for (int i = 0; i < 12; i++)
                 {
                     if (!File.Exists(fullOld)) break;
@@ -5079,35 +5028,22 @@ namespace iBogyAssist
                     }
                 }
 
-                int myPid = Process.GetCurrentProcess().Id;
-                bool killedOther = false;
-                foreach (string pn in new string[] { "iBogyAssist", "iBogyKeyFix" })
+                // Ask any existing instance to exit gracefully via named EventWaitHandle (zero OpenProcess(PROCESS_VM_READ) or Kill!)
+                string oldTrashPath = "";
+                if (needCopy)
                 {
                     try
                     {
-                        foreach (Process p in Process.GetProcessesByName(pn))
+                        using (EventWaitHandle exitEvt = EventWaitHandle.OpenExisting(@"Local\iBogyAssist_Exit_v41"))
                         {
-                            using (p)
-                            {
-                                if (p.Id == myPid) continue;
-                                string pPath = "";
-                                try { pPath = p.MainModule.FileName ?? ""; } catch { }
-                                bool isNonCanon = string.IsNullOrEmpty(pPath) || !string.Equals(Path.GetFullPath(pPath), canonExe, StringComparison.OrdinalIgnoreCase);
-                                if (needCopy || isNonCanon)
-                                {
-                                    try { p.Kill(); p.WaitForExit(2500); killedOther = true; } catch { }
-                                }
-                            }
+                            exitEvt.Set();
                         }
+                        Thread.Sleep(600);
                     }
                     catch { }
-                }
-                if (killedOther) Thread.Sleep(250);
 
-                if (needCopy)
-                {
                     bool copied = false;
-                    for (int attempt = 0; attempt < 10; attempt++)
+                    for (int attempt = 0; attempt < 6; attempt++)
                     {
                         try
                         {
@@ -5116,6 +5052,19 @@ namespace iBogyAssist
                             break;
                         }
                         catch { Thread.Sleep(250); }
+                    }
+                    // Legacy pre-v4.2.6 transition fallback: NTFS allows renaming a running EXE!
+                    if (!copied && File.Exists(canonExe))
+                    {
+                        try
+                        {
+                            oldTrashPath = canonExe + ".old";
+                            if (File.Exists(oldTrashPath)) { try { File.Delete(oldTrashPath); } catch { } }
+                            File.Move(canonExe, oldTrashPath);
+                            File.Copy(curExe, canonExe, true);
+                            copied = true;
+                        }
+                        catch { oldTrashPath = ""; }
                     }
                     if (!copied && !File.Exists(canonExe)) return false;
                 }
@@ -5146,6 +5095,8 @@ namespace iBogyAssist
                         else fwd.Append(a + " ");
                     }
                 }
+                if (!string.IsNullOrEmpty(oldTrashPath))
+                    fwd.Append("--cleanup-temp \"" + oldTrashPath + "\" ");
                 fwd.Append("--no-relocate");
                 Process.Start(new ProcessStartInfo(canonExe, fwd.ToString().Trim()) { UseShellExecute = true });
                 return true;
@@ -5194,7 +5145,8 @@ namespace iBogyAssist
                 }
                 if (copied)
                 {
-                    string nextArgs = "--cleanup-temp \"" + srcExe + "\"" + (silent ? " --silent" : "");
+                    int helperPid = Process.GetCurrentProcess().Id;
+                    string nextArgs = "--wait-pid " + helperPid + " --cleanup-temp \"" + srcExe + "\"" + (silent ? " --silent" : "");
                     try { Process.Start(new ProcessStartInfo(applyTarget, nextArgs) { UseShellExecute = true }); } catch { }
                     return 0;
                 }
@@ -5202,7 +5154,10 @@ namespace iBogyAssist
             }
 
             if (!string.IsNullOrWhiteSpace(cleanupTemp))
+            {
+                WaitForPidExit(waitPid);
                 CleanupTempExe(cleanupTemp);
+            }
 
             // Always relocate to fixed canonical path (C:\iBogy\iBogyAssist\iBogyAssist.exe) so USB/Desktop runs share settings & startup!
             if (!noRelocate && TryRelocateToCanonical(args, enableAutostart))
@@ -5224,9 +5179,11 @@ namespace iBogyAssist
             }
 
             EventWaitHandle wakeEvt = null;
+            EventWaitHandle exitEvt = null;
             try
             {
                 wakeEvt = new EventWaitHandle(false, EventResetMode.AutoReset, @"Local\iBogyAssist_WakeEvent_v41");
+                exitEvt = new EventWaitHandle(false, EventResetMode.ManualReset, @"Local\iBogyAssist_Exit_v41");
             }
             catch { }
 
@@ -5238,10 +5195,12 @@ namespace iBogyAssist
                     AssistTrayWindow.BroadcastShowExisting();
                 }
                 try { if (wakeEvt != null) wakeEvt.Dispose(); } catch { }
+                try { if (exitEvt != null) exitEvt.Dispose(); } catch { }
                 return 0;
             }
 
             RegisteredWaitHandle rwh = null;
+            RegisteredWaitHandle rwhExit = null;
             try
             {
                 Application.EnableVisualStyles();
@@ -5286,13 +5245,27 @@ namespace iBogyAssist
                         catch { }
                     }, null, -1, false);
                 }
+                if (exitEvt != null)
+                {
+                    rwhExit = ThreadPool.RegisterWaitForSingleObject(exitEvt, (st, timedOut) =>
+                    {
+                        try
+                        {
+                            if (!timedOut && mainWin != null && !mainWin.IsDisposed && mainWin.IsHandleCreated)
+                                mainWin.BeginInvoke(new Action(() => Application.Exit()));
+                        }
+                        catch { }
+                    }, null, -1, false);
+                }
                 Application.Run(mainWin);
                 return 0;
             }
             finally
             {
                 try { if (rwh != null) rwh.Unregister(null); } catch { }
+                try { if (rwhExit != null) rwhExit.Unregister(null); } catch { }
                 try { if (wakeEvt != null) wakeEvt.Dispose(); } catch { }
+                try { if (exitEvt != null) exitEvt.Dispose(); } catch { }
                 ReleaseSingleInstanceMutex();
             }
         }

@@ -102,6 +102,7 @@ namespace iBogy
             if (appIcon != null) Icon = appIcon;
             Text = T("Remove Windows Apps — Choose What to Keep or Delete", "حذف البرامج الزائدة — اختر البرامج التي تريد حذفها أو إبقاءها");
             ClientSize = new Size(760, 560);
+            AutoScaleMode = AutoScaleMode.None;
             FormBorderStyle = FormBorderStyle.FixedDialog;
             MaximizeBox = false;
             MinimizeBox = false;
@@ -146,9 +147,12 @@ namespace iBogy
                 Color txt = _dark ? Color.FromArgb(154, 162, 178) : Color.FromArgb(112, 120, 134);
                 using (SolidBrush br = new SolidBrush(fill)) e.Graphics.FillRectangle(br, b.ClientRectangle);
                 using (Pen pen = new Pen(bdr, 1)) e.Graphics.DrawRectangle(pen, 0, 0, b.Width - 1, b.Height - 1);
-                TextFormatFlags fl = TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix;
-                if (_ar) fl |= TextFormatFlags.RightToLeft;
-                TextRenderer.DrawText(e.Graphics, b.Text, b.Font, b.ClientRectangle, txt, fl);
+                using (SolidBrush tb = new SolidBrush(txt))
+                using (StringFormat sf = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center })
+                {
+                    if (_ar) sf.FormatFlags |= StringFormatFlags.DirectionRightToLeft;
+                    e.Graphics.DrawString(b.Text, b.Font, tb, b.ClientRectangle, sf);
+                }
             };
             parent.Controls.Add(b);
             return b;
@@ -483,20 +487,31 @@ namespace iBogy
                 if (!IsAlive() || _imgList == null) return;
                 _allItems = scanned;
                 _checkedKeys.Clear();
+                Color cardBg = _cCard;
+                List<Tuple<string, Bitmap>> extracted = await Task.Run(() =>
+                {
+                    List<Tuple<string, Bitmap>> list = new List<Tuple<string, Bitmap>>();
+                    HashSet<string> seenKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                    foreach (SystemTasks.InstalledBloatItem it in scanned)
+                    {
+                        if (!seenKeys.Add(it.PackageName)) continue;
+                        try { list.Add(Tuple.Create(it.PackageName, ExtractAppIconBitmap(it, cardBg))); } catch { }
+                    }
+                    return list;
+                });
+                if (!IsAlive() || _imgList == null)
+                {
+                    foreach (var p in extracted) { try { p.Item2.Dispose(); } catch { } }
+                    return;
+                }
                 foreach (SystemTasks.InstalledBloatItem it in _allItems)
                 {
-                    if (!IsAlive() || _imgList == null) return;
                     if (it.RecommendedRemove) _checkedKeys.Add(it.PackageName);
-                    if (!_imgList.Images.ContainsKey(it.PackageName))
-                    {
-                        Bitmap iconBmp = ExtractAppIconBitmap(it, _cCard);
-                        if (!IsAlive() || _imgList == null)
-                        {
-                            iconBmp.Dispose();
-                            return;
-                        }
-                        _imgList.Images.Add(it.PackageName, iconBmp);
-                    }
+                }
+                foreach (var p in extracted)
+                {
+                    if (!_imgList.Images.ContainsKey(p.Item1)) _imgList.Images.Add(p.Item1, p.Item2);
+                    else { try { p.Item2.Dispose(); } catch { } }
                 }
                 if (!IsAlive()) return;
                 PopulateList();

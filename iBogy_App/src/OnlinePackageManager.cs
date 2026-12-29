@@ -249,8 +249,9 @@ namespace iBogy
                     }
                     else
                     {
-                        try { p.WaitForExit(); } catch { }
+                        try { p.WaitForExit(1500); } catch { }
                     }
+                    try { p.CancelOutputRead(); } catch { }
                     return sb.ToString().Split(new char[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries);
                 }
             }

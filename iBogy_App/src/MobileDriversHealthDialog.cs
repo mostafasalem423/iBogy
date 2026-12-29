@@ -71,6 +71,7 @@ namespace iBogy
             DoubleBuffered = true;
             Text = _ar ? "فحص حالة تعريفات صيانة الموبايل والإصلاح التلقائي" : "Mobile Software Drivers Health Check & Auto-Fix";
             ClientSize = new Size(formW, formH);
+            AutoScaleMode = AutoScaleMode.None;
             StartPosition = FormStartPosition.CenterParent;
             FormBorderStyle = FormBorderStyle.FixedDialog;
             MaximizeBox = false;
@@ -399,7 +400,7 @@ namespace iBogy
 
             _statusHandler = (txt) =>
             {
-                if (IsDisposed || !IsHandleCreated || !_busy || _ar) return;
+                if (IsDisposed || !IsHandleCreated || !_busy) return;
                 try
                 {
                     BeginInvoke(new Action(() =>
@@ -546,6 +547,7 @@ namespace iBogy
             if (!busy)
             {
                 _pbDownload.Style = ProgressBarStyle.Continuous;
+                _pbInstall.Style = ProgressBarStyle.Continuous;
             }
             Cursor = busy ? Cursors.AppStarting : Cursors.Default;
         }
@@ -965,7 +967,11 @@ namespace iBogy
             catch (Exception ex)
             {
                 if (_logger != null) _logger.Warn("Force Install Selected error: " + ex.Message);
-                SetBusy(false, "");
+                if (IsAlive())
+                {
+                    ResetProgressBars("", _ar ? "حدث خطأ أثناء التثبيت." : "Error during install.");
+                    SetBusy(false, "");
+                }
             }
         }
 
@@ -1036,7 +1042,11 @@ namespace iBogy
             catch (Exception ex)
             {
                 if (_logger != null) _logger.Warn("Auto-Fix missing drivers error: " + ex.Message);
-                SetBusy(false, "");
+                if (IsAlive())
+                {
+                    ResetProgressBars("", _ar ? "حدث خطأ أثناء الإصلاح." : "Error during repair.");
+                    SetBusy(false, "");
+                }
             }
         }
     }

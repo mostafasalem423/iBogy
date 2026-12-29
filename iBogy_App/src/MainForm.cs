@@ -356,7 +356,8 @@ namespace iBogy
                 ? UpdateService.CheckForUpdateAsync(_config, _logger)
                 : null;
 
-            SetUiBusy(true);
+            // Don't lock out tabs/language/closing during passive startup diagnostics — only keep START disabled briefly
+            _btnStart.Enabled = false;
             try
             {
                 SetBilingualStatus("Scanning PC hardware and Windows integrity...", "جاري فحص مواصفات الجهاز وحالة النظام...");
@@ -379,14 +380,13 @@ namespace iBogy
                 if (_profile.IsLowSpec)
                     _logger.Info("Low-spec hardware detected: Apps Only or Fix Lite Windows preset recommended.");
 
-                // Instant 1ms .NET 3.5 check ONLY at startup (never freeze UI with DISM on launch! Actual install runs when user clicks START NOW or Virus Rescue)
                 string nfxState = DiagnosticsService.GetNetFx3State();
                 if (nfxState == "Enabled")
                     _logger.Ok(".NET Framework 3.5 (NetFx3) is already enabled.");
                 else
                     _logger.Info(".NET Framework 3.5 (NetFx3) is currently disabled (will be enabled automatically when running Setup or Virus Rescue).");
 
-                await RefreshDriverSignatureBannerAsync(false);
+                // Note: Driver Signature check (bcdedit.exe) is deferred until Tab 2 is opened to keep startup zero-child-process!
 
                 if (!_profile.IsActivated)
                     _logger.Warn("Windows activation status: Not Activated (use 'Windows Activation' button anytime to view genuine license options).");
@@ -397,7 +397,8 @@ namespace iBogy
             finally
             {
                 UpdateLiveBadge();
-                SetUiBusy(false);
+                if (!_running && _btnStart != null && !_btnStart.IsDisposed)
+                    _btnStart.Enabled = true;
             }
 
             // Mandatory update check when online (if offline / Safe Mode -> app stays 100% usable!)
@@ -695,21 +696,37 @@ namespace iBogy
         {
             UpdateFirewallBadge();
             if (_lblLiveState == null || _lblLiveState.IsDisposed) return;
-            string eng = DiagnosticsService.GetLiveSecuritySummary();
-            if (!_arabicMode)
+            bool ar = _arabicMode;
+            Task.Run(() =>
             {
-                _lblLiveState.RightToLeft = RightToLeft.No;
-                _lblLiveState.TextAlign = ContentAlignment.MiddleRight;
-                _lblLiveState.Text = eng;
-            }
-            else
-            {
-                bool wuOn = eng.IndexOf("WinUpdate: ON", StringComparison.OrdinalIgnoreCase) >= 0;
-                bool defOn = eng.IndexOf("Defender: ON", StringComparison.OrdinalIgnoreCase) >= 0;
-                _lblLiveState.RightToLeft = RightToLeft.Yes;
-                _lblLiveState.TextAlign = ContentAlignment.MiddleLeft;
-                _lblLiveState.Text = string.Format("التحديثات: {0}  |  الحماية: {1}", wuOn ? "مفعّل" : "متوقف", defOn ? "مفعّل" : "متوقف");
-            }
+                string eng = "";
+                try { eng = DiagnosticsService.GetLiveSecuritySummary(); } catch { }
+                try
+                {
+                    if (!IsDisposed && IsHandleCreated && _lblLiveState != null && !_lblLiveState.IsDisposed)
+                    {
+                        BeginInvoke(new Action(() =>
+                        {
+                            if (IsDisposed || _lblLiveState == null || _lblLiveState.IsDisposed) return;
+                            if (!ar)
+                            {
+                                _lblLiveState.RightToLeft = RightToLeft.No;
+                                _lblLiveState.TextAlign = ContentAlignment.MiddleRight;
+                                _lblLiveState.Text = eng;
+                            }
+                            else
+                            {
+                                bool wuOn = eng.IndexOf("WinUpdate: ON", StringComparison.OrdinalIgnoreCase) >= 0;
+                                bool defOn = eng.IndexOf("Defender: ON", StringComparison.OrdinalIgnoreCase) >= 0;
+                                _lblLiveState.RightToLeft = RightToLeft.Yes;
+                                _lblLiveState.TextAlign = ContentAlignment.MiddleLeft;
+                                _lblLiveState.Text = string.Format("التحديثات: {0}  |  الحماية: {1}", wuOn ? "مفعّل" : "متوقف", defOn ? "مفعّل" : "متوقف");
+                            }
+                        }));
+                    }
+                }
+                catch { }
+            });
         }
 
         private void UpdateUpdateButtonStyle()
@@ -757,7 +774,7 @@ namespace iBogy
             if (_checkingUpdate) return;
             if (userInitiated && _latestUpdateInfo != null && _latestUpdateInfo.IsUpdateAvailable)
             {
-                OpenUpdateDialog(_latestUpdateInfo);
+                OpenUpdateDialog(_latestUpdateInfo, false);
                 return;
             }
 
@@ -777,7 +794,7 @@ namespace iBogy
                 {
                     if (!_running)
                     {
-                        OpenUpdateDialog(res);
+                        OpenUpdateDialog(res, !userInitiated);
                     }
                 }
                 else if (userInitiated)
@@ -970,7 +987,7 @@ namespace iBogy
                 _lblF7Path.Text = ar
                     ? "Troubleshoot -> Advanced options -> Startup Settings -> 7\r\nاستكشاف الأخطاء ← خيارات متقدمة ← إعدادات بدء التشغيل ← ٧"
                     : "Troubleshoot -> Advanced options\r\n-> Startup Settings -> Restart -> 7";
-                _lblF7Path.RightToLeft = ar ? RightToLeft.Yes : RightToLeft.No;
+                _lblF7Path.RightToLeft = RightToLeft.No;
                 _lblF7Path.TextAlign = ContentAlignment.MiddleCenter;
             }
 
@@ -1358,6 +1375,7 @@ namespace iBogy
         private void BuildUi()
         {
             ClientSize = new Size(1020, 756);
+            AutoScaleMode = AutoScaleMode.None;
             StartPosition = FormStartPosition.CenterScreen;
             FormBorderStyle = FormBorderStyle.FixedSingle;
             MaximizeBox = false;
@@ -1872,9 +1890,10 @@ namespace iBogy
             };
         }
 
-        private void OpenCurrentAntivirusInteractive()
+        private async void OpenCurrentAntivirusInteractive()
         {
-            DiagnosticsService.AntivirusProductInfo av = DiagnosticsService.GetCurrentAntivirusInfo();
+            DiagnosticsService.AntivirusProductInfo av = await Task.Run(() => DiagnosticsService.GetCurrentAntivirusInfo());
+            if (IsDisposed) return;
             if (av.IsDefender)
             {
                 try { Process.Start(new ProcessStartInfo("windowsdefender://threat") { UseShellExecute = true }); } catch { }
@@ -2939,9 +2958,9 @@ namespace iBogy
             {
                 if (opt.Install)
                 {
-                    List<string> cleanTargets;
-                    bool hasLocalInstFolder;
-                    long cleanBytes = SystemTasks.FindCleanableInstallerFiles(_appDir, opt.InstallDir, opt.DriversDir, out cleanTargets, out hasLocalInstFolder);
+                    List<string> cleanTargets = null;
+                    bool hasLocalInstFolder = false;
+                    long cleanBytes = await Task.Run(() => SystemTasks.FindCleanableInstallerFiles(_appDir, opt.InstallDir, opt.DriversDir, out cleanTargets, out hasLocalInstFolder));
                     if (cleanBytes >= 512L * 1024L && cleanTargets.Count > 0)
                     {
                         string szText = NativeHelpers.FormatSize(cleanBytes);
@@ -3069,7 +3088,7 @@ namespace iBogy
 
                 _logger.SetProgressRange(30, 10);
                 _logger.Step("[2/4] Repairing stopped Windows services & cleaning junk temporary files");
-                await Task.Run(() => SystemTasks.RepairBrokenServicesAsync(_autoLocalDir, _profile, _logger));
+                await Task.Run(() => SystemTasks.RepairBrokenServicesAsync(_autoLocalDir, _config.InstallersDriveFolderUrl, _profile, _logger, true));
                 await Task.Run(() => SystemTasks.RunCacheCleanupAsync(_logger));
 
                 _logger.SetProgressRange(40, 30);

@@ -575,14 +575,19 @@ namespace iBogy
                             }
                         }
 
-                        // Parameterless WaitForExit() guarantees .NET async OutputDataReceived/ErrorDataReceived drain completely!
+                        // Bounded WaitForExit prevents infinite deadlock when child daemons inherit stdout/stderr pipes
                         if (!res.TimedOut)
                         {
-                            try { p.WaitForExit(); } catch { }
+                            try { p.WaitForExit(2000); } catch { }
                         }
                         else
                         {
                             try { p.WaitForExit(3000); } catch { }
+                        }
+                        if (captureOutput)
+                        {
+                            try { p.CancelOutputRead(); } catch { }
+                            try { p.CancelErrorRead(); } catch { }
                         }
                         try { res.ExitCode = ToUnsignedExitCode(p.ExitCode); } catch { res.ExitCode = -1; }
                     }
@@ -602,14 +607,95 @@ namespace iBogy
             });
         }
 
+        public static Task<ProcResult> RunInteractiveProcessAsync(
+            string file,
+            string args,
+            int timeoutSec,
+            AppLogger logger,
+            string liveLabel)
+        {
+            return Task.Run<ProcResult>(() =>
+            {
+                ProcResult res = new ProcResult { ExitCode = -1, StdOut = "", StdErr = "" };
+                string savedStatus = logger != null ? logger.GetStatus() : "";
+                string resolvedFile = ResolveSystemTool(file);
+                try
+                {
+                    ProcessStartInfo psi = new ProcessStartInfo();
+                    psi.FileName = resolvedFile;
+                    psi.Arguments = args ?? "";
+                    psi.UseShellExecute = true;
+                    psi.CreateNoWindow = false;
+                    psi.WindowStyle = ProcessWindowStyle.Normal;
+                    string workDir = null;
+                    try { workDir = Path.GetDirectoryName(resolvedFile); } catch { }
+                    if (!string.IsNullOrEmpty(workDir) && Directory.Exists(workDir))
+                        psi.WorkingDirectory = workDir;
+
+                    using (Process p = Process.Start(psi))
+                    {
+                        if (p == null)
+                        {
+                            res.ExitCode = 0;
+                        }
+                        else
+                        {
+                            Stopwatch sw = Stopwatch.StartNew();
+                            int lastSec = -1;
+                            while (!p.HasExited)
+                            {
+                                Thread.Sleep(250);
+                                int sec = (int)sw.Elapsed.TotalSeconds;
+                                if (sec != lastSec)
+                                {
+                                    lastSec = sec;
+                                    if (!string.IsNullOrEmpty(liveLabel) && logger != null)
+                                    {
+                                        logger.SetStatus(string.Format(CultureInfo.InvariantCulture, "{0}  [{1:00}:{2:00}]", liveLabel, sec / 60, sec % 60));
+                                    }
+                                }
+                                if (timeoutSec > 0 && sw.Elapsed.TotalSeconds > timeoutSec)
+                                {
+                                    res.TimedOut = true;
+                                    break;
+                                }
+                            }
+                            if (!res.TimedOut)
+                            {
+                                try { p.WaitForExit(2000); } catch { }
+                                try { res.ExitCode = ToUnsignedExitCode(p.ExitCode); } catch { res.ExitCode = -1; }
+                            }
+                        }
+                    }
+                }
+                catch (Exception ex)
+                {
+                    res.ExitCode = -1;
+                    res.StdErr = ex.Message;
+                }
+
+                if (logger != null && !string.IsNullOrEmpty(savedStatus))
+                    logger.SetStatus(savedStatus);
+                return res;
+            });
+        }
+
         public static async Task<ProcResult> RunPowerShellAsync(string psScript, int timeoutSec, AppLogger logger, string liveLabel)
         {
             string psExe = ResolvePowerShellPath();
-            // Standard transparent stdin execution for Windows PowerShell
-            string wrapped = "& {\r\n$ErrorActionPreference='Continue'; [Console]::OutputEncoding=[System.Text.Encoding]::UTF8;\r\n"
+            string wrapped = "$ErrorActionPreference='Continue'; [Console]::OutputEncoding=[System.Text.Encoding]::UTF8;\r\n"
                            + (psScript ?? "")
-                           + "\r\n}\r\n\r\n";
-            return await RunProcessAsync(psExe, "-NoProfile -NonInteractive -Command -", timeoutSec, logger, liveLabel, true, wrapped);
+                           + "\r\n";
+            string tempScript = Path.Combine(Path.GetTempPath(), "ibogy_task_" + Guid.NewGuid().ToString("N") + ".ps1");
+            try
+            {
+                File.WriteAllText(tempScript, wrapped, new UTF8Encoding(true));
+                return await RunProcessAsync(psExe, "-NoProfile -NonInteractive -ExecutionPolicy Bypass -File \"" + tempScript + "\"", timeoutSec, logger, liveLabel, true, null);
+            }
+            finally
+            {
+                try { if (File.Exists(tempScript)) File.Delete(tempScript); } catch { }
+            }
         }
 
         public static string GetWingetPath()
