@@ -60,6 +60,9 @@ namespace iBogy
         private PictureBox _picLogo;
         private Label _lblTagline, _lblOs, _lblLiveState, _lblPresetsTitle, _lblDetected, _lblStatus, _lblPercent, _lblFooter, _lblF7Path;
         private Button _btnLang, _btnTheme, _btnUpdate, _btnDonate, _btnStart, _btnExit, _btnBetaInfo;
+        private bool _bgDownloadingUpdate = false;
+        private int _bgUpdatePct = 0;
+        private string _readyUpdateExePath = "";
         private Button _btnPresetFull, _btnPresetApps, _btnPresetLtsc, _btnVirusRescue, _btnOpenLogTop, _btnUploadTop;
         private ProgressBar _progressBar;
         private RichTextBox _logBox;
@@ -382,9 +385,13 @@ namespace iBogy
 
                 string nfxState = DiagnosticsService.GetNetFx3State();
                 if (nfxState == "Enabled")
+                {
                     _logger.Ok(".NET Framework 3.5 (NetFx3) is already enabled.");
+                }
                 else
-                    _logger.Info(".NET Framework 3.5 (NetFx3) is currently disabled (will be enabled automatically when running Setup or Virus Rescue).");
+                {
+                    _logger.Warn(".NET Framework 3.5 (NetFx3) is NOT enabled — will enable automatically right now!");
+                }
 
                 // Note: Driver Signature check (bcdedit.exe) is deferred until Tab 2 is opened to keep startup zero-child-process!
 
@@ -401,7 +408,27 @@ namespace iBogy
                     _btnStart.Enabled = true;
             }
 
-            // Mandatory update check when online (if offline / Safe Mode -> app stays 100% usable!)
+            // Step 0 on startup: auto-enable .NET Framework 3.5 immediately if missing (0 child processes when already enabled!)
+            if (DiagnosticsService.GetNetFx3State() != "Enabled" && !IsDisposed)
+            {
+                await Task.Delay(900);
+                if (!IsDisposed && !_running)
+                {
+                    SetUiBusy(true);
+                    try
+                    {
+                        SetBilingualStatus("Enabling .NET Framework 3.5 automatically (first-time setup)...", "جاري تفعيل .NET Framework 3.5 تلقائياً الآن...");
+                        await Task.Run(() => SystemTasks.ConfirmNetFx3Async(_logger, _appDir));
+                        SetBilingualStatus("Ready.", "البرنامج جاهز للتشغيل.");
+                    }
+                    finally
+                    {
+                        SetUiBusy(false);
+                    }
+                }
+            }
+
+            // Telegram / Antigravity-style background update check & silent SHA-256 download (never blocks user!)
             if (startupUpdateTask != null)
             {
                 try
@@ -413,8 +440,7 @@ namespace iBogy
                         UpdateUpdateButtonStyle();
                         if (upRes.IsUpdateAvailable)
                         {
-                            OpenUpdateDialog(upRes, true);
-                            return;
+                            StartBackgroundUpdateDownload(upRes);
                         }
                     }
                 }
@@ -733,8 +759,19 @@ namespace iBogy
         {
             if (_btnUpdate == null || _btnUpdate.IsDisposed) return;
             bool hasUpd = (_latestUpdateInfo != null && _latestUpdateInfo.IsUpdateAvailable);
+            bool ready = !string.IsNullOrEmpty(_readyUpdateExePath) && File.Exists(_readyUpdateExePath);
             _btnUpdate.RightToLeft = _arabicMode ? RightToLeft.Yes : RightToLeft.No;
-            if (_checkingUpdate)
+            if (ready)
+            {
+                _btnUpdate.BackColor = cGreen;
+                _btnUpdate.Text = _arabicMode ? "تشغيل التحديث" : "Restart to Update";
+            }
+            else if (_bgDownloadingUpdate)
+            {
+                _btnUpdate.BackColor = cTeal;
+                _btnUpdate.Text = _arabicMode ? string.Format("تحديث {0}%", _bgUpdatePct) : string.Format("Updating {0}%", _bgUpdatePct);
+            }
+            else if (_checkingUpdate)
             {
                 _btnUpdate.BackColor = _cSlateBtn;
                 _btnUpdate.Text = _arabicMode ? "جاري الفحص..." : "Checking...";
@@ -751,6 +788,70 @@ namespace iBogy
             }
         }
 
+        private async void StartBackgroundUpdateDownload(UpdateCheckResult info)
+        {
+            if (_bgDownloadingUpdate || info == null || !info.IsUpdateAvailable) return;
+            if (!string.IsNullOrEmpty(_readyUpdateExePath) && File.Exists(_readyUpdateExePath)) return;
+
+            _bgDownloadingUpdate = true;
+            _bgUpdatePct = 0;
+            UpdateUpdateButtonStyle();
+            _logger.Info(string.Format("New update {0} found — downloading & verifying SHA-256 silently in background...", info.LatestTag));
+
+            try
+            {
+                Tuple<bool, string> res = await UpdateService.DownloadAndApplySelfUpdateAsync(
+                    info,
+                    Application.ExecutablePath,
+                    (pct, enMsg, arMsg) =>
+                    {
+                        _bgUpdatePct = Math.Max(0, Math.Min(100, pct));
+                        try { if (!IsDisposed && IsHandleCreated) BeginInvoke(new Action(UpdateUpdateButtonStyle)); } catch { }
+                    },
+                    _logger,
+                    System.Threading.CancellationToken.None);
+
+                _bgDownloadingUpdate = false;
+                if (IsDisposed) return;
+
+                if (res.Item1 && File.Exists(res.Item2))
+                {
+                    _readyUpdateExePath = res.Item2;
+                    UpdateUpdateButtonStyle();
+                    _logger.Ok(string.Format("Update {0} downloaded & SHA-256 verified! Click 'Restart to Update' in the top bar anytime to launch the new version and remove the old file.", info.LatestTag));
+                    SetBilingualStatus(
+                        string.Format("Update {0} ready! Click 'Restart to Update' in the top bar.", info.LatestTag),
+                        string.Format("التحديث {0} جاهز! اضغط «تشغيل التحديث» في الأعلى.", info.LatestTag));
+                }
+                else
+                {
+                    UpdateUpdateButtonStyle();
+                }
+            }
+            catch
+            {
+                _bgDownloadingUpdate = false;
+                if (!IsDisposed) UpdateUpdateButtonStyle();
+            }
+        }
+
+        private void LaunchReadyUpdateNow()
+        {
+            if (string.IsNullOrEmpty(_readyUpdateExePath) || !File.Exists(_readyUpdateExePath)) return;
+            string err;
+            if (UpdateService.LaunchVerifiedUpdateAndCleanupOld(_readyUpdateExePath, Application.ExecutablePath, AppConfig.Version, out err))
+            {
+                _exitingForSelfUpdate = true;
+                _running = false;
+                Application.Exit();
+                return;
+            }
+            ShowMsg(
+                "Could not launch update automatically: " + err,
+                "تعذّر تشغيل التحديث تلقائياً: " + err,
+                "Update Notice", "تنبيه التحديث", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+        }
+
         private void OpenUpdateDialog(UpdateCheckResult info, bool mandatory = true)
         {
             if (info == null || IsDisposed) return;
@@ -762,7 +863,6 @@ namespace iBogy
             }
             if (launched || mandatory)
             {
-                // Either launching the verified new version OR user dismissed a mandatory update -> never allow outdated version to run!
                 _exitingForSelfUpdate = true;
                 _running = false;
                 Application.Exit();
@@ -771,7 +871,12 @@ namespace iBogy
 
         private async Task CheckForUpdateInteractiveAsync(bool userInitiated)
         {
-            if (_checkingUpdate) return;
+            if (userInitiated && !string.IsNullOrEmpty(_readyUpdateExePath) && File.Exists(_readyUpdateExePath))
+            {
+                LaunchReadyUpdateNow();
+                return;
+            }
+            if (_checkingUpdate || _bgDownloadingUpdate) return;
             if (userInitiated && _latestUpdateInfo != null && _latestUpdateInfo.IsUpdateAvailable)
             {
                 OpenUpdateDialog(_latestUpdateInfo, false);
@@ -1422,13 +1527,13 @@ namespace iBogy
             };
             _pnlHeader.Controls.Add(_picLogo);
 
-            _lblTagline = NewLabel(_pnlHeader, "", 140, 20, new Font("Segoe UI Semibold", 8.0f), _cMuted, false, 268, 22);
+            _lblTagline = NewLabel(_pnlHeader, "", 138, 10, new Font("Segoe UI Semibold", 8.0f), _cMuted, false, 240, 42);
             _lblTagline.TextAlign = ContentAlignment.MiddleCenter;
 
-            _btnLang   = NewRawButton(_pnlHeader, "العربية",      412, 14, 68, 30, cTeal, 8.5f, true);
-            _btnTheme  = NewRawButton(_pnlHeader, "Dark Mode",    486, 14, 88, 30, Color.FromArgb(30, 32, 40), 8.2f, false);
-            _btnUpdate = NewRawButton(_pnlHeader, "Check Update", 580, 14, 94, 30, Color.FromArgb(46, 54, 72), 8.1f, false);
-            _btnDonate = NewRawButton(_pnlHeader, "Donate",       680, 14, 94, 30, cOrange, 8.4f, false);
+            _btnLang   = NewRawButton(_pnlHeader, "العربية",      384, 14, 68, 30, cTeal, 8.5f, true);
+            _btnTheme  = NewRawButton(_pnlHeader, "Dark Mode",    458, 14, 84, 30, Color.FromArgb(30, 32, 40), 8.1f, false);
+            _btnUpdate = NewRawButton(_pnlHeader, "Check Update", 548, 14, 134, 30, Color.FromArgb(46, 54, 72), 8.0f, false);
+            _btnDonate = NewRawButton(_pnlHeader, "Donate",       688, 14, 86, 30, cOrange, 8.4f, false);
 
             _lblOs = NewLabel(_pnlHeader, "", 780, 9, new Font("Segoe UI Semibold", 8.6f), _cText, false, 224, 20);
             _lblLiveState = NewLabel(_pnlHeader, "", 780, 31, new Font("Segoe UI Semibold", 8.1f), cOrange, false, 224, 20);
@@ -1746,7 +1851,7 @@ namespace iBogy
             // === COLUMN 3 (x = 688, y = 52, w = 316, h = 424): Apps, Exclusions, Tools & Wallpaper ===
             Panel cardApps = NewBilingualCard(_pnlTabManual, "Apps, Tools & Wallpaper", "البرامج والأدوات والخلفية", 688, 52, 316, 424, "", "");
 
-            Button btnManDebloat = NewBilingualButton(cardApps, "Remove Bloatware (Choose Apps)...", "حذف البرامج الزائدة (اختيار يدوي)...", 14, 34, 288, 36, cRed, 8.4f, false,
+            Button btnManDebloat = NewBilingualButton(cardApps, "Bloatware & Deep Uninstall...", "الـ Bloatware والحذف العميق...", 14, 34, 288, 36, cRed, 8.3f, false,
                 "Opens an interactive list of installed Windows apps so you choose exactly what to remove and what to keep — with an optional Deep Clean mode to permanently prevent Windows from reinstalling removed apps!",
                 "يفتح قائمة بجميع تطبيقات الويندوز المثبّتة لتختار بنفسك ما تحذفه وما تتركه، مع خيار «تنظيف عميق (Deep Clean)» لمسح حزمة النظام ومنع الويندوز من إرجاعها نهائياً!");
             Button btnOemDrivers = NewBilingualButton(cardApps, "Official PC Drivers (Service Tag)...", "تعريفات الجهاز الرسمية (تلقائي)...", 14, 78, 288, 36, Color.FromArgb(0, 120, 212), 8.4f, false,
@@ -1846,17 +1951,12 @@ namespace iBogy
                 }
             };
             btnManStartList.Click += async (s, e) => await RunManualAsync("Restore Classic Start Menu List", () => SystemTasks.ApplyClassicStartMenuListAsync(_logger));
-            btnManDebloat.Click += async (s, e) =>
+            btnManDebloat.Click += (s, e) =>
             {
                 if (_running) return;
-                using (DebloatSelectorDialog dlg = new DebloatSelectorDialog(Icon, _darkMode, _arabicMode))
+                using (DebloatSelectorDialog dlg = new DebloatSelectorDialog(Icon, _darkMode, _arabicMode, _logger))
                 {
-                    if (dlg.ShowDialog(this) == DialogResult.OK && dlg.SelectedItems.Count > 0)
-                    {
-                        List<SystemTasks.InstalledBloatItem> picked = dlg.SelectedItems;
-                        bool deep = dlg.DeepClean;
-                        await RunManualAsync(deep ? "Remove Selected Apps (Deep Clean)" : "Remove Selected Apps", () => SystemTasks.RemoveSelectedAppsAsync(picked, deep, _logger));
-                    }
+                    dlg.ShowDialog(this);
                 }
             };
             btnManExcl.Click += (s, e) =>

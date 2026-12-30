@@ -310,7 +310,12 @@ namespace iBogy
         // =========================================================================
         // PRE-FLIGHT: .NET 3.5
         // =========================================================================
-        public static async Task ConfirmNetFx3Async(AppLogger logger)
+        public static Task ConfirmNetFx3Async(AppLogger logger)
+        {
+            return ConfirmNetFx3Async(logger, AppDomain.CurrentDomain.BaseDirectory);
+        }
+
+        public static async Task ConfirmNetFx3Async(AppLogger logger, string appDir)
         {
             string state = DiagnosticsService.GetNetFx3State();
             if (state == "Enabled")
@@ -318,15 +323,58 @@ namespace iBogy
                 logger.Ok(".NET Framework 3.5 (NetFx3) is already enabled.");
                 return;
             }
-            logger.Warn(".NET Framework 3.5 (NetFx3) is NOT enabled - enabling via DISM...");
+            logger.Warn(".NET Framework 3.5 (NetFx3) is NOT enabled — enabling automatically via DISM...");
+
+            // 1) Check offline SxS CAB sources first (USB/DVD/local sxs folder)
+            string sxsDir = null;
+            try
+            {
+                List<string> cands = new List<string>();
+                if (!string.IsNullOrWhiteSpace(appDir))
+                {
+                    cands.Add(Path.Combine(appDir, "sxs"));
+                    cands.Add(Path.Combine(appDir, @"Installers\sxs"));
+                }
+                foreach (DriveInfo di in DriveInfo.GetDrives())
+                {
+                    try { if (di.IsReady) cands.Add(Path.Combine(di.RootDirectory.FullName, @"sources\sxs")); } catch { }
+                }
+                foreach (string d in cands)
+                {
+                    if (Directory.Exists(d) && Directory.GetFiles(d, "*netfx3*.cab", SearchOption.TopDirectoryOnly).Length > 0)
+                    {
+                        sxsDir = d;
+                        break;
+                    }
+                }
+            }
+            catch { }
+
+            string dism = Path.Combine(Environment.SystemDirectory, "dism.exe");
+            if (!string.IsNullOrEmpty(sxsDir))
+            {
+                logger.Info("Found offline .NET 3.5 source: " + sxsDir);
+                ProcResult ro = await NativeHelpers.RunProcessAsync(
+                    dism,
+                    string.Format("/Online /Enable-Feature /FeatureName:NetFx3 /All /LimitAccess /Source:\"{0}\" /NoRestart", sxsDir),
+                    1200, logger, "Enabling .NET 3.5 (Offline SxS)", true);
+                if (ro.ExitCode == 0 || ro.ExitCode == 3010 || DiagnosticsService.GetNetFx3State() == "Enabled")
+                {
+                    logger.Ok(".NET Framework 3.5 enabled successfully (offline SxS).");
+                    logger.AddResult(".NET Framework 3.5", "OK", "Enabled (Offline SxS)");
+                    return;
+                }
+            }
+
+            // 2) Online fallback via Windows Update
             WinUpdateTempSnapshot wuSnap = await EnsureWinUpdateTempAvailableAsync();
             try
             {
                 ProcResult r = await NativeHelpers.RunProcessAsync(
-                    Path.Combine(Environment.SystemDirectory, "dism.exe"),
+                    dism,
                     "/Online /Enable-Feature /FeatureName:NetFx3 /All /NoRestart",
                     2400, logger, "Enabling .NET 3.5 (DISM)", true);
-                if (r.ExitCode == 0 || r.ExitCode == 3010)
+                if (r.ExitCode == 0 || r.ExitCode == 3010 || DiagnosticsService.GetNetFx3State() == "Enabled")
                 {
                     logger.Ok(".NET Framework 3.5 enabled successfully.");
                     logger.AddResult(".NET Framework 3.5", "OK", "Enabled");
@@ -1426,15 +1474,34 @@ Write-Output ('SUMMARY:' + $rA + ',' + $rP)
             return disp.Trim();
         }
 
+        public static bool IsOneDriveInstalled(out string exeIconPath)
+        {
+            exeIconPath = "";
+            string odLocal = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), @"Microsoft\OneDrive\OneDrive.exe");
+            string odProg = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), @"Microsoft OneDrive\OneDrive.exe");
+            string odProg86 = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86), @"Microsoft OneDrive\OneDrive.exe");
+            if (File.Exists(odLocal)) { exeIconPath = odLocal; return true; }
+            if (File.Exists(odProg)) { exeIconPath = odProg; return true; }
+            if (File.Exists(odProg86)) { exeIconPath = odProg86; return true; }
+            // Check real active Uninstall registry entries (NEVER treat System32\OneDriveSetup.exe stub alone as installed!)
+            bool hasUninst = NativeHelpers.RegKeyExists(@"HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\OneDriveSetup.exe")
+                || NativeHelpers.RegKeyExists(@"HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\OneDriveSetup.exe")
+                || NativeHelpers.RegKeyExists(@"HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\OneDriveSetup.exe");
+            if (hasUninst)
+            {
+                string stub = Path.Combine(Environment.SystemDirectory, "OneDriveSetup.exe");
+                exeIconPath = File.Exists(stub) ? stub : "";
+                return true;
+            }
+            return false;
+        }
+
         public static async Task<List<InstalledBloatItem>> GetInstalledRemovableAppsAsync()
         {
             List<InstalledBloatItem> list = new List<InstalledBloatItem>();
 
-            string odSetup = Path.Combine(Environment.SystemDirectory, "OneDriveSetup.exe");
-            string odLocal = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), @"Microsoft\OneDrive\OneDrive.exe");
-            string odProg = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), @"Microsoft OneDrive\OneDrive.exe");
-            string odIcon = File.Exists(odLocal) ? odLocal : (File.Exists(odProg) ? odProg : (File.Exists(odSetup) ? odSetup : ""));
-            if (!string.IsNullOrEmpty(odIcon))
+            string odIcon;
+            if (IsOneDriveInstalled(out odIcon))
             {
                 list.Add(new InstalledBloatItem
                 {
@@ -1453,11 +1520,21 @@ $sysCore = '(?i)^(Microsoft\.UI\.|Microsoft\.VCLibs|Microsoft\.NET\.|Microsoft\.
 $protected = '(?i)(ScreenSketch|SnippingTool|SoundRecorder|Paint|YourPhone|PhoneLink|WebExperience|WindowsStore|DesktopAppInstaller|WindowsCalculator|Windows\.Photos|WindowsCamera|WindowsNotepad|WindowsTerminal|HEVC|SecHealthUI|VP9VideoExtensions|WebpImageExtension|AV1VideoExtension|RawImageExtension|MPEG2VideoExtension|StorePurchaseApp|AVCEncoderVideoExtension|WebMediaExtensions|AMDRadeonSoftware|AdvancedMicroDevicesInc|RealtekAudioControl|RealtekSemiconductor|NVIDIAControlPanel|NVIDIACorp|IntelGraphics|DolbyLaboratories|WavesAudio)'
 $bloat = '(?i)(BingNews|BingWeather|BingFinance|BingSports|BingSearch|SkypeApp|GetHelp|Getstarted|MicrosoftOfficeHub|Microsoft\.People|Microsoft\.Todos|FeedbackHub|WindowsMaps|ZuneVideo|549981C3F5F10|MixedReality|3DViewer|3DBuilder|Print3D|OneNote|OneConnect|Microsoft\.Wallet|PowerAutomateDesktop|QuickAssist|MicrosoftFamily|WindowsCommunicationsApps|OutlookForWindows|Clipchamp|Copilot|MSTeams|Microsoft\.Teams|MeetNow|Microsoft\.Messaging|Whiteboard|OneDriveSync|WindowsBackup|LinkedIn|Spotify|Disney|Netflix|PrimeVideo|TikTok|Instagram|Facebook|CandyCrush|BubbleWitch|king\.com|McAfee)'
 $seen = @{}
-$allPkgs = @(Get-AppxPackage -AllUsers -ErrorAction SilentlyContinue)
-if ($allPkgs.Count -eq 0) { $allPkgs = @(Get-AppxPackage -ErrorAction SilentlyContinue) }
+$allPkgs = New-Object System.Collections.ArrayList
+foreach ($p in @(Get-AppxPackage -ErrorAction SilentlyContinue)) { [void]$allPkgs.Add($p) }
+foreach ($p in @(Get-AppxPackage -AllUsers -ErrorAction SilentlyContinue)) {
+    $hasInst = $false
+    if ($p.PackageUserInformation) {
+        foreach ($ui in $p.PackageUserInformation) {
+            if ([string]$ui.InstallState -eq 'Installed') { $hasInst = $true; break }
+        }
+    }
+    if ($hasInst) { [void]$allPkgs.Add($p) }
+}
 foreach ($p in @($allPkgs | Sort-Object Name)) {
     if ($p.IsFramework -or $p.NonRemovable) { continue }
     if ($p.Name -match $sysCore) { continue }
+    if ([string]::IsNullOrWhiteSpace($p.InstallLocation) -or -not (Test-Path -LiteralPath $p.InstallLocation)) { continue }
     if ($seen.ContainsKey($p.Name)) { continue }
     $seen[$p.Name] = $true
     $isProt = ($p.Name -match $protected)
@@ -1537,8 +1614,17 @@ foreach ($p in @($allPkgs | Sort-Object Name)) {
                     }
                     NativeHelpers.RemoveRegValue(@"HKCU:\Software\Microsoft\Windows\CurrentVersion\Run", "OneDrive");
                     NativeHelpers.RemoveRegValue(@"HKCU:\Software\Microsoft\Windows\CurrentVersion\Run", "OneDriveSetup");
+                    NativeHelpers.DeleteRegKeyTreeSafe(@"HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\OneDriveSetup.exe");
+                    NativeHelpers.DeleteRegKeyTreeSafe(@"HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\OneDriveSetup.exe");
+                    NativeHelpers.DeleteRegKeyTreeSafe(@"HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\OneDriveSetup.exe");
                     if (NativeHelpers.RegKeyExists(@"HKCU:\Software\Classes\CLSID\{018D5C66-4533-4307-9B53-224DE2ED1FE6}"))
                         NativeHelpers.SetRegDword(@"HKCU:\Software\Classes\CLSID\{018D5C66-4533-4307-9B53-224DE2ED1FE6}", "System.IsPinnedToNameSpaceTree", 0);
+                    try
+                    {
+                        string odLnk = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Programs), "OneDrive.lnk");
+                        if (File.Exists(odLnk)) File.Delete(odLnk);
+                    }
+                    catch { }
 
                     if (deepClean)
                     {
@@ -1551,6 +1637,7 @@ foreach ($p in @($allPkgs | Sort-Object Name)) {
                         {
                             try { if (Directory.Exists(d)) Directory.Delete(d, true); } catch { }
                         }
+                        NativeHelpers.DeleteRegKeyTreeSafe(@"HKCU:\Software\Microsoft\OneDrive");
                         NativeHelpers.DeleteRegKeyTreeSafe(@"HKLM:\SOFTWARE\Policies\Microsoft\Windows\OneDrive");
                     }
                     okCount++;
@@ -5841,12 +5928,16 @@ try {
             }
 
             // Step 3: Official Phone Suites (EXE ONLY — NEVER Microsoft Store!): Apple iTunes, Samsung Smart Switch, Huawei HiSuite (install -> uninstall app!)
-            // 3a) Apple iTunes + Apple Mobile Device Support (Remove conflicting Store iTunes first; interactive wizard if missing/stopped!)
+            // 3a) Apple iTunes + Apple Mobile Device Support (Auto-checks Apple for latest version, caches it in Drivers\Apple_iTunes\, prevents "newer version" error!)
             await RemoveMicrosoftStoreITunesAsync(logger);
             ServiceControllerStatus chkAmdsSt; ServiceStartMode chkAmdsSm;
             bool hasAmdsAlready = TryGetServiceState("Apple Mobile Device Service", out chkAmdsSt, out chkAmdsSm);
+            Version instItVer = GetInstalledDesktopITunesVersion();
+            Tuple<string, Version> latestItInfo = await EnsureLatestAppleITunesInstallerAsync(workDir, driversDir, online, is64, logger);
+            if (!string.IsNullOrEmpty(latestItInfo.Item1)) localITunes = latestItInfo.Item1;
+            Version fileItVer = latestItInfo.Item2;
             bool amdsAlreadyRunning = false;
-            if (OnlinePackageManager.TestInstalledName(@"^iTunes", "") && hasAmdsAlready)
+            if (instItVer.Major >= 12 && hasAmdsAlready && (fileItVer.Major == 0 || instItVer >= fileItVer))
             {
                 await SetServiceStartupAsync("Apple Mobile Device Service", "Auto");
                 await StartServiceSafeAsync("Apple Mobile Device Service");
@@ -5855,8 +5946,8 @@ try {
                 if (TryGetServiceState("Apple Mobile Device Service", out chkAmdsSt, out chkAmdsSm) && chkAmdsSt == ServiceControllerStatus.Running)
                 {
                     amdsAlreadyRunning = true;
-                    logger.Info("Apple iTunes & Apple Mobile Device Support: already installed and running.");
-                    logger.AddResult("Mobile Apple iTunes (EXE)", "SKIP", "Already installed");
+                    logger.Info(string.Format("Apple iTunes v{0} & Apple Mobile Device Support: already up to date and running.", instItVer));
+                    logger.AddResult("Mobile Apple iTunes (EXE)", "SKIP", "Up to date (v" + instItVer + ")");
                 }
             }
             if (!amdsAlreadyRunning)
@@ -6354,21 +6445,9 @@ try {
                 }
                 catch { }
 
-                // 1b) Supplement ONLY explicit non-inbox 3rd-party phone INFs from DriverStore\FileRepository
-                //     (never dump all ~900 folders — stock Windows INFs like mtkmbim7_x64.inf/usb.inf/usbser.inf/qcwwan.inf caused false OK!)
+                // 1b) Scan ALL non-inbox 3rd-party INFs from DriverStore\FileRepository (15ms, zero pnputil spawn!)
                 try
                 {
-                    HashSet<string> allowedRepoInfs = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
-                    {
-                        "android_winusb.inf",
-                        "androidusb.inf",
-                        "rockusb.inf",
-                        "usbvcom.inf",
-                        "usbdrv.inf",
-                        "sprdvcom.inf",
-                        "rdavcom.inf",
-                        "hw_usbvcom.inf"
-                    };
                     string repoDir = Path.Combine(Environment.SystemDirectory, @"DriverStore\FileRepository");
                     if (Directory.Exists(repoDir))
                     {
@@ -6378,7 +6457,7 @@ try {
                             int infIdx = folder.IndexOf(".inf_", StringComparison.OrdinalIgnoreCase);
                             if (infIdx <= 0) continue;
                             string orig = folder.Substring(0, infIdx + 4);
-                            if (!allowedRepoInfs.Contains(orig)) continue;
+                            if (IsNonPhoneInfOrClass(orig, "", false, false)) continue;
                             string dedup = orig + "|FileRepo";
                             if (seen.Add(dedup))
                             {
@@ -6387,7 +6466,7 @@ try {
                                     OriginalName = orig,
                                     Provider = "",
                                     ClassName = "",
-                                    IsNonPhoneBus = IsNonPhoneInfOrClass(orig, "", false, false)
+                                    IsNonPhoneBus = false
                                 });
                             }
                         }
@@ -6572,50 +6651,81 @@ try {
             OnlinePackageManager.ClearCaches();
             List<PnpDriverEntry> pnp = await EnumerateThirdPartyDriversAsync();
 
-            // --- Per-version accurate checks (14 Signed + 10 Unsigned = 24 total; zero shared family false-OKs!) ---
+            // --- Consolidated 13 Essential Mobile Tech Drivers (zero redundant v1..v6 noise!) ---
 
-            // 1) MediaTek (v1 Signed, v2..v6 Unsigned — verified Authenticode signatures)
-            bool mtkV1Ok = OnlinePackageManager.TestInstalledName(@"(OPLUS.*Driver|QcomMtk.*4\.)", "");
-            bool mtkV2Ok = OnlinePackageManager.TestInstalledName(@"(QcomMtk.*preloader|MediaTek.*Preloader)", "");
-            bool mtkV3Ok = OnlinePackageManager.TestInstalledName(@"(MediaTek SP Driver|MTK.*SP.*Driver)", "");
-            bool mtkV4Ok = OnlinePackageManager.TestInstalledName(@"(^USB Serial Port Driver|MTK_USB Serial)", "");
-            bool mtkV5Ok = MatchPnpOrigInf(pnp, @"^(usbvcom|mtk_usb)\.inf$").Count > 0 || SysDriverFileExists("usbvcom.sys", "mtk_usb.sys");
-            bool mtkV6Ok = MatchPnpOrigInf(pnp, @"^(cdc-acm|oplus).*\.inf$").Count > 0;
-            items.Add(MakeVersionedDriverItem("mtk_v1", "mtk", true,  true,  "MediaTek v1 (QcomMtk 4.0.1.6)",  "ميدياتك v1 (QcomMtk 4.0.1.6)",  mtkV1Ok, true));
-            items.Add(MakeVersionedDriverItem("mtk_v2", "mtk", false, false, "MediaTek v2 (Preloader Setup)",  "ميدياتك v2 (Preloader)",        mtkV2Ok, true));
-            items.Add(MakeVersionedDriverItem("mtk_v3", "mtk", false, false, "MediaTek v3 (MTK SP Setup)",     "ميدياتك v3 (MTK SP)",           mtkV3Ok, true));
-            items.Add(MakeVersionedDriverItem("mtk_v4", "mtk", false, false, "MediaTek v4 (Nokia MTK Serial)", "ميدياتك v4 (نوكيا MTK)",        mtkV4Ok, true));
-            items.Add(MakeVersionedDriverItem("mtk_v5", "mtk", false, false, "MediaTek v5 (VCOM / BROM)",      "ميدياتك v5 (VCOM / BROM)",      mtkV5Ok, true));
-            items.Add(MakeVersionedDriverItem("mtk_v6", "mtk", false, false, "MediaTek v6 (OPPO / MTK CDC)",   "ميدياتك v6 (أوبو / MTK CDC)",   mtkV6Ok, true));
+            // 1) MediaTek Core: VCOM / BROM / Preloader & META
+            {
+                bool mtkCoreOk = MatchPnpOrigInf(pnp, @"^(usbvcom|usbvcom_brom|mtk_usb.*|oplus.*|cdc-acm)\.inf$").Count > 0
+                    || SysDriverFileExists("usbvcom.sys", "usbvcom_brom.sys", "mtk_usb.sys")
+                    || OnlinePackageManager.TestInstalledName(@"(OPLUS.*Driver|QcomMtk|MediaTek.*(Preloader|SP.*Driver|USB))", "");
+                items.Add(MakeVersionedDriverItem("mtk_core", "mtk", true, true,
+                    "MediaTek VCOM / BROM / Preloader & META",
+                    "تعريفات MediaTek الأساسية: VCOM / BROM / Preloader / META",
+                    mtkCoreOk, true));
+            }
 
-            // 2) Qualcomm (v1, v2, v3 — all verified Signed)
-            bool qcV1Ok = OnlinePackageManager.TestInstalledName(@"QDLoader HS-USB Driver", "");
-            bool qcV2Ok = OnlinePackageManager.TestInstalledName(@"Qualcomm USB Drivers For Windows", "");
-            bool qcV3Ok = OnlinePackageManager.TestInstalledName(@"(QualcommDrivers|Qualcomm.*EFT)", "");
-            items.Add(MakeVersionedDriverItem("qualcomm_v1", "qualcomm", false, true, "Qualcomm v1 (QDLoader 9008)",  "كوالكوم v1 (QDLoader 9008)", qcV1Ok, true));
-            items.Add(MakeVersionedDriverItem("qualcomm_v2", "qualcomm", true,  true, "Qualcomm v2 (QUD 10049.36)",   "كوالكوم v2 (QUD 10049)",     qcV2Ok, true));
-            items.Add(MakeVersionedDriverItem("qualcomm_v3", "qualcomm", false, true, "Qualcomm v3 (EFT All-in-One)", "كوالكوم v3 (EFT شامل)",      qcV3Ok, true));
+            // 2) MediaTek Legacy Nokia Preloader Serial Port
+            {
+                bool mtkNokiaOk = OnlinePackageManager.TestInstalledName(@"(^USB Serial Port Driver|MTK_USB Serial)", "")
+                    || MatchPnpOrigInf(pnp, @"^(mtk_usb_serial|ser2pl|nmwcd).*\.inf$").Count > 0;
+                items.Add(MakeVersionedDriverItem("mtk_nokia", "mtk", false, false,
+                    "MediaTek Legacy Nokia Preloader Serial Port",
+                    "تعريف MediaTek نوكيا بورت القديم (Nokia Preloader)",
+                    mtkNokiaOk, true));
+            }
 
-            // 3) SPD / Unisoc (v1 & v2 Signed, v3 Unsigned)
-            bool spdV1Ok = MatchPnpOrigInf(pnp, @"^(sprdvcom|rdavcom)\.inf$").Count > 0 || SysDriverFileExists("sprdvcom.sys", "rdavcom.sys");
-            bool spdV2Ok = MatchPnpOrigInf(pnp, @"^sprdvmdm\.inf$").Count > 0 || SysDriverFileExists("sprdvmdm.sys");
-            bool spdV3Ok = MatchPnpOrigInf(pnp, @"^sprdadb\.inf$").Count > 0;
-            items.Add(MakeVersionedDriverItem("spd_v1", "spd", true,  true,  "SPD / Unisoc v1 (R4.24.2705)", "سبريد ويونيسوك v1 (R4.24.2705)", spdV1Ok, true));
-            items.Add(MakeVersionedDriverItem("spd_v2", "spd", false, true,  "SPD / Unisoc v2 (EFT Setup)",  "سبريد ويونيسوك v2 (EFT)",        spdV2Ok, true));
-            items.Add(MakeVersionedDriverItem("spd_v3", "spd", false, false, "SPD / Unisoc v3 (Nokia SPD)",  "سبريد ويونيسوك v3 (نوكيا SPD)",  spdV3Ok, true));
+            // 3) Qualcomm HS-USB QDLoader 9008 (EDL)
+            {
+                bool qcEdlOk = MatchPnpOrigInf(pnp, @"^(qcusbser|qcser|qdbusb)\.inf$").Count > 0
+                    || SysDriverFileExists("qcusbser.sys", "qcser.sys", "qdbusb.sys")
+                    || OnlinePackageManager.TestInstalledName(@"QDLoader HS-USB Driver", "");
+                items.Add(MakeVersionedDriverItem("qualcomm_edl", "qualcomm", true, true,
+                    "Qualcomm HS-USB QDLoader 9008 (EDL)",
+                    "تعريف كوالكوم الأساسي (QDLoader 9008 / EDL)",
+                    qcEdlOk, true));
+            }
 
-            // 4) Huawei (v1 Signed, v2 Unsigned)
-            bool hwV1Ok = OnlinePackageManager.TestInstalledName(@"HiSuite", "");
-            bool hwV2Ok = MatchPnpOrigInf(pnp, @"^(hw_usbvcom|hw_quser|hw_cdcacm|ew_usbccgpfilter)\.inf$").Count > 0
-                || SysDriverFileExists("hw_usbvcom.sys", "hw_quusbmdm.sys", "ew_usbccgpfilter.sys");
-            items.Add(MakeVersionedDriverItem("huawei_v1", "huawei", false, true,  "Huawei v1 (HiSuite USB Setup)", "هواوي v1 (HiSuite)",     hwV1Ok, true));
-            items.Add(MakeVersionedDriverItem("huawei_v2", "huawei", true,  false, "Huawei v2 (USB COM 1.0 Setup)", "هواوي v2 (USB COM 1.0)", hwV2Ok, true));
+            // 4) Qualcomm HS-USB Diagnostics / DIAG 9091
+            {
+                bool qcDiagOk = MatchPnpOrigInf(pnp, @"^(qcmdm|qcusbmdm|qcfilter|qud.*)\.inf$").Count > 0
+                    || SysDriverFileExists("qcmdm.sys", "qcusbmdm.sys", "qcfilter.sys")
+                    || OnlinePackageManager.TestInstalledName(@"(Qualcomm USB Drivers For Windows|QualcommDrivers)", "");
+                items.Add(MakeVersionedDriverItem("qualcomm_diag", "qualcomm", false, true,
+                    "Qualcomm HS-USB Diagnostics / DIAG 9091",
+                    "تعريف وضع الدياج (Qualcomm DIAG 9091)",
+                    qcDiagOk, true));
+            }
 
-            // 5) Rockchip (v1 & v2 — both verified Unsigned)
-            bool rkV1Ok = OnlinePackageManager.TestInstalledName(@"(DriverAssitant.*4\.|Rockchip.*4\.)", "");
-            bool rkV2Ok = MatchPnpOrigInf(pnp, @"^rockusb\.inf$").Count > 0 || SysDriverFileExists("rockusb.sys");
-            items.Add(MakeVersionedDriverItem("rockchip_v1", "rockchip", false, false, "Rockchip v1 (Driver Assistant 4.1)",   "روكشيب v1 (إصدار 4.1)",   rkV1Ok, true));
-            items.Add(MakeVersionedDriverItem("rockchip_v2", "rockchip", true,  false, "Rockchip v2 (Driver Assistant 5.1.1)", "روكشيب v2 (إصدار 5.1.1)", rkV2Ok, true));
+            // 5) SPD / Unisoc Modern Devices (U2S Diag / VCOM)
+            {
+                bool spdModOk = MatchPnpOrigInf(pnp, @"^(sprdvcom|sprdvmdm|sprd_enum|u2s.*)\.inf$").Count > 0
+                    || SysDriverFileExists("sprdvcom.sys", "sprdvmdm.sys");
+                items.Add(MakeVersionedDriverItem("spd_modern", "spd", true, true,
+                    "SPD / Unisoc Modern Devices (U2S Diag / VCOM)",
+                    "تعريفات سبريد للأجهزة الحديثة (SPD / Unisoc)",
+                    spdModOk, true));
+            }
+
+            // 6) SPD Legacy Devices & Nokia SPD (SCI Serial)
+            {
+                bool spdLegOk = MatchPnpOrigInf(pnp, @"^(rdavcom|sprdadb|sci.*usb2serial|sciusb2serial)\.inf$").Count > 0
+                    || SysDriverFileExists("rdavcom.sys", "sciusb2serial.sys");
+                items.Add(MakeVersionedDriverItem("spd_legacy", "spd", false, false,
+                    "SPD Legacy Devices & Nokia SPD (SCI Serial)",
+                    "تعريفات سبريد للأجهزة القديمة (SPD Legacy / Nokia)",
+                    spdLegOk, true));
+            }
+
+            // 7) Huawei USB COM 1.0 & HiSuite USB Drivers
+            {
+                bool hwOk = MatchPnpOrigInf(pnp, @"^(hw_usbvcom|hw_quser|hw_goadb|hw_gohdb|ew_usbccgpfilter)\.inf$").Count > 0
+                    || SysDriverFileExists("hw_usbvcom.sys", "hw_quusbmdm.sys", "ew_usbccgpfilter.sys")
+                    || OnlinePackageManager.TestInstalledName(@"HiSuite", "");
+                items.Add(MakeVersionedDriverItem("huawei", "huawei", true, true,
+                    "Huawei USB COM 1.0 & HiSuite USB Drivers",
+                    "تعريفات هواوي الأساسية (USB COM 1.0 & HDB)",
+                    hwOk, true));
+            }
 
             // 6) Samsung (Smart Switch USB)
             {
@@ -7110,9 +7220,9 @@ try {
             bool needsMergedPack = false;
             HashSet<string> mergedPackKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
             {
-                "mtk", "mtk_v1", "mtk_v2", "mtk_v3", "mtk_v4", "mtk_v5", "mtk_v6",
-                "qualcomm", "qualcomm_v1", "qualcomm_v2", "qualcomm_v3",
-                "spd", "spd_v1", "spd_v2", "spd_v3",
+                "mtk", "mtk_core", "mtk_nokia", "mtk_v1", "mtk_v2", "mtk_v3", "mtk_v4", "mtk_v5", "mtk_v6",
+                "qualcomm", "qualcomm_edl", "qualcomm_diag", "qualcomm_v1", "qualcomm_v2", "qualcomm_v3",
+                "spd", "spd_modern", "spd_legacy", "spd_v1", "spd_v2", "spd_v3",
                 "huawei", "huawei_v2",
                 "rockchip", "rockchip_v1", "rockchip_v2",
                 "allwinner"
@@ -7142,11 +7252,14 @@ try {
             for (int i = 0; i < keysToFix.Count; i++)
             {
                 string key = (keysToFix[i] ?? "").ToLowerInvariant();
-                // Legacy aliases mapped cleanly to v1/primary
-                if (key == "mtk") key = "mtk_v1";
-                else if (key == "qualcomm") key = "qualcomm_v2";
-                else if (key == "spd") key = "spd_v1";
-                else if (key == "huawei") key = "huawei_v2";
+                // Legacy aliases mapped cleanly to consolidated essential driver keys
+                if (key == "mtk" || key == "mtk_v1" || key == "mtk_v2" || key == "mtk_v3" || key == "mtk_v5" || key == "mtk_v6") key = "mtk_core";
+                else if (key == "mtk_v4") key = "mtk_nokia";
+                else if (key == "qualcomm" || key == "qualcomm_v1" || key == "qualcomm_v3") key = "qualcomm_edl";
+                else if (key == "qualcomm_v2") key = "qualcomm_diag";
+                else if (key == "spd" || key == "spd_v1" || key == "spd_v2") key = "spd_modern";
+                else if (key == "spd_v3") key = "spd_legacy";
+                else if (key == "huawei_v1" || key == "huawei_v2") key = "huawei";
                 else if (key == "rockchip") key = "rockchip_v2";
 
                 int stepStartPct = (int)Math.Round(((double)i / totalItems) * 100.0);
@@ -7157,78 +7270,51 @@ try {
 
                 Func<string, string> subDir = (rel) => string.IsNullOrEmpty(packRoot) ? "" : Path.Combine(packRoot, rel);
 
-                if (key == "mtk_v1")
+                if (key == "mtk_core")
                 {
-                    string f = FindFirstMatchingFile(packRoot, "MediaTek_v1_QcomMtk", "QcomMtk Driver Setup*.exe");
-                    if (await RunDriverSetupAsync(f, subDir("MediaTek_v1_QcomMtk"), "MediaTek v1 (QcomMtk 4.0.1.6)", silentMode, is64, logger)) fixedCount++;
+                    bool anyOk = false;
+                    string sub5 = Path.Combine("MediaTek_v5_BROM", is64 ? "x64" : "x86");
+                    string f5 = FindFirstMatchingFile(packRoot, sub5, "spinstall.exe");
+                    if (!string.IsNullOrEmpty(f5) && await RunDriverSetupAsync(f5, subDir(sub5), "MediaTek VCOM / BROM (spinstall)", silentMode, is64, logger)) anyOk = true;
+                    string f1 = FindFirstMatchingFile(packRoot, "MediaTek_v1_QcomMtk", "QcomMtk Driver Setup*.exe");
+                    if (!string.IsNullOrEmpty(f1) && await RunDriverSetupAsync(f1, subDir("MediaTek_v1_QcomMtk"), "MediaTek Preloader / META (QcomMtk)", silentMode, is64, logger)) anyOk = true;
+                    if (anyOk) fixedCount++;
                 }
-                else if (key == "mtk_v2")
-                {
-                    string f = FindFirstMatchingFile(packRoot, "MediaTek_v2_Preloader", "*preloader*.exe");
-                    if (await RunDriverSetupAsync(f, subDir("MediaTek_v2_Preloader"), "MediaTek v2 (Preloader Setup)", silentMode, is64, logger)) fixedCount++;
-                }
-                else if (key == "mtk_v3")
-                {
-                    string f = FindFirstMatchingFile(packRoot, "MediaTek_v3_SP", "MTK_Driver_Setup.exe");
-                    if (await RunDriverSetupAsync(f, subDir("MediaTek_v3_SP"), "MediaTek v3 (MTK SP Setup)", silentMode, is64, logger)) fixedCount++;
-                }
-                else if (key == "mtk_v4")
+                else if (key == "mtk_nokia")
                 {
                     string f = FindFirstMatchingFile(packRoot, "MediaTek_v4_Nokia_Serial",
                         is64 ? "MTK_USB Serial Port Driver x64.msi" : "MTK_USB Serial Port Driver x86.msi",
                         is64 ? "*x64*.msi" : "*x86*.msi");
-                    if (await RunDriverSetupAsync(f, subDir("MediaTek_v4_Nokia_Serial"), "MediaTek v4 (Nokia MTK Serial)", silentMode, is64, logger)) fixedCount++;
+                    if (await RunDriverSetupAsync(f, subDir("MediaTek_v4_Nokia_Serial"), "MediaTek Legacy Nokia Serial Port", silentMode, is64, logger)) fixedCount++;
                 }
-                else if (key == "mtk_v5")
-                {
-                    string sub = Path.Combine("MediaTek_v5_BROM", is64 ? "x64" : "x86");
-                    string f = FindFirstMatchingFile(packRoot, sub, "spinstall.exe");
-                    if (await RunDriverSetupAsync(f, subDir(sub), "MediaTek v5 (VCOM / BROM)", silentMode, is64, logger)) fixedCount++;
-                }
-                else if (key == "mtk_v6")
-                {
-                    string f = FindFirstMatchingFile(packRoot, "MediaTek_v6_OPPO", "InstallDriver.exe");
-                    if (await RunDriverSetupAsync(f, subDir("MediaTek_v6_OPPO"), "MediaTek v6 (OPPO / MTK CDC)", silentMode, is64, logger)) fixedCount++;
-                }
-                else if (key == "qualcomm_v1")
+                else if (key == "qualcomm_edl")
                 {
                     string f = FindFirstMatchingFile(packRoot, "Qualcomm_v1_QDLoader", "QDLoader*.exe");
-                    if (await RunDriverSetupAsync(f, subDir("Qualcomm_v1_QDLoader"), "Qualcomm v1 (QDLoader 9008)", silentMode, is64, logger)) fixedCount++;
+                    if (await RunDriverSetupAsync(f, subDir("Qualcomm_v1_QDLoader"), "Qualcomm HS-USB QDLoader 9008 (EDL)", silentMode, is64, logger)) fixedCount++;
                 }
-                else if (key == "qualcomm_v2")
+                else if (key == "qualcomm_diag")
                 {
                     string f = FindFirstMatchingFile(packRoot, "Qualcomm_v2_QUD", "qud.win.*.exe");
-                    if (await RunDriverSetupAsync(f, subDir("Qualcomm_v2_QUD"), "Qualcomm v2 (QUD 10049.36)", silentMode, is64, logger)) fixedCount++;
+                    if (await RunDriverSetupAsync(f, subDir("Qualcomm_v2_QUD"), "Qualcomm Diagnostics / DIAG 9091 (QUD)", silentMode, is64, logger)) fixedCount++;
                 }
-                else if (key == "qualcomm_v3")
-                {
-                    string f = FindFirstMatchingFile(packRoot, "Qualcomm_v3_EFT", "QualcommDrivers.exe");
-                    if (await RunDriverSetupAsync(f, subDir("Qualcomm_v3_EFT"), "Qualcomm v3 (EFT All-in-One)", silentMode, is64, logger)) fixedCount++;
-                }
-                else if (key == "spd_v1")
+                else if (key == "spd_modern")
                 {
                     string f = FindFirstMatchingFile(packRoot, "SPD_v1_R4.24.2705", "DriverSetup.exe", is64 ? "DPInst64.exe" : "DPInst32.exe");
-                    if (await RunDriverSetupAsync(f, subDir("SPD_v1_R4.24.2705"), "SPD / Unisoc v1 (R4.24.2705)", silentMode, is64, logger)) fixedCount++;
+                    if (await RunDriverSetupAsync(f, subDir("SPD_v1_R4.24.2705"), "SPD / Unisoc Modern Devices", silentMode, is64, logger)) fixedCount++;
                 }
-                else if (key == "spd_v2")
-                {
-                    string f = FindFirstMatchingFile(packRoot, "SPD_v2_EFT", "DriverSetup.exe", is64 ? "DPInst64.exe" : "DPInst32.exe");
-                    if (await RunDriverSetupAsync(f, subDir("SPD_v2_EFT"), "SPD / Unisoc v2 (EFT Setup)", silentMode, is64, logger)) fixedCount++;
-                }
-                else if (key == "spd_v3")
+                else if (key == "spd_legacy")
                 {
                     string f = FindFirstMatchingFile(packRoot, "SPD_v3_Nokia", is64 ? "64install.exe" : "32install.exe");
-                    if (await RunDriverSetupAsync(f, subDir("SPD_v3_Nokia"), "SPD / Unisoc v3 (Nokia SPD)", silentMode, is64, logger)) fixedCount++;
+                    if (await RunDriverSetupAsync(f, subDir("SPD_v3_Nokia"), "SPD Legacy / Nokia SPD", silentMode, is64, logger)) fixedCount++;
                 }
-                else if (key == "huawei_v1")
+                else if (key == "huawei")
                 {
-                    string f = FindFirstMatchingFile(packRoot, "Huawei_v1_HiSuite", "HiSuite*.exe");
-                    if (await RunDriverSetupAsync(f, subDir("Huawei_v1_HiSuite"), "Huawei v1 (HiSuite USB Setup)", silentMode, is64, logger)) fixedCount++;
-                }
-                else if (key == "huawei_v2")
-                {
-                    string f = FindFirstMatchingFile(packRoot, "Huawei_v2_COM1", "DriverSetup.exe", is64 ? "devsetup64.exe" : "devsetup32.exe");
-                    if (await RunDriverSetupAsync(f, subDir("Huawei_v2_COM1"), "Huawei v2 (USB COM 1.0 Setup)", silentMode, is64, logger)) fixedCount++;
+                    bool anyOk = false;
+                    string f2 = FindFirstMatchingFile(packRoot, "Huawei_v2_COM1", "DriverSetup.exe", is64 ? "devsetup64.exe" : "devsetup32.exe");
+                    if (!string.IsNullOrEmpty(f2) && await RunDriverSetupAsync(f2, subDir("Huawei_v2_COM1"), "Huawei USB COM 1.0", silentMode, is64, logger)) anyOk = true;
+                    string f1 = FindFirstMatchingFile(packRoot, "Huawei_v1_HiSuite", "HiSuite*.exe");
+                    if (!anyOk && !string.IsNullOrEmpty(f1) && await RunDriverSetupAsync(f1, subDir("Huawei_v1_HiSuite"), "Huawei HiSuite USB", silentMode, is64, logger)) anyOk = true;
+                    if (anyOk) fixedCount++;
                 }
                 else if (key == "rockchip_v1")
                 {
@@ -7258,26 +7344,31 @@ try {
                 {
                     logger.Step("Installing / Repairing Apple iTunes Mobile Device Support ...");
                     await RemoveMicrosoftStoreITunesAsync(logger);
-                    string f = FindFirstMatchingFile(packRoot, "Apple_iTunes", "itunes*.exe");
+                    Version instVer = GetInstalledDesktopITunesVersion();
+                    Tuple<string, Version> bestIt = await EnsureLatestAppleITunesInstallerAsync(packRoot, localDriversDir, online, is64, logger);
+                    string f = bestIt.Item1;
+                    Version fileVer = bestIt.Item2;
                     bool ok = false;
-                    if (!string.IsNullOrEmpty(f))
+
+                    ServiceControllerStatus amdsSt0; ServiceStartMode amdsSm0;
+                    bool hasAmds0 = TryGetServiceState("Apple Mobile Device Service", out amdsSt0, out amdsSm0);
+
+                    // Smart guard: never launch an older/duplicate iTunes setup that triggers Apple's "newer version already installed" error!
+                    if (instVer.Major >= 12 && hasAmds0 && (fileVer.Major == 0 || instVer >= fileVer) && !forceReinstall)
+                    {
+                        logger.Ok(string.Format("Apple iTunes v{0} is already up to date & Apple Mobile Device Service is present — skipping setup wizard!", instVer));
+                        ok = true;
+                    }
+                    else if (instVer.Major >= 12 && hasAmds0 && fileVer.Major > 0 && instVer > fileVer)
+                    {
+                        logger.Ok(string.Format("Installed Apple iTunes v{0} is newer than local installer v{1} — skipping older installer to avoid Apple error!", instVer, fileVer));
+                        ok = true;
+                    }
+                    else if (!string.IsNullOrEmpty(f) && File.Exists(f))
                     {
                         ok = silentMode
                             ? await InstallAppleITunesAndSupportFromExeAsync(f, logger)
-                            : await LaunchInteractiveSetupAsync(f, "Apple iTunes 64-bit", logger);
-                    }
-                    else if (online)
-                    {
-                        string dlTmp = Path.Combine(Path.GetTempPath(), "iBogy_iTunesSetup_" + Guid.NewGuid().ToString("N").Substring(0, 6) + ".exe");
-                        try
-                        {
-                            string itUrl = is64 ? "https://www.apple.com/itunes/download/win64" : "https://www.apple.com/itunes/download/win32";
-                            if (await OnlinePackageManager.DownloadFileAsync(itUrl, dlTmp, "", logger, "Apple iTunes Setup"))
-                                ok = silentMode
-                                    ? await InstallAppleITunesAndSupportFromExeAsync(dlTmp, logger)
-                                    : await LaunchInteractiveSetupAsync(dlTmp, "Apple iTunes Official Setup", logger);
-                        }
-                        finally { try { if (File.Exists(dlTmp)) File.Delete(dlTmp); } catch { } }
+                            : await LaunchInteractiveSetupAsync(f, "Apple iTunes Official Setup", logger);
                     }
                     await SetServiceStartupAsync("Apple Mobile Device Service", "Auto");
                     await StartServiceSafeAsync("Apple Mobile Device Service");
@@ -8629,6 +8720,770 @@ try {
             logger.Warn("Microsoft Store could not be restored automatically on this stripped build (older Win10 LTSC 2019/2021 without wsreset -i needs Microsoft.WindowsStore.AppxBundle placed in Installers\\ or Drive Installers).");
             logger.AddResult("Install / Repair Microsoft Store", "WARN", "Not present after wsreset -i");
             return false;
+        }
+
+        // =========================================================================
+        // 16. AUTO-UPDATING APPLE ITUNES CHECKER (Prevents "Newer Version Installed")
+        // =========================================================================
+        public static Version GetInstalledDesktopITunesVersion()
+        {
+            Version best = new Version(0, 0, 0, 0);
+            try
+            {
+                string[] exes = new string[]
+                {
+                    Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), @"iTunes\iTunes.exe"),
+                    Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86), @"iTunes\iTunes.exe")
+                };
+                foreach (string exe in exes)
+                {
+                    if (File.Exists(exe))
+                    {
+                        try
+                        {
+                            Version v = NativeHelpers.ParseLooseVersion(FileVersionInfo.GetVersionInfo(exe).FileVersion ?? "");
+                            if (v > best) best = v;
+                        }
+                        catch { }
+                    }
+                }
+                RegistryView[] views = Environment.Is64BitOperatingSystem
+                    ? new RegistryView[] { RegistryView.Registry64, RegistryView.Registry32 }
+                    : new RegistryView[] { RegistryView.Default };
+                foreach (RegistryView rv in views)
+                {
+                    try
+                    {
+                        using (RegistryKey bk = RegistryKey.OpenBaseKey(RegistryHive.LocalMachine, rv))
+                        using (RegistryKey uk = bk.OpenSubKey(@"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall", false))
+                        {
+                            if (uk == null) continue;
+                            foreach (string sub in uk.GetSubKeyNames())
+                            {
+                                using (RegistryKey sk = uk.OpenSubKey(sub, false))
+                                {
+                                    if (sk == null) continue;
+                                    string dn = Convert.ToString(sk.GetValue("DisplayName") ?? "");
+                                    if (dn.Equals("iTunes", StringComparison.OrdinalIgnoreCase) || dn.StartsWith("iTunes ", StringComparison.OrdinalIgnoreCase))
+                                    {
+                                        Version v = NativeHelpers.ParseLooseVersion(Convert.ToString(sk.GetValue("DisplayVersion") ?? ""));
+                                        if (v > best) best = v;
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    catch { }
+                }
+            }
+            catch { }
+            return best;
+        }
+
+        public static Tuple<string, Version> FindHighestVersionLocalITunes(params string[] dirs)
+        {
+            string bestPath = "";
+            Version bestVer = new Version(0, 0, 0, 0);
+            foreach (string dir in dirs)
+            {
+                if (string.IsNullOrWhiteSpace(dir) || !Directory.Exists(dir)) continue;
+                try
+                {
+                    foreach (string f in Directory.EnumerateFiles(dir, "*itunes*.exe", SearchOption.AllDirectories))
+                    {
+                        try
+                        {
+                            Version v = NativeHelpers.ParseLooseVersion(FileVersionInfo.GetVersionInfo(f).FileVersion ?? "");
+                            if (v.Major == 0) v = NativeHelpers.ParseLooseVersion(Path.GetFileName(f));
+                            if (string.IsNullOrEmpty(bestPath) || v > bestVer)
+                            {
+                                bestPath = f;
+                                bestVer = v;
+                            }
+                        }
+                        catch { }
+                    }
+                }
+                catch { }
+            }
+            return Tuple.Create(bestPath, bestVer);
+        }
+
+        public static async Task<Tuple<string, Version>> EnsureLatestAppleITunesInstallerAsync(string packRoot, string localDriversDir, bool online, bool is64, AppLogger logger)
+        {
+            string appDir = AppDomain.CurrentDomain.BaseDirectory;
+            Tuple<string, Version> local = FindHighestVersionLocalITunes(
+                packRoot,
+                localDriversDir,
+                Path.Combine(appDir, "Drivers"),
+                Path.Combine(appDir, "Installers"));
+            string bestPath = local.Item1;
+            Version bestVer = local.Item2;
+            long localLen = (!string.IsNullOrEmpty(bestPath) && File.Exists(bestPath)) ? new FileInfo(bestPath).Length : 0;
+
+            if (!online) return Tuple.Create(bestPath, bestVer);
+
+            string appleUrl = is64 ? "https://www.apple.com/itunes/download/win64" : "https://www.apple.com/itunes/download/win32";
+            long remoteLen = await Task.Run<long>(() =>
+            {
+                try
+                {
+                    NativeHelpers.EnableModernTls();
+                    System.Net.HttpWebRequest req = (System.Net.HttpWebRequest)System.Net.WebRequest.Create(appleUrl);
+                    req.Method = "HEAD";
+                    req.AllowAutoRedirect = true;
+                    req.Timeout = 10000;
+                    using (System.Net.HttpWebResponse resp = (System.Net.HttpWebResponse)req.GetResponse())
+                    {
+                        return resp.ContentLength;
+                    }
+                }
+                catch { return -1L; }
+            });
+
+            bool needDownload = string.IsNullOrEmpty(bestPath) || (remoteLen > 0 && localLen != remoteLen);
+            if (!needDownload) return Tuple.Create(bestPath, bestVer);
+
+            string tmpFile = Path.Combine(Path.GetTempPath(), "iBogy_iTunes64Setup_" + Guid.NewGuid().ToString("N").Substring(0, 6) + ".exe");
+            logger.Info(string.IsNullOrEmpty(bestPath)
+                ? "Downloading latest official Apple iTunes setup from Apple..."
+                : string.Format("Checking Apple for newer iTunes release (local: v{0})...", bestVer));
+            if (await OnlinePackageManager.DownloadFileAsync(appleUrl, tmpFile, "", logger, "Apple iTunes Official Setup"))
+            {
+                Version dlVer = new Version(0, 0, 0, 0);
+                try { dlVer = NativeHelpers.ParseLooseVersion(FileVersionInfo.GetVersionInfo(tmpFile).FileVersion ?? ""); } catch { }
+                if (dlVer.Major >= 12 && (string.IsNullOrEmpty(bestPath) || dlVer >= bestVer))
+                {
+                    // Cache updated official iTunes installer into Drivers\Apple_iTunes\ so offline pack stays up to date!
+                    string cacheTargetDir = !string.IsNullOrWhiteSpace(localDriversDir) && Directory.Exists(localDriversDir)
+                        ? Path.Combine(localDriversDir, "Apple_iTunes")
+                        : (Directory.Exists(Path.Combine(appDir, "Drivers")) ? Path.Combine(appDir, @"Drivers\Apple_iTunes") : "");
+                    if (!string.IsNullOrEmpty(cacheTargetDir))
+                    {
+                        try
+                        {
+                            Directory.CreateDirectory(cacheTargetDir);
+                            string cached = Path.Combine(cacheTargetDir, is64 ? "iTunes64Setup.exe" : "iTunesSetup.exe");
+                            File.Copy(tmpFile, cached, true);
+                            try { File.Delete(tmpFile); } catch { }
+                            logger.Ok(string.Format("Saved latest Apple iTunes v{0} to {1}", dlVer, cached));
+                            return Tuple.Create(cached, dlVer);
+                        }
+                        catch { }
+                    }
+                    return Tuple.Create(tmpFile, dlVer);
+                }
+                else
+                {
+                    try { File.Delete(tmpFile); } catch { }
+                }
+            }
+            return Tuple.Create(bestPath, bestVer);
+        }
+
+        // =========================================================================
+        // 17. DEEP UNINSTALLER ENGINE (Desktop Programs + Orphan Leftover Caches)
+        // =========================================================================
+        public enum DeepUninstallKind
+        {
+            InstalledProgram,
+            BrokenRegistryLeftover,
+            OrphanFolderCache
+        }
+
+        public class DeepUninstallItem
+        {
+            public string Key = "";
+            public string DisplayName = "";
+            public string Publisher = "";
+            public string Version = "";
+            public string InstallLocation = "";
+            public string UninstallString = "";
+            public string QuietUninstallString = "";
+            public string IconSourcePath = "";
+            public string RegistryKeyPath = "";
+            public bool IsHklm = true;
+            public bool IsWow64 = false;
+            public bool IsMsi = false;
+            public string MsiProductCode = "";
+            public DeepUninstallKind Kind = DeepUninstallKind.InstalledProgram;
+            public long EstimatedBytes = 0;
+            public List<string> DetectedPaths = new List<string>();
+        }
+
+        private static readonly HashSet<string> _protectedFolderNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            "windows", "windowsapps", "modifiablewindowsapps", "common files", "internet explorer",
+            "reference assemblies", "msbuild", "dotnet", "package cache", "packages", "temp", "tmp",
+            "d3dscache", "connecteddevicesplatform", "comms", "publishers", "virtualstore", "programs",
+            "crashdumps", "squirreltemp", "cef", "microsoft", "microsoft one drive", "microsoft onedrive",
+            "windows defender", "windows mail", "windows media player", "windows nt", "windows photo viewer",
+            "windows portable devices", "windows security", "windowspowershell", "windows sidebar",
+            "nvidia", "nvidia corporation", "amd", "ati", "ati technologies", "intel", "realtek",
+            "gigabyte", "asus", "dell", "hp", "hewlett-packard", "lenovo", "acer", "msi",
+            "google", "mozilla firefox", "bravesoftware", "apple", "apple inc", "apple computer", "bonjour",
+            "samsung", "huawei", "platform-tools", "ibogy", "antigravity", "steam", "epic games",
+            "riot games", "ubisoft", "discord", "telegram desktop", "whatsapp", "git", "nodejs",
+            "java", "eclipse adoptium", "mysql", "winrar", "7-zip", "videolan", "tonec", "ultraviewer",
+            "system32", "syswow64", "driverstore", "uninstall information", "installshield installation information",
+            "history", "cache", "fontcache", "iconcache", "start menu", "desktop", "documents", "downloads",
+            "openal", "vulkanrt", "chocolatey", "scoop", "nuget", "npm", "npm-cache", "pip", "yarn", "pnpm",
+            "downloaded installations", "backup", "backups", "fontconfig", "easyanticheat", "battleye",
+            "rockstar games", "ubisoft game launcher", "ea desktop", "electronic arts",
+            "goldberg socialclub emu saves", "renpy", "pc manager store"
+        };
+
+        private static bool IsSafeProtectedFolderName(string name)
+        {
+            if (string.IsNullOrWhiteSpace(name) || name.Length <= 2) return true;
+            if (_protectedFolderNames.Contains(name.Trim())) return true;
+            if (Regex.IsMatch(name, @"^(Microsoft|Windows|NVIDIA|AMD|Intel|Realtek|GIGABYTE|Python|iBogy|Antigravity|EpicGames|Adobe|OneDrive|Edge|Chrome)", RegexOptions.IgnoreCase))
+                return true;
+            return false;
+        }
+
+        private static string ExtractExePathFromCommand(string cmd)
+        {
+            if (string.IsNullOrWhiteSpace(cmd)) return "";
+            string c = Environment.ExpandEnvironmentVariables(cmd.Trim());
+            if (c.StartsWith("\""))
+            {
+                int end = c.IndexOf('"', 1);
+                if (end > 1) return c.Substring(1, end - 1).Trim();
+            }
+            Match m = Regex.Match(c, @"^([A-Za-z]:\\[^""]*?\.(?:exe|bat|cmd|msi))(?:\s|,|$)", RegexOptions.IgnoreCase);
+            if (m.Success) return m.Groups[1].Value.Trim();
+            return "";
+        }
+
+        private static long CalcFolderBytesCapped(string dir, int maxFiles)
+        {
+            long sum = 0;
+            int count = 0;
+            try
+            {
+                Stack<Tuple<string, int>> st = new Stack<Tuple<string, int>>();
+                st.Push(Tuple.Create(dir, 0));
+                while (st.Count > 0 && count < maxFiles)
+                {
+                    Tuple<string, int> cur = st.Pop();
+                    if (cur.Item2 > 4) continue;
+                    string[] files = null;
+                    try { files = Directory.GetFiles(cur.Item1); } catch { continue; }
+                    foreach (string f in files)
+                    {
+                        count++;
+                        try { sum += new FileInfo(f).Length; } catch { }
+                        if (count >= maxFiles) break;
+                    }
+                    if (cur.Item2 < 4)
+                    {
+                        try
+                        {
+                            foreach (string sub in Directory.GetDirectories(cur.Item1))
+                                st.Push(Tuple.Create(sub, cur.Item2 + 1));
+                        }
+                        catch { }
+                    }
+                }
+            }
+            catch { }
+            return sum;
+        }
+
+        private static bool FolderContainsAnyExe(string dir)
+        {
+            try
+            {
+                Stack<Tuple<string, int>> st = new Stack<Tuple<string, int>>();
+                st.Push(Tuple.Create(dir, 0));
+                int scanned = 0;
+                while (st.Count > 0 && scanned < 400)
+                {
+                    Tuple<string, int> cur = st.Pop();
+                    string[] files = null;
+                    try { files = Directory.GetFiles(cur.Item1); } catch { continue; }
+                    foreach (string f in files)
+                    {
+                        scanned++;
+                        if (f.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)) return true;
+                        if (scanned >= 400) break;
+                    }
+                    if (cur.Item2 < 3)
+                    {
+                        try
+                        {
+                            foreach (string sub in Directory.GetDirectories(cur.Item1))
+                                st.Push(Tuple.Create(sub, cur.Item2 + 1));
+                        }
+                        catch { }
+                    }
+                }
+            }
+            catch { }
+            return false;
+        }
+
+        private static bool FolderLooksLikeGameSaves(string dir)
+        {
+            try
+            {
+                Stack<Tuple<string, int>> st = new Stack<Tuple<string, int>>();
+                st.Push(Tuple.Create(dir, 0));
+                int scanned = 0;
+                while (st.Count > 0 && scanned < 250)
+                {
+                    Tuple<string, int> cur = st.Pop();
+                    string[] files = null;
+                    try { files = Directory.GetFiles(cur.Item1); } catch { continue; }
+                    foreach (string f in files)
+                    {
+                        scanned++;
+                        string fn = Path.GetFileName(f);
+                        if (fn.EndsWith(".sav", StringComparison.OrdinalIgnoreCase) ||
+                            fn.EndsWith(".save", StringComparison.OrdinalIgnoreCase))
+                            return true;
+                        if (scanned >= 250) break;
+                    }
+                    if (cur.Item2 < 2)
+                    {
+                        try
+                        {
+                            foreach (string sub in Directory.GetDirectories(cur.Item1))
+                            {
+                                string sn = Path.GetFileName(sub);
+                                if (sn.Equals("Saves", StringComparison.OrdinalIgnoreCase) ||
+                                    sn.Equals("SaveGames", StringComparison.OrdinalIgnoreCase) ||
+                                    sn.StartsWith("Save", StringComparison.OrdinalIgnoreCase))
+                                    return true;
+                                st.Push(Tuple.Create(sub, cur.Item2 + 1));
+                            }
+                        }
+                        catch { }
+                    }
+                }
+            }
+            catch { }
+            return false;
+        }
+
+        private static string NormalizeToken(string s)
+        {
+            return Regex.Replace((s ?? "").ToLowerInvariant(), @"[^a-z0-9]", "");
+        }
+
+        [DllImport("kernel32.dll", SetLastError = true)]
+        private static extern IntPtr OpenProcess(uint dwDesiredAccess, bool bInheritHandle, int dwProcessId);
+
+        [DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
+        private static extern bool QueryFullProcessImageName(IntPtr hProcess, uint dwFlags, StringBuilder lpExeName, ref uint lpdwSize);
+
+        [DllImport("kernel32.dll", SetLastError = true)]
+        private static extern bool CloseHandle(IntPtr hObject);
+
+        private static string QueryProcessPathSafe(int pid)
+        {
+            const uint PROCESS_QUERY_LIMITED_INFORMATION = 0x1000;
+            IntPtr hProc = IntPtr.Zero;
+            try
+            {
+                hProc = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid);
+                if (hProc == IntPtr.Zero) return null;
+                StringBuilder sb = new StringBuilder(1024);
+                uint sz = (uint)sb.Capacity;
+                if (QueryFullProcessImageName(hProc, 0, sb, ref sz) && sz > 0)
+                    return sb.ToString();
+            }
+            catch { }
+            finally
+            {
+                if (hProc != IntPtr.Zero) { try { CloseHandle(hProc); } catch { } }
+            }
+            return null;
+        }
+
+        public static Task<List<DeepUninstallItem>> ScanDesktopProgramsAndLeftoversAsync()
+        {
+            return Task.Run<List<DeepUninstallItem>>(() =>
+            {
+                List<DeepUninstallItem> result = new List<DeepUninstallItem>();
+                HashSet<string> seenNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                HashSet<string> knownTokens = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                HashSet<string> knownDirs = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+                // Collect running process paths so we never mark an active app folder as orphan
+                HashSet<string> runningDirs = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                try
+                {
+                    foreach (Process p in Process.GetProcesses())
+                    {
+                        using (p)
+                        {
+                            try
+                            {
+                                string fn = QueryProcessPathSafe(p.Id);
+                                if (!string.IsNullOrEmpty(fn))
+                                {
+                                    runningDirs.Add(Path.GetDirectoryName(fn));
+                                    knownTokens.Add(NormalizeToken(Path.GetFileNameWithoutExtension(fn)));
+                                }
+                            }
+                            catch { }
+                        }
+                    }
+                }
+                catch { }
+
+                // 1) Enumerate Uninstall Registry (HKLM64, HKLM32, HKCU)
+                Tuple<RegistryHive, RegistryView, bool, bool>[] roots = new Tuple<RegistryHive, RegistryView, bool, bool>[]
+                {
+                    Tuple.Create(RegistryHive.LocalMachine, Environment.Is64BitOperatingSystem ? RegistryView.Registry64 : RegistryView.Default, true, false),
+                    Tuple.Create(RegistryHive.LocalMachine, RegistryView.Registry32, true, true),
+                    Tuple.Create(RegistryHive.CurrentUser, RegistryView.Default, false, false)
+                };
+                Regex hideRuntimeRx = new Regex(
+                    @"^(Microsoft Visual C\+\+ \d+|Microsoft \.NET |Windows Software Development Kit|Microsoft Windows Desktop Runtime|Update for |Security Update |Hotfix for |Office \d+ Click-to-Run (Licensing|Extensibility)|Microsoft ASP\.NET)",
+                    RegexOptions.IgnoreCase);
+
+                foreach (var rt in roots)
+                {
+                    try
+                    {
+                        using (RegistryKey bk = RegistryKey.OpenBaseKey(rt.Item1, rt.Item2))
+                        using (RegistryKey uk = bk.OpenSubKey(@"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall", false))
+                        {
+                            if (uk == null) continue;
+                            foreach (string subName in uk.GetSubKeyNames())
+                            {
+                                try
+                                {
+                                    using (RegistryKey sk = uk.OpenSubKey(subName, false))
+                                    {
+                                        if (sk == null) continue;
+                                        string dn = Convert.ToString(sk.GetValue("DisplayName") ?? "").Trim();
+                                        if (string.IsNullOrEmpty(dn)) continue;
+                                        object scObj = sk.GetValue("SystemComponent");
+                                        if (scObj != null && Convert.ToInt32(scObj) == 1) continue;
+                                        if (!string.IsNullOrEmpty(Convert.ToString(sk.GetValue("ParentKeyName") ?? ""))) continue;
+                                        string relType = Convert.ToString(sk.GetValue("ReleaseType") ?? "");
+                                        if (Regex.IsMatch(relType, @"^(Security Update|Update|Hotfix)$", RegexOptions.IgnoreCase)) continue;
+                                        if (Regex.IsMatch(dn, @"\bKB\d{6,}\b", RegexOptions.IgnoreCase)) continue;
+
+                                        string pub = Convert.ToString(sk.GetValue("Publisher") ?? "").Trim();
+                                        string ver = Convert.ToString(sk.GetValue("DisplayVersion") ?? "").Trim();
+                                        string instLoc = Environment.ExpandEnvironmentVariables(Convert.ToString(sk.GetValue("InstallLocation") ?? "").Trim().Trim('"'));
+                                        string uninst = Convert.ToString(sk.GetValue("UninstallString") ?? "").Trim();
+                                        string qUninst = Convert.ToString(sk.GetValue("QuietUninstallString") ?? "").Trim();
+                                        string dIcon = Convert.ToString(sk.GetValue("DisplayIcon") ?? "").Trim();
+                                        string ntName = NormalizeToken(dn);
+                                        if (ntName.Length >= 3) knownTokens.Add(ntName);
+                                        string ntPub = NormalizeToken(pub);
+                                        if (ntPub.Length >= 4) knownTokens.Add(ntPub);
+                                        if (!string.IsNullOrEmpty(instLoc)) knownDirs.Add(instLoc.TrimEnd('\\'));
+
+                                        if (hideRuntimeRx.IsMatch(dn)) continue;
+                                        if (string.IsNullOrEmpty(uninst) && string.IsNullOrEmpty(qUninst)) continue;
+
+                                        string dedup = dn + "|" + ver;
+                                        if (!seenNames.Add(dedup)) continue;
+
+                                        string msiCode = "";
+                                        bool isMsi = false;
+                                        Match mm = Regex.Match(subName, @"^\{[0-9A-Fa-f\-]{36}\}$");
+                                        if (mm.Success) { isMsi = true; msiCode = subName; }
+                                        else
+                                        {
+                                            Match um = Regex.Match(uninst, @"msiexec(\.exe)?\s+/[IxX]\s*(\{[0-9A-Fa-f\-]{36}\})", RegexOptions.IgnoreCase);
+                                            if (um.Success) { isMsi = true; msiCode = um.Groups[2].Value; }
+                                        }
+
+                                        string uninstExe = ExtractExePathFromCommand(uninst);
+                                        string iconPath = dIcon;
+                                        int comma = iconPath.LastIndexOf(',');
+                                        if (comma > 0) iconPath = iconPath.Substring(0, comma).Trim().Trim('"');
+                                        if (!File.Exists(iconPath)) iconPath = File.Exists(uninstExe) ? uninstExe : "";
+
+                                        bool dirExists = !string.IsNullOrEmpty(instLoc) && Directory.Exists(instLoc);
+                                        bool uninstExists = isMsi || (!string.IsNullOrEmpty(uninstExe) && File.Exists(uninstExe));
+                                        long estBytes = 0;
+                                        object estObj = sk.GetValue("EstimatedSize");
+                                        if (estObj != null) { try { estBytes = Convert.ToInt64(estObj) * 1024L; } catch { } }
+
+                                        DeepUninstallKind kind = (!dirExists && !uninstExists)
+                                            ? DeepUninstallKind.BrokenRegistryLeftover
+                                            : DeepUninstallKind.InstalledProgram;
+
+                                        string hivePrefix = rt.Item3 ? (rt.Item4 ? @"HKLM:\SOFTWARE\WOW6432Node" : @"HKLM:\SOFTWARE") : @"HKCU:\SOFTWARE";
+                                        DeepUninstallItem item = new DeepUninstallItem
+                                        {
+                                            Key = "REG|" + (rt.Item3 ? "LM" : "CU") + (rt.Item4 ? "32|" : "64|") + subName,
+                                            DisplayName = dn,
+                                            Publisher = pub,
+                                            Version = ver,
+                                            InstallLocation = instLoc,
+                                            UninstallString = uninst,
+                                            QuietUninstallString = qUninst,
+                                            IconSourcePath = iconPath,
+                                            RegistryKeyPath = hivePrefix + @"\Microsoft\Windows\CurrentVersion\Uninstall\" + subName,
+                                            IsHklm = rt.Item3,
+                                            IsWow64 = rt.Item4,
+                                            IsMsi = isMsi,
+                                            MsiProductCode = msiCode,
+                                            Kind = kind,
+                                            EstimatedBytes = estBytes
+                                        };
+                                        if (kind == DeepUninstallKind.BrokenRegistryLeftover)
+                                            item.DetectedPaths = FindLeftoverPathsForApp(item);
+                                        result.Add(item);
+                                    }
+                                }
+                                catch { }
+                            }
+                        }
+                    }
+                    catch { }
+                }
+
+                // Also seed knownTokens from Start Menu .lnk shortcuts & LocalAppData\Packages
+                try
+                {
+                    string[] smRoots = new string[]
+                    {
+                        Environment.GetFolderPath(Environment.SpecialFolder.CommonStartMenu),
+                        Environment.GetFolderPath(Environment.SpecialFolder.StartMenu)
+                    };
+                    foreach (string sm in smRoots)
+                    {
+                        if (string.IsNullOrEmpty(sm) || !Directory.Exists(sm)) continue;
+                        Stack<Tuple<string, int>> st = new Stack<Tuple<string, int>>();
+                        st.Push(Tuple.Create(sm, 0));
+                        while (st.Count > 0)
+                        {
+                            Tuple<string, int> cur = st.Pop();
+                            try
+                            {
+                                foreach (string f in Directory.GetFiles(cur.Item1, "*.lnk"))
+                                {
+                                    string t = NormalizeToken(Path.GetFileNameWithoutExtension(f));
+                                    if (t.Length >= 4) knownTokens.Add(t);
+                                }
+                            }
+                            catch { }
+                            if (cur.Item2 < 2)
+                            {
+                                try
+                                {
+                                    foreach (string sd in Directory.GetDirectories(cur.Item1))
+                                        st.Push(Tuple.Create(sd, cur.Item2 + 1));
+                                }
+                                catch { }
+                            }
+                        }
+                    }
+                    string pkgRoot = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Packages");
+                    if (Directory.Exists(pkgRoot))
+                    {
+                        foreach (string pd in Directory.GetDirectories(pkgRoot))
+                        {
+                            string pn = Path.GetFileName(pd);
+                            int us = pn.IndexOf('_');
+                            string stem = us > 0 ? pn.Substring(0, us) : pn;
+                            int dot = stem.LastIndexOf('.');
+                            string shortName = (dot >= 0 && dot + 1 < stem.Length) ? stem.Substring(dot + 1) : stem;
+                            string t1 = NormalizeToken(stem);
+                            string t2 = NormalizeToken(shortName);
+                            if (t1.Length >= 4) knownTokens.Add(t1);
+                            if (t2.Length >= 4) knownTokens.Add(t2);
+                        }
+                    }
+                }
+                catch { }
+
+                // 2) Scan for Orphan Leftover App Folders (0 .exe files inside, not owned by any installed app or OS!)
+                string[] scanRoots = new string[]
+                {
+                    Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),
+                    Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86),
+                    Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                    Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData)
+                };
+                foreach (string sRoot in scanRoots)
+                {
+                    if (string.IsNullOrEmpty(sRoot) || !Directory.Exists(sRoot)) continue;
+                    string rootLabel = sRoot.IndexOf("AppData", StringComparison.OrdinalIgnoreCase) >= 0
+                        ? (sRoot.IndexOf("Local", StringComparison.OrdinalIgnoreCase) >= 0 ? "LocalAppData" : "AppData")
+                        : "Program Files";
+                    try
+                    {
+                        foreach (string sub in Directory.GetDirectories(sRoot))
+                        {
+                            string fn = Path.GetFileName(sub);
+                            if (IsSafeProtectedFolderName(fn)) continue;
+                            string norm = NormalizeToken(fn);
+                            if (norm.Length < 4) continue;
+                            if (knownDirs.Contains(sub.TrimEnd('\\'))) continue;
+                            if (runningDirs.Any(rd => rd != null && rd.StartsWith(sub, StringComparison.OrdinalIgnoreCase))) continue;
+
+                            bool matchesKnown = false;
+                            foreach (string kt in knownTokens)
+                            {
+                                if (kt.Length >= 4 && (kt.Contains(norm) || norm.Contains(kt))) { matchesKnown = true; break; }
+                            }
+                            if (matchesKnown) continue;
+
+                            // Safety: skip recently modified folders (<24h), folders with .exe binaries, and AppData game-save folders!
+                            try { if ((DateTime.Now - Directory.GetLastWriteTime(sub)).TotalHours < 24) continue; } catch { }
+                            if (FolderContainsAnyExe(sub)) continue;
+                            if (rootLabel.IndexOf("AppData", StringComparison.OrdinalIgnoreCase) >= 0 && FolderLooksLikeGameSaves(sub)) continue;
+
+                            long sz = CalcFolderBytesCapped(sub, 300);
+                            if (sz <= 0 && !string.Equals(rootLabel, "Program Files", StringComparison.OrdinalIgnoreCase)) continue;
+
+                            result.Add(new DeepUninstallItem
+                            {
+                                Key = "ORPHAN|" + sub,
+                                DisplayName = fn,
+                                Publisher = rootLabel,
+                                Version = "",
+                                InstallLocation = sub,
+                                Kind = DeepUninstallKind.OrphanFolderCache,
+                                EstimatedBytes = sz,
+                                DetectedPaths = new List<string> { sub }
+                            });
+                        }
+                    }
+                    catch { }
+                }
+
+                result.Sort((a, b) =>
+                {
+                    int ra = a.Kind == DeepUninstallKind.BrokenRegistryLeftover ? 0 : (a.Kind == DeepUninstallKind.OrphanFolderCache ? 1 : 2);
+                    int rb = b.Kind == DeepUninstallKind.BrokenRegistryLeftover ? 0 : (b.Kind == DeepUninstallKind.OrphanFolderCache ? 1 : 2);
+                    if (ra != rb) return ra.CompareTo(rb);
+                    return string.Compare(a.DisplayName, b.DisplayName, StringComparison.OrdinalIgnoreCase);
+                });
+                return result;
+            });
+        }
+
+        private static bool IsPathSafeToDelete(string path)
+        {
+            if (string.IsNullOrWhiteSpace(path)) return false;
+            try
+            {
+                string full = Path.GetFullPath(path).TrimEnd('\\');
+                string[] parts = full.Split('\\');
+                if (parts.Length < 3) return false; // Never delete root or top-level folder like C:\Program Files
+                string leaf = parts[parts.Length - 1];
+                if (IsSafeProtectedFolderName(leaf)) return false;
+                string sysRoot = Path.GetPathRoot(Environment.SystemDirectory).TrimEnd('\\');
+                if (full.Equals(sysRoot + @"\Windows", StringComparison.OrdinalIgnoreCase)
+                    || full.Equals(sysRoot + @"\Program Files", StringComparison.OrdinalIgnoreCase)
+                    || full.Equals(sysRoot + @"\Program Files (x86)", StringComparison.OrdinalIgnoreCase)
+                    || full.Equals(sysRoot + @"\Users", StringComparison.OrdinalIgnoreCase))
+                    return false;
+                return true;
+            }
+            catch { return false; }
+        }
+
+        public static List<string> FindLeftoverPathsForApp(DeepUninstallItem item)
+        {
+            List<string> found = new List<string>();
+            if (item == null) return found;
+            HashSet<string> seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+            Action<string> addIfReal = (p) =>
+            {
+                if (!IsPathSafeToDelete(p)) return;
+                string full = Path.GetFullPath(p).TrimEnd('\\');
+                if ((Directory.Exists(full) || File.Exists(full)) && seen.Add(full))
+                    found.Add(full);
+            };
+
+            if (item.Kind == DeepUninstallKind.OrphanFolderCache && !string.IsNullOrEmpty(item.InstallLocation))
+            {
+                addIfReal(item.InstallLocation);
+                return found;
+            }
+
+            if (!string.IsNullOrEmpty(item.InstallLocation))
+                addIfReal(item.InstallLocation);
+
+            string cleanName = Regex.Replace(item.DisplayName ?? "", @"\s*\(?(\d+[\d\.]*|x64|x86|64-bit|32-bit)\)?$", "", RegexOptions.IgnoreCase).Trim();
+            if (cleanName.Length >= 4 && !IsSafeProtectedFolderName(cleanName))
+            {
+                string[] baseDirs = new string[]
+                {
+                    Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),
+                    Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86),
+                    Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                    Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
+                    Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData)
+                };
+                foreach (string bd in baseDirs)
+                {
+                    if (string.IsNullOrEmpty(bd)) continue;
+                    addIfReal(Path.Combine(bd, cleanName));
+                }
+            }
+            return found;
+        }
+
+        public static List<string> FindLeftoverRegistryKeysForApp(DeepUninstallItem item)
+        {
+            List<string> keys = new List<string>();
+            if (item == null || string.IsNullOrEmpty(item.RegistryKeyPath)) return keys;
+            if (NativeHelpers.RegKeyExists(item.RegistryKeyPath))
+                keys.Add(item.RegistryKeyPath);
+            return keys;
+        }
+
+        public static long DeleteConfirmedLeftovers(List<string> paths, List<string> regKeys, AppLogger logger)
+        {
+            long freed = 0;
+            if (paths != null)
+            {
+                foreach (string p in paths)
+                {
+                    if (!IsPathSafeToDelete(p)) continue;
+                    try
+                    {
+                        if (Directory.Exists(p))
+                        {
+                            long sz = CalcFolderBytesCapped(p, 5000);
+                            Directory.Delete(p, true);
+                            freed += sz;
+                            if (logger != null) logger.Ok("  Deleted leftover folder: " + p);
+                        }
+                        else if (File.Exists(p))
+                        {
+                            long sz = new FileInfo(p).Length;
+                            File.Delete(p);
+                            freed += sz;
+                            if (logger != null) logger.Ok("  Deleted leftover file: " + p);
+                        }
+                    }
+                    catch (Exception ex)
+                    {
+                        if (logger != null) logger.Warn("  Could not delete leftover (" + p + "): " + ex.Message);
+                    }
+                }
+            }
+            if (regKeys != null)
+            {
+                foreach (string rk in regKeys)
+                {
+                    if (string.IsNullOrWhiteSpace(rk) || rk.IndexOf(@"\Uninstall\", StringComparison.OrdinalIgnoreCase) < 0) continue;
+                    try
+                    {
+                        NativeHelpers.DeleteRegKeyTreeSafe(rk);
+                        if (logger != null) logger.Ok("  Deleted leftover registry key: " + rk);
+                    }
+                    catch { }
+                }
+            }
+            return freed;
         }
     }
 }

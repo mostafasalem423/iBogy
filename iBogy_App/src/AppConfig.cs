@@ -9,7 +9,7 @@ namespace iBogy
     {
         public const string ProductName = "iBogy";
         public const string Brand = "by BOGY";
-        public const string Version = "4.2.6";
+        public const string Version = "4.3.0";
 
         // =========================================================================
         // EDIT THESE URLS BEFORE PUBLIC RELEASE (or override via iBogy.config.json)

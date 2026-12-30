@@ -357,14 +357,12 @@ namespace iBogy
                     _prog.Value = 100;
                     _lblProg.ForeColor = _dark ? Color.FromArgb(72, 224, 134) : cGreen;
                     _lblProg.Text = _ar
-                        ? "تم التحميل والتحقق (SHA-256) — جاري تشغيل الإصدار الجديد وحذف القديم..."
-                        : "Update verified (SHA-256) — launching new version & removing old file...";
-                    _btnUpdate.Text = _ar ? "تثبيت وإعادة التشغيل الآن" : "Install & Restart Now";
+                        ? "تم التحميل والتحقق (SHA-256) بنجاح! اضغط «تشغيل التحديث الآن» لفتح الإصدار الجديد وحذف القديم."
+                        : "Update verified (SHA-256)! Click 'Launch Update Now' to start the new version & remove the old file.";
+                    _btnUpdate.Text = _ar ? "تشغيل التحديث الآن" : "Launch Update Now";
                     SetDownloadingUiState(false);
                     AcceptButton = _btnUpdate;
                     _btnUpdate.Focus();
-                    await System.Threading.Tasks.Task.Delay(600);
-                    if (!IsDisposed) LaunchVerifiedUpdateNow();
                 }
                 else
                 {
