@@ -143,14 +143,42 @@ namespace iBogy
                 catch { }
             }
             await Task.Delay(300);
-            if (killed > 0)
+
+            // Remove dead phantom ROOT\USB\* stub nodes stuck on Code 10 (e.g., unplugged AllWinner LiveSuit) — leaves DriverStore INF intact!
+            int removedStubs = 0;
+            try
             {
-                logger.Ok(string.Format("Terminated {0} stuck ADB / Fastboot process(es). Ports are now free.", killed));
-                logger.AddResult("Kill stuck ADB / Fastboot", "OK", killed + " process(es) killed");
+                List<string> stubIds = new List<string>();
+                using (ManagementObjectSearcher s = new ManagementObjectSearcher("SELECT PNPDeviceID, ConfigManagerErrorCode FROM Win32_PnPEntity WHERE ConfigManagerErrorCode = 10"))
+                using (ManagementObjectCollection col = s.Get())
+                {
+                    foreach (ManagementObject o in col)
+                    {
+                        using (o)
+                        {
+                            string pnpId = Convert.ToString(o["PNPDeviceID"] ?? "").Trim();
+                            if (pnpId.StartsWith(@"ROOT\USB\", StringComparison.OrdinalIgnoreCase))
+                                stubIds.Add(pnpId);
+                        }
+                    }
+                }
+                string pnpExe = NativeHelpers.ResolveSystemTool("pnputil.exe");
+                foreach (string id in stubIds)
+                {
+                    ProcResult rr = await NativeHelpers.RunProcessAsync(pnpExe, string.Format("/remove-device \"{0}\"", id), 20, logger, "Removing dead USB stub " + id, true);
+                    if (rr.ExitCode == 0) removedStubs++;
+                }
+            }
+            catch { }
+
+            if (killed > 0 || removedStubs > 0)
+            {
+                logger.Ok(string.Format("Terminated {0} stuck ADB/Fastboot process(es) and cleaned {1} dead ROOT\\USB stub node(s). Ports are now free.", killed, removedStubs));
+                logger.AddResult("Kill stuck ADB / Fastboot", "OK", killed + " proc(s), " + removedStubs + " stub(s) cleaned");
             }
             else
             {
-                logger.Info("No running ADB / Fastboot processes found — ports are clean.");
+                logger.Info("No running ADB / Fastboot processes or dead USB stubs found — ports are clean.");
                 logger.AddResult("Kill stuck ADB / Fastboot", "OK", "Already clean");
             }
         }
@@ -1898,6 +1926,82 @@ try {
             };
         }
 
+        private static List<Tuple<string, string, int>> QueryMobilePnpErrors()
+        {
+            List<Tuple<string, string, int>> errs = new List<Tuple<string, string, int>>();
+            try
+            {
+                using (ManagementObjectSearcher s = new ManagementObjectSearcher("SELECT Name, PNPDeviceID, ConfigManagerErrorCode FROM Win32_PnPEntity WHERE ConfigManagerErrorCode <> 0"))
+                using (ManagementObjectCollection col = s.Get())
+                {
+                    foreach (ManagementObject o in col)
+                    {
+                        using (o)
+                        {
+                            int code = 0;
+                            try { code = Convert.ToInt32(o["ConfigManagerErrorCode"]); } catch { }
+                            if (code == 0 || code == 22) continue;
+                            string id = Convert.ToString(o["PNPDeviceID"] ?? "").Trim();
+                            string name = Convert.ToString(o["Name"] ?? "").Trim();
+                            if (!string.IsNullOrEmpty(id)) errs.Add(Tuple.Create(id, name, code));
+                        }
+                    }
+                }
+            }
+            catch { }
+            return errs;
+        }
+
+        private static void ApplyMobilePnpErrorAnnotation(List<MobileDriverHealthItem> items)
+        {
+            List<Tuple<string, string, int>> errs = QueryMobilePnpErrors();
+            if (errs.Count == 0) return;
+
+            Dictionary<string, string> familyVidRx = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+            {
+                { "mtk_core", @"(VID_0E8D|VID_22D9|MediaTek|Preloader|MTK)" },
+                { "qualcomm_edl", @"(VID_05C6.*PID_9008|QDLoader|Qualcomm.*9008)" },
+                { "qualcomm_diag", @"(VID_05C6.*PID_9091|Qualcomm.*DIAG)" },
+                { "spd_modern", @"(VID_1782|Spreadtrum|Unisoc|SPRD)" },
+                { "huawei", @"(VID_12D1|Huawei)" },
+                { "samsung", @"(VID_04E8|Samsung)" },
+                { "apple", @"(VID_05AC|Apple Mobile Device)" },
+                { "allwinner", @"(VID_1F3A|AllWinner)" },
+                { "motorola", @"(VID_22B8|Motorola)" }
+            };
+
+            foreach (MobileDriverHealthItem it in items)
+            {
+                string pat;
+                if (!familyVidRx.TryGetValue(it.Key, out pat)) continue;
+                Regex rx = new Regex(pat, RegexOptions.IgnoreCase);
+                foreach (var e in errs)
+                {
+                    string hay = e.Item1 + " " + e.Item2;
+                    if (!rx.IsMatch(hay)) continue;
+                    bool isRootStub = e.Item1.StartsWith(@"ROOT\USB\", StringComparison.OrdinalIgnoreCase);
+                    if (isRootStub && e.Item3 == 10 && it.State == "OK")
+                    {
+                        it.DetailEn += " (inactive ROOT\\USB Code 10 stub — click Fix Stuck Phone Port to clean)";
+                        it.DetailAr += " (بورت ROOT\\USB غير نشط Code 10 — اضغط فك تعليقة المنفذ لتنظيفه)";
+                    }
+                    else if (!isRootStub)
+                    {
+                        it.State = "WARN";
+                        string hintEn = e.Item3 == 52
+                            ? "Code 52 (unsigned driver blocked — use Disable Signature / F7)"
+                            : ("Device Manager Code " + e.Item3 + " — repair recommended");
+                        string hintAr = e.Item3 == 52
+                            ? "كود 52 (تعريف غير موقّع موقوف — استخدم F7 لتعطيل التوقيع)"
+                            : ("كود خطأ " + e.Item3 + " في إدارة الأجهزة — يُنصح بالإصلاح");
+                        it.DetailEn = hintEn;
+                        it.DetailAr = hintAr;
+                    }
+                    break;
+                }
+            }
+        }
+
         public static async Task<List<MobileDriverHealthItem>> CheckAllMobileDriversHealthAsync()
         {
             List<MobileDriverHealthItem> items = new List<MobileDriverHealthItem>();
@@ -2160,6 +2264,7 @@ try {
                 });
             }
 
+            ApplyMobilePnpErrorAnnotation(items);
             return items;
         }
 

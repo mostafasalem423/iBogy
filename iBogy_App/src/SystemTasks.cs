@@ -170,7 +170,7 @@ namespace iBogy
             return Task.Run<bool>(() => NativeHelpers.WaitInternet(timeoutSec));
         }
 
-        private static bool IsAppxInstalledByPrefix(string pkgPrefix, out Version highestVer)
+        internal static bool IsAppxInstalledByPrefix(string pkgPrefix, out Version highestVer)
         {
             highestVer = new Version(0, 0, 0, 0);
             bool found = false;

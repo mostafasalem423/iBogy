@@ -921,17 +921,46 @@ namespace iBogy
                 }
             }
 
-            // 5. HEVC
-            int hevcCount = 0;
+            // 5. HEVC (pick highest OS-compatible bundle so File & Detect are always populated)
+            List<FileInfo> hevcFiles = new List<FileInfo>();
             foreach (FileInfo fi in allFiles)
             {
                 if (Regex.IsMatch(fi.Name, "hevc", RegexOptions.IgnoreCase) && Regex.IsMatch(fi.Extension, @"^\.(appx|appxbundle|msix|msixbundle)$", RegexOptions.IgnoreCase))
                 {
                     used.Add(fi.Name);
-                    hevcCount++;
+                    hevcFiles.Add(fi);
                 }
             }
-            if (hevcCount > 0) plan.Add(new LocalInstallItem { Name = "HEVC Video Extension (latest)", File = "", Type = "Hevc" });
+            if (hevcFiles.Count > 0)
+            {
+                int curOsBuild = Environment.OSVersion.Version.Build;
+                List<FileInfo> compatHevc = new List<FileInfo>();
+                foreach (FileInfo hf in hevcFiles)
+                {
+                    Version hv = NativeHelpers.ParseLooseVersion(hf.Name);
+                    if (curOsBuild < 26200 && hv >= new Version(2, 5, 0)) continue;
+                    compatHevc.Add(hf);
+                }
+                List<FileInfo> pool = compatHevc.Count > 0 ? compatHevc : hevcFiles;
+                pool.Sort((a, b) => NativeHelpers.ParseLooseVersion(b.Name).CompareTo(NativeHelpers.ParseLooseVersion(a.Name)));
+                FileInfo bestHevc = pool[0];
+                Version bestHevcVer = NativeHelpers.ParseLooseVersion(bestHevc.Name);
+                bool hevcIsCompat = compatHevc.Count > 0;
+                plan.Add(new LocalInstallItem
+                {
+                    Name = "HEVC Video Extension (latest)",
+                    File = bestHevc.Name,
+                    Type = "Hevc",
+                    Detect = () =>
+                    {
+                        Version curV;
+                        return hevcIsCompat
+                            && SystemTasks.IsAppxInstalledByPrefix("Microsoft.HEVCVideoExtension_", out curV)
+                            && curV.Major > 0
+                            && (bestHevcVer.Major == 0 || curV >= bestHevcVer);
+                    }
+                });
+            }
 
             // 6. Edge WebView2 (version-aware)
             f = selectLatest(@"^(MS_EdgeWebview2|MicrosoftEdgeWeb[Vv]iew2).*\.exe$", false);

@@ -299,7 +299,7 @@ Write-Output ('SUMMARY:' + $rA + ',' + $rP)
             }
 
             string psList = @"
-$sysCore = '(?i)^(Microsoft\.UI\.|Microsoft\.VCLibs|Microsoft\.NET\.|Microsoft\.WindowsAppRuntime|Microsoft\.Services\.Store|Microsoft\.DirectX|Microsoft\.Advertising|Microsoft\.Win32WebViewHost|Microsoft\.AAD\.|Microsoft\.AccountsControl|Microsoft\.AsyncTextService|Microsoft\.BioEnrollment|Microsoft\.CredDialogHost|Microsoft\.ECApp|Microsoft\.LockApp|Microsoft\.MicrosoftEdgeDevToolsClient|Microsoft\.WinJS|windows\.immersivecontrolpanel|Windows\.PrintDialog|Windows\.CBSPreview|Microsoft\.Windows\.ShellExperienceHost|Microsoft\.Windows\.StartMenuExperienceHost|Microsoft\.Windows\.Search|Microsoft\.Windows\.CloudExperienceHost|Microsoft\.Windows\.ContentDeliveryManager|Microsoft\.Windows\.OOBENetwork|Microsoft\.Windows\.PeopleExperienceHost|Microsoft\.Windows\.PinningConfirmationDialog|Microsoft\.Windows\.AssignedAccessLockApp|Microsoft\.Windows\.CapturePicker|Microsoft\.Windows\.Apprep\.ChxApp|Microsoft\.Windows\.CallingShellApp|Microsoft\.Windows\.ParentalControls|Microsoft\.Windows\.XGpuEjectDialog|Microsoft\.XboxGameCallableUI|MicrosoftWindows\.Client\.|MicrosoftWindows\.UndockedDevKit|NcsiUwpApp|InputApp|F46D4000-FDDE-4D4C-8E4E-|WinRAR\.ShellExtension|MicrosoftCorporationII\.WinAppRuntime|Microsoft\.Winget\.Source|Microsoft\.WidgetsPlatformRuntime|Microsoft\.StartExperiencesApp|Microsoft\.ApplicationCompatibilityEnhancements)'
+$sysCore = '(?i)^(Microsoft\.UI\.|Microsoft\.VCLibs|Microsoft\.NET\.|Microsoft\.WindowsAppRuntime|Microsoft\.WinAppRuntime|Microsoft\.Services\.Store|Microsoft\.DirectX|Microsoft\.Advertising|Microsoft\.Win32WebViewHost|Microsoft\.AAD\.|Microsoft\.AccountsControl|Microsoft\.AsyncTextService|Microsoft\.BioEnrollment|Microsoft\.CredDialogHost|Microsoft\.ECApp|Microsoft\.LockApp|Microsoft\.MicrosoftEdgeDevToolsClient|Microsoft\.WinJS|windows\.immersivecontrolpanel|Windows\.PrintDialog|Windows\.CBSPreview|Microsoft\.Windows\.ShellExperienceHost|Microsoft\.Windows\.StartMenuExperienceHost|Microsoft\.Windows\.Search|Microsoft\.Windows\.CloudExperienceHost|Microsoft\.Windows\.ContentDeliveryManager|Microsoft\.Windows\.OOBENetwork|Microsoft\.Windows\.PeopleExperienceHost|Microsoft\.Windows\.PinningConfirmationDialog|Microsoft\.Windows\.AssignedAccessLockApp|Microsoft\.Windows\.CapturePicker|Microsoft\.Windows\.Apprep\.ChxApp|Microsoft\.Windows\.CallingShellApp|Microsoft\.Windows\.ParentalControls|Microsoft\.Windows\.XGpuEjectDialog|Microsoft\.XboxGameCallableUI|MicrosoftWindows\.Client\.|MicrosoftWindows\.UndockedDevKit|NcsiUwpApp|InputApp|F46D4000-FDDE-4D4C-8E4E-|WinRAR\.ShellExtension|MicrosoftCorporationII\.WinAppRuntime|Microsoft\.Winget\.Source|Microsoft\.WidgetsPlatformRuntime|Microsoft\.StartExperiencesApp|Microsoft\.ApplicationCompatibilityEnhancements)'
 $protected = '(?i)(ScreenSketch|SnippingTool|SoundRecorder|Paint|YourPhone|PhoneLink|WebExperience|WindowsStore|DesktopAppInstaller|WindowsCalculator|Windows\.Photos|WindowsCamera|WindowsNotepad|WindowsTerminal|HEVC|SecHealthUI|VP9VideoExtensions|WebpImageExtension|AV1VideoExtension|RawImageExtension|MPEG2VideoExtension|StorePurchaseApp|AVCEncoderVideoExtension|WebMediaExtensions|AMDRadeonSoftware|AdvancedMicroDevicesInc|RealtekAudioControl|RealtekSemiconductor|NVIDIAControlPanel|NVIDIACorp|IntelGraphics|DolbyLaboratories|WavesAudio)'
 $bloat = '(?i)(BingNews|BingWeather|BingFinance|BingSports|BingSearch|SkypeApp|GetHelp|Getstarted|MicrosoftOfficeHub|Microsoft\.People|Microsoft\.Todos|FeedbackHub|WindowsMaps|ZuneVideo|549981C3F5F10|MixedReality|3DViewer|3DBuilder|Print3D|OneNote|OneConnect|Microsoft\.Wallet|PowerAutomateDesktop|QuickAssist|MicrosoftFamily|WindowsCommunicationsApps|OutlookForWindows|Clipchamp|Copilot|MSTeams|Microsoft\.Teams|MeetNow|Microsoft\.Messaging|Whiteboard|OneDriveSync|WindowsBackup|LinkedIn|Spotify|Disney|Netflix|PrimeVideo|TikTok|Instagram|Facebook|CandyCrush|BubbleWitch|king\.com|McAfee)'
 $seen = @{}
@@ -351,6 +351,26 @@ foreach ($p in @($allPkgs | Sort-Object Name)) {
                     IsProtected = isProt,
                     RecommendedRemove = isRec
                 });
+            }
+
+            // Disambiguate identical DisplayNames (e.g., x64 vs x86 packages) with architecture suffix
+            Dictionary<string, int> dispCounts = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+            foreach (InstalledBloatItem it in list)
+            {
+                int c;
+                dispCounts[it.DisplayName] = dispCounts.TryGetValue(it.DisplayName, out c) ? (c + 1) : 1;
+            }
+            foreach (InstalledBloatItem it in list)
+            {
+                int c;
+                if (dispCounts.TryGetValue(it.DisplayName, out c) && c > 1)
+                {
+                    Match am = Regex.Match(it.PackageFullName ?? "", @"_(x64|x86|arm64|neutral)_", RegexOptions.IgnoreCase);
+                    if (am.Success && !string.Equals(am.Groups[1].Value, "neutral", StringComparison.OrdinalIgnoreCase))
+                        it.DisplayName = it.DisplayName + " (" + am.Groups[1].Value.ToLowerInvariant() + ")";
+                    else if (!string.IsNullOrEmpty(it.PackageName))
+                        it.DisplayName = it.DisplayName + " (" + it.PackageName + ")";
+                }
             }
 
             list.Sort((a, b) =>
@@ -534,14 +554,16 @@ foreach ($p in @($allPkgs | Sort-Object Name)) {
             "openal", "vulkanrt", "chocolatey", "scoop", "nuget", "npm", "npm-cache", "pip", "yarn", "pnpm",
             "downloaded installations", "backup", "backups", "fontconfig", "easyanticheat", "battleye",
             "rockstar games", "ubisoft game launcher", "ea desktop", "electronic arts",
-            "goldberg socialclub emu saves", "renpy", "pc manager store"
+            "goldberg socialclub emu saves", "renpy", "pc manager store",
+            "ageia technologies", "physx", "msxml", "msxml 4.0", "msxml 6.0",
+            "visual studio", "visual studio setup", "spicetify", "winutil", "rufus", "trafficmonitor"
         };
 
-        private static bool IsSafeProtectedFolderName(string name)
+        internal static bool IsSafeProtectedFolderName(string name)
         {
             if (string.IsNullOrWhiteSpace(name) || name.Length <= 2) return true;
             if (_protectedFolderNames.Contains(name.Trim())) return true;
-            if (Regex.IsMatch(name, @"^(Microsoft|Windows|NVIDIA|AMD|Intel|Realtek|GIGABYTE|Python|iBogy|Antigravity|EpicGames|Adobe|OneDrive|Edge|Chrome)", RegexOptions.IgnoreCase))
+            if (Regex.IsMatch(name, @"^(Microsoft|Windows|NVIDIA|AMD|Intel|Realtek|GIGABYTE|Python|iBogy|Antigravity|EpicGames|Adobe|OneDrive|Edge|Chrome|AGEIA|MSXML|Visual\s*Studio)", RegexOptions.IgnoreCase))
                 return true;
             return false;
         }
@@ -685,6 +707,11 @@ foreach ($p in @($allPkgs | Sort-Object Name)) {
 
         internal static bool FolderContainsAnyExe(string dir)
         {
+            return FolderContainsActiveBinaries(dir, false);
+        }
+
+        internal static bool FolderContainsActiveBinaries(string dir, bool includeLibraries)
+        {
             try
             {
                 Stack<Tuple<string, int>> st = new Stack<Tuple<string, int>>();
@@ -699,6 +726,12 @@ foreach ($p in @($allPkgs | Sort-Object Name)) {
                     {
                         scanned++;
                         if (f.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)) return true;
+                        if (includeLibraries && (
+                            f.EndsWith(".dll", StringComparison.OrdinalIgnoreCase) ||
+                            f.EndsWith(".sys", StringComparison.OrdinalIgnoreCase) ||
+                            f.EndsWith(".ocx", StringComparison.OrdinalIgnoreCase) ||
+                            f.EndsWith(".msi", StringComparison.OrdinalIgnoreCase)))
+                            return true;
                         if (scanned >= 400) break;
                     }
                     if (cur.Item2 < 3)
@@ -794,6 +827,164 @@ foreach ($p in @($allPkgs | Sort-Object Name)) {
             return null;
         }
 
+        private static readonly HashSet<string> _shortKnownToolTokens = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            "eft", "umt", "z3x", "adb", "mtk", "spd", "idm", "obs", "vlc", "git"
+        };
+
+        private static void AddDirAndWordTokens(string rawName, HashSet<string> knownTokens)
+        {
+            if (string.IsNullOrWhiteSpace(rawName)) return;
+            string full = NormalizeToken(rawName);
+            if (full.Length >= 4 || _shortKnownToolTokens.Contains(full)) knownTokens.Add(full);
+            Match wm = Regex.Match(rawName.Trim(), @"^[.\-_]*([A-Za-z0-9]{3,})");
+            if (wm.Success)
+            {
+                string first = wm.Groups[1].Value.ToLowerInvariant();
+                if (first.Length >= 4 || _shortKnownToolTokens.Contains(first)) knownTokens.Add(first);
+            }
+        }
+
+        private static void SeedPortableAndToolTokens(HashSet<string> knownTokens, HashSet<string> knownDirs)
+        {
+            // 1) Existing portable/tool executables recorded by Windows (only if EXE still exists on disk!)
+            Action<string> seedExistingExe = (rawPath) =>
+            {
+                if (string.IsNullOrWhiteSpace(rawPath)) return;
+                string p = Environment.ExpandEnvironmentVariables(rawPath.Trim().Trim('"'));
+                int idx = p.IndexOf(".exe", StringComparison.OrdinalIgnoreCase);
+                if (idx <= 0) return;
+                p = p.Substring(0, idx + 4);
+                try
+                {
+                    if (!File.Exists(p)) return;
+                    AddDirAndWordTokens(Path.GetFileNameWithoutExtension(p), knownTokens);
+                    string dir = Path.GetDirectoryName(p);
+                    if (!string.IsNullOrEmpty(dir))
+                    {
+                        knownDirs.Add(dir.TrimEnd('\\'));
+                        AddDirAndWordTokens(Path.GetFileName(dir), knownTokens);
+                    }
+                }
+                catch { }
+            };
+
+            try
+            {
+                using (RegistryKey k = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows NT\CurrentVersion\AppCompatFlags\Compatibility Assistant\Store", false))
+                {
+                    if (k != null) foreach (string vn in k.GetValueNames()) seedExistingExe(vn);
+                }
+            }
+            catch { }
+
+            try
+            {
+                using (RegistryKey k = Registry.CurrentUser.OpenSubKey(@"Software\Classes\Local Settings\Software\Microsoft\Windows\Shell\MuiCache", false))
+                {
+                    if (k != null) foreach (string vn in k.GetValueNames()) seedExistingExe(vn);
+                }
+            }
+            catch { }
+
+            RegistryKey[] appPathHives = new RegistryKey[] { Registry.LocalMachine, Registry.CurrentUser };
+            foreach (RegistryKey hive in appPathHives)
+            {
+                try
+                {
+                    using (RegistryKey k = hive.OpenSubKey(@"SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths", false))
+                    {
+                        if (k != null)
+                        {
+                            foreach (string sub in k.GetSubKeyNames())
+                            {
+                                try
+                                {
+                                    using (RegistryKey sk = k.OpenSubKey(sub, false))
+                                    {
+                                        if (sk != null) seedExistingExe(Convert.ToString(sk.GetValue("") ?? ""));
+                                    }
+                                }
+                                catch { }
+                            }
+                        }
+                    }
+                }
+                catch { }
+                try
+                {
+                    using (RegistryKey k = hive.OpenSubKey(@"SOFTWARE\Microsoft\Windows\CurrentVersion\Run", false))
+                    {
+                        if (k != null)
+                        {
+                            foreach (string vn in k.GetValueNames())
+                                seedExistingExe(Convert.ToString(k.GetValue(vn) ?? ""));
+                        }
+                    }
+                }
+                catch { }
+            }
+
+            // 2) Active portable/mobile-servicing directories on fixed drives + user tool folders
+            List<string> containers = new List<string>();
+            string localApp = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+            string userProf = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+            containers.Add(Path.Combine(localApp, "Programs"));
+            containers.Add(Path.Combine(localApp, @"Microsoft\WinGet\Packages"));
+            try
+            {
+                if (!string.IsNullOrEmpty(userProf) && Directory.Exists(userProf))
+                {
+                    foreach (string d in Directory.GetDirectories(userProf, ".*"))
+                        AddDirAndWordTokens(Path.GetFileName(d), knownTokens);
+                }
+            }
+            catch { }
+
+            string[] commonToolContainers = new string[] { "Software", "Programes", "Programs", "Tools", "Mobile", "Apps", "Portable" };
+            try
+            {
+                foreach (DriveInfo drv in DriveInfo.GetDrives())
+                {
+                    if (drv.DriveType != DriveType.Fixed || !drv.IsReady) continue;
+                    string root = drv.RootDirectory.FullName;
+                    try
+                    {
+                        foreach (string top in Directory.GetDirectories(root))
+                        {
+                            string tn = Path.GetFileName(top);
+                            if (IsSafeProtectedFolderName(tn)) continue;
+                            if (tn.StartsWith("$") || tn.Equals("System Volume Information", StringComparison.OrdinalIgnoreCase)
+                                || tn.Equals("Recovery", StringComparison.OrdinalIgnoreCase)
+                                || tn.Equals("PerfLogs", StringComparison.OrdinalIgnoreCase)
+                                || tn.Equals("Users", StringComparison.OrdinalIgnoreCase)
+                                || tn.Equals("ProgramData", StringComparison.OrdinalIgnoreCase)) continue;
+                            AddDirAndWordTokens(tn, knownTokens);
+                            knownDirs.Add(top.TrimEnd('\\'));
+                        }
+                    }
+                    catch { }
+                    foreach (string sub in commonToolContainers)
+                        containers.Add(Path.Combine(root, sub));
+                }
+            }
+            catch { }
+
+            foreach (string c in containers)
+            {
+                if (string.IsNullOrEmpty(c) || !Directory.Exists(c)) continue;
+                try
+                {
+                    foreach (string d in Directory.GetDirectories(c))
+                    {
+                        AddDirAndWordTokens(Path.GetFileName(d), knownTokens);
+                        knownDirs.Add(d.TrimEnd('\\'));
+                    }
+                }
+                catch { }
+            }
+        }
+
         public static Task<List<DeepUninstallItem>> ScanDesktopProgramsAndLeftoversAsync()
         {
             return Task.Run<List<DeepUninstallItem>>(() =>
@@ -853,6 +1044,47 @@ foreach ($p in @($allPkgs | Sort-Object Name)) {
                                     {
                                         if (sk == null) continue;
                                         string dn = Convert.ToString(sk.GetValue("DisplayName") ?? "").Trim();
+                                        string pub = Convert.ToString(sk.GetValue("Publisher") ?? "").Trim();
+                                        string ver = Convert.ToString(sk.GetValue("DisplayVersion") ?? "").Trim();
+                                        string instLoc = Environment.ExpandEnvironmentVariables(Convert.ToString(sk.GetValue("InstallLocation") ?? "").Trim().Trim('"'));
+                                        string uninst = Convert.ToString(sk.GetValue("UninstallString") ?? "").Trim();
+                                        string qUninst = Convert.ToString(sk.GetValue("QuietUninstallString") ?? "").Trim();
+                                        string dIcon = Convert.ToString(sk.GetValue("DisplayIcon") ?? "").Trim();
+
+                                        // Seed knownTokens & knownDirs BEFORE skipping SystemComponent/KB/Runtime entries
+                                        if (!string.IsNullOrEmpty(dn))
+                                        {
+                                            AddDirAndWordTokens(dn, knownTokens);
+                                            string dnNoKb = Regex.Replace(dn, @"\s*\(?KB\d+\)?.*$", "", RegexOptions.IgnoreCase).Trim();
+                                            if (!string.IsNullOrEmpty(dnNoKb)) AddDirAndWordTokens(dnNoKb, knownTokens);
+                                        }
+                                        if (!string.IsNullOrEmpty(pub)) AddDirAndWordTokens(pub, knownTokens);
+                                        if (!string.IsNullOrEmpty(instLoc))
+                                        {
+                                            knownDirs.Add(instLoc.TrimEnd('\\'));
+                                            AddDirAndWordTokens(Path.GetFileName(instLoc.TrimEnd('\\')), knownTokens);
+                                        }
+                                        if (!string.IsNullOrEmpty(dIcon))
+                                        {
+                                            string ip = dIcon;
+                                            int ci = ip.LastIndexOf(',');
+                                            if (ci > 0) ip = ip.Substring(0, ci);
+                                            ip = Environment.ExpandEnvironmentVariables(ip.Trim().Trim('"'));
+                                            try
+                                            {
+                                                if (File.Exists(ip))
+                                                {
+                                                    string idir = Path.GetDirectoryName(ip);
+                                                    if (!string.IsNullOrEmpty(idir))
+                                                    {
+                                                        knownDirs.Add(idir.TrimEnd('\\'));
+                                                        AddDirAndWordTokens(Path.GetFileName(idir), knownTokens);
+                                                    }
+                                                }
+                                            }
+                                            catch { }
+                                        }
+
                                         if (string.IsNullOrEmpty(dn)) continue;
                                         object scObj = sk.GetValue("SystemComponent");
                                         if (scObj != null && Convert.ToInt32(scObj) == 1) continue;
@@ -860,18 +1092,6 @@ foreach ($p in @($allPkgs | Sort-Object Name)) {
                                         string relType = Convert.ToString(sk.GetValue("ReleaseType") ?? "");
                                         if (Regex.IsMatch(relType, @"^(Security Update|Update|Hotfix)$", RegexOptions.IgnoreCase)) continue;
                                         if (Regex.IsMatch(dn, @"\bKB\d{6,}\b", RegexOptions.IgnoreCase)) continue;
-
-                                        string pub = Convert.ToString(sk.GetValue("Publisher") ?? "").Trim();
-                                        string ver = Convert.ToString(sk.GetValue("DisplayVersion") ?? "").Trim();
-                                        string instLoc = Environment.ExpandEnvironmentVariables(Convert.ToString(sk.GetValue("InstallLocation") ?? "").Trim().Trim('"'));
-                                        string uninst = Convert.ToString(sk.GetValue("UninstallString") ?? "").Trim();
-                                        string qUninst = Convert.ToString(sk.GetValue("QuietUninstallString") ?? "").Trim();
-                                        string dIcon = Convert.ToString(sk.GetValue("DisplayIcon") ?? "").Trim();
-                                        string ntName = NormalizeToken(dn);
-                                        if (ntName.Length >= 3) knownTokens.Add(ntName);
-                                        string ntPub = NormalizeToken(pub);
-                                        if (ntPub.Length >= 4) knownTokens.Add(ntPub);
-                                        if (!string.IsNullOrEmpty(instLoc)) knownDirs.Add(instLoc.TrimEnd('\\'));
 
                                         if (hideRuntimeRx.IsMatch(dn)) continue;
                                         if (string.IsNullOrEmpty(uninst) && string.IsNullOrEmpty(qUninst)) continue;
@@ -981,7 +1201,10 @@ foreach ($p in @($allPkgs | Sort-Object Name)) {
                 }
                 catch { }
 
-                // 2) Scan for Orphan Leftover App Folders (0 .exe files inside, not owned by any installed app or OS!)
+                // Also seed live portable apps & mobile servicing tool folders on disk
+                SeedPortableAndToolTokens(knownTokens, knownDirs);
+
+                // 2) Scan for Orphan Leftover App Folders (0 active binaries inside, not owned by any installed/portable app or OS!)
                 string[] scanRoots = new string[]
                 {
                     Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),
@@ -992,7 +1215,8 @@ foreach ($p in @($allPkgs | Sort-Object Name)) {
                 foreach (string sRoot in scanRoots)
                 {
                     if (string.IsNullOrEmpty(sRoot) || !Directory.Exists(sRoot)) continue;
-                    string rootLabel = sRoot.IndexOf("AppData", StringComparison.OrdinalIgnoreCase) >= 0
+                    bool isAppData = sRoot.IndexOf("AppData", StringComparison.OrdinalIgnoreCase) >= 0;
+                    string rootLabel = isAppData
                         ? (sRoot.IndexOf("Local", StringComparison.OrdinalIgnoreCase) >= 0 ? "LocalAppData" : "AppData")
                         : "Program Files";
                     try
@@ -1009,14 +1233,15 @@ foreach ($p in @($allPkgs | Sort-Object Name)) {
                             bool matchesKnown = false;
                             foreach (string kt in knownTokens)
                             {
-                                if (kt.Length >= 4 && (kt.Contains(norm) || norm.Contains(kt))) { matchesKnown = true; break; }
+                                bool shortOk = kt.Length >= 3 && _shortKnownToolTokens.Contains(kt);
+                                if ((kt.Length >= 4 || shortOk) && (kt.Contains(norm) || norm.Contains(kt))) { matchesKnown = true; break; }
                             }
                             if (matchesKnown) continue;
 
-                            // Safety: skip recently modified folders (<24h), folders with .exe binaries, and AppData game-save folders!
+                            // Safety: skip recently modified folders (<24h), active binary folders (incl. DLL/SYS in Program Files), and AppData game-save folders!
                             try { if ((DateTime.Now - Directory.GetLastWriteTime(sub)).TotalHours < 24) continue; } catch { }
-                            if (FolderContainsAnyExe(sub)) continue;
-                            if (rootLabel.IndexOf("AppData", StringComparison.OrdinalIgnoreCase) >= 0 && FolderLooksLikeGameSaves(sub)) continue;
+                            if (FolderContainsActiveBinaries(sub, !isAppData)) continue;
+                            if (isAppData && FolderLooksLikeGameSaves(sub)) continue;
 
                             long sz = CalcFolderBytesCapped(sub, 300);
                             if (sz <= 0 && !string.Equals(rootLabel, "Program Files", StringComparison.OrdinalIgnoreCase)) continue;

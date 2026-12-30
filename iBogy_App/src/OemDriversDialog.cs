@@ -161,7 +161,7 @@ namespace iBogy
 
             try
             {
-                using (ManagementObjectSearcher s = SafeWmi("SELECT Name, ConfigManagerErrorCode FROM Win32_PnPEntity WHERE ConfigManagerErrorCode <> 0"))
+                using (ManagementObjectSearcher s = SafeWmi("SELECT Name, PNPDeviceID, ConfigManagerErrorCode FROM Win32_PnPEntity WHERE ConfigManagerErrorCode <> 0"))
                 using (ManagementObjectCollection col = s.Get())
                 {
                     foreach (ManagementObject o in col)
@@ -171,7 +171,14 @@ namespace iBogy
                             int err = 0;
                             try { err = Convert.ToInt32(o["ConfigManagerErrorCode"]); } catch { }
                             if (err == 0 || err == 22) continue; // ignore intentionally disabled devices
+                            string pnpId = Convert.ToString(o["PNPDeviceID"] ?? "").Trim();
                             string dn = Convert.ToString(o["Name"] ?? "").Trim();
+                            // Ignore virtual ROOT\USB / ROOT\PORTS mobile-flashing stub nodes (e.g., AllWinner LiveSuit when unplugged)
+                            if (pnpId.StartsWith(@"ROOT\USB\", StringComparison.OrdinalIgnoreCase)
+                                || pnpId.StartsWith(@"ROOT\PORTS\", StringComparison.OrdinalIgnoreCase)
+                                || (pnpId.StartsWith(@"ROOT\", StringComparison.OrdinalIgnoreCase)
+                                    && Regex.IsMatch(dn + " " + pnpId, @"(VID_1F3A|VID_0E8D|VID_05C6|VID_1782|VID_12D1)", RegexOptions.IgnoreCase)))
+                                continue;
                             if (!string.IsNullOrEmpty(dn) && info.MissingDevices.Count < 25)
                                 info.MissingDevices.Add(dn);
                         }

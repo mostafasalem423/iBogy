@@ -1015,7 +1015,7 @@ namespace iBogy
             _tip.ToolTipTitle = ar ? "شرح الخيار" : "iBOGY Info";
 
             Text = ar
-                ? string.Format("أداة iBOGY {0} — تظبيط الويندوز وصيانة الموبايل", AppConfig.Version)
+                ? ("\u202B" + string.Format("أداة iBOGY {0} — تظبيط الويندوز وصيانة الموبايل", AppConfig.Version) + "\u202C")
                 : string.Format("iBOGY Optimizer & Mobile Tech Toolkit ({0}) - {1}", AppConfig.Version, AppConfig.Brand);
 
             // Header controls (clean top bar — zero tooltip clutter on obvious header buttons!)
@@ -1413,7 +1413,7 @@ namespace iBogy
             _lblDetected.TextAlign = ContentAlignment.MiddleLeft;
             if (_arabicMode)
             {
-                string drvText = drvCnt > 0 ? " — تعريفات محلية جاهزة" : (hasOnlineDrv ? " — تعريفات سحابية جاهزة" : "");
+                string drvText = drvCnt > 0 ? "  |  تعريفات محلية جاهزة" : (hasOnlineDrv ? "  |  تعريفات سحابية جاهزة" : "");
                 if (hasLocal)
                 {
                     _lblDetected.Text = "حزم محلية والمصادر الرسمية جاهزة" + drvText;

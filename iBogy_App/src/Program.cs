@@ -254,21 +254,37 @@ namespace iBogy
 
             // 1) Version comparison & anti-downgrade
             check("compare_versions",
-                UpdateService.CompareVersions("4.3.1", "4.3.0") > 0
+                UpdateService.CompareVersions("4.3.2", "4.3.1") > 0
                 && UpdateService.CompareVersions("4.3.0", "4.3.0-Beta") > 0
                 && UpdateService.CompareVersions("4.2.9", "4.3.0") < 0
-                && UpdateService.CompareVersions("v4.3.1", "4.3.1") == 0,
-                "4.3.1 > 4.3.0 > 4.3.0-Beta");
+                && UpdateService.CompareVersions("v4.3.2", "4.3.2") == 0,
+                "4.3.2 > 4.3.1 > 4.3.0-Beta");
 
-            // 2) IsPathSafeToDelete guards
+            // 2) IsPathSafeToDelete & protected folder guards
             check("path_safety",
                 !SystemTasks.IsPathSafeToDelete(@"C:\")
                 && !SystemTasks.IsPathSafeToDelete(@"C:\Windows")
                 && !SystemTasks.IsPathSafeToDelete(@"C:\Program Files")
                 && !SystemTasks.IsPathSafeToDelete(@"C:\Users\X\AppData\Local\Downloaded Installations")
                 && !SystemTasks.IsPathSafeToDelete(@"C:\Users\X\AppData\Local\Backup")
+                && SystemTasks.IsSafeProtectedFolderName("AGEIA Technologies")
+                && SystemTasks.IsSafeProtectedFolderName("MSXML 4.0")
+                && SystemTasks.IsSafeProtectedFolderName("Visual Studio Setup")
+                && SystemTasks.IsSafeProtectedFolderName("TrafficMonitor")
                 && SystemTasks.IsPathSafeToDelete(@"C:\Users\X\AppData\Local\DummyOldUninstalledTool"),
-                "protected roots/caches blocked, orphan allowed");
+                "protected roots/caches/runtimes blocked, orphan allowed");
+
+            // 2b) FolderContainsActiveBinaries (DLL-only library dir protected when includeLibraries=true)
+            string tmpLibDir = Path.Combine(Path.GetTempPath(), "ibogy_st_lib_" + Guid.NewGuid().ToString("N"));
+            try
+            {
+                Directory.CreateDirectory(tmpLibDir);
+                File.WriteAllBytes(Path.Combine(tmpLibDir, "sample.dll"), new byte[] { 0x4D, 0x5A });
+                bool exeOnly = SystemTasks.FolderContainsActiveBinaries(tmpLibDir, false);
+                bool withLibs = SystemTasks.FolderContainsActiveBinaries(tmpLibDir, true);
+                check("active_binary_guard", !exeOnly && withLibs, "exeOnly=" + exeOnly + " withLibs=" + withLibs);
+            }
+            finally { try { if (Directory.Exists(tmpLibDir)) Directory.Delete(tmpLibDir, true); } catch { } }
 
             // 3) IsUninstallEntryHealthy (ClickOnce bare command, MSI flags order, broken missing path)
             bool isMsi1, isMsi2, isMsi3;

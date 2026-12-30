@@ -829,7 +829,28 @@ namespace iBogy
             if (lines <= 0) return null;
 
             bool hasAlpha = false;
-            for (int i = 3; i < pixels.Length; i += 4) { if (pixels[i] != 0) { hasAlpha = true; break; } }
+            int totalPx = w * h;
+            int opaqueBlackPx = 0;
+            int transparentPx = 0;
+            int visiblePx = 0;
+            int maxLuma = 0;
+            for (int i = 0; i < pixels.Length; i += 4)
+            {
+                byte bb = pixels[i], gg = pixels[i + 1], rr = pixels[i + 2], aa = pixels[i + 3];
+                if (aa != 0) hasAlpha = true;
+                if (aa > 200 && rr < 35 && gg < 35 && bb < 35) opaqueBlackPx++;
+                if (aa < 40) transparentPx++;
+                else
+                {
+                    visiblePx++;
+                    int luma = (rr * 299 + gg * 587 + bb * 114) / 1000;
+                    if (luma > maxLuma) maxLuma = luma;
+                }
+            }
+            // Reject broken solid black squares (e.g. aimgr) so ExtractAppIconBitmap falls back to a clean letter badge
+            if (hasAlpha && totalPx > 0 && opaqueBlackPx >= (totalPx * 85) / 100)
+                return null;
+            bool needLightPlate = hasAlpha && bg.R < 60 && visiblePx > 0 && transparentPx >= (totalPx * 20) / 100 && maxLuma < 55;
 
             using (Bitmap raw = new Bitmap(w, h, PixelFormat.Format32bppArgb))
             {
@@ -847,7 +868,7 @@ namespace iBogy
                 Bitmap outBmp = new Bitmap(size, size, PixelFormat.Format32bppArgb);
                 using (Graphics g = Graphics.FromImage(outBmp))
                 {
-                    g.Clear(bg);
+                    g.Clear(needLightPlate ? Color.FromArgb(232, 236, 244) : bg);
                     g.InterpolationMode = InterpolationMode.HighQualityBicubic;
                     g.SmoothingMode = SmoothingMode.HighQuality;
                     g.PixelOffsetMode = PixelOffsetMode.HighQuality;
@@ -919,15 +940,41 @@ namespace iBogy
                     if (!string.IsNullOrEmpty(chosen) && File.Exists(chosen))
                     {
                         using (Image src = Image.FromFile(chosen))
+                        using (Bitmap probe = new Bitmap(iconSize, iconSize, PixelFormat.Format32bppArgb))
                         {
-                            Bitmap outBmp = new Bitmap(iconSize, iconSize, PixelFormat.Format32bppArgb);
-                            using (Graphics g = Graphics.FromImage(outBmp))
+                            using (Graphics pg = Graphics.FromImage(probe))
                             {
-                                g.Clear(bg);
-                                g.InterpolationMode = InterpolationMode.HighQualityBicubic;
-                                g.DrawImage(src, new Rectangle(0, 0, iconSize, iconSize));
+                                pg.Clear(Color.Transparent);
+                                pg.InterpolationMode = InterpolationMode.HighQualityBicubic;
+                                pg.DrawImage(src, new Rectangle(0, 0, iconSize, iconSize));
                             }
-                            return outBmp;
+                            int total = iconSize * iconSize, opaqueBlk = 0, transp = 0, vis = 0, maxL = 0;
+                            for (int y = 0; y < iconSize; y++)
+                            {
+                                for (int x = 0; x < iconSize; x++)
+                                {
+                                    Color c = probe.GetPixel(x, y);
+                                    if (c.A > 200 && c.R < 35 && c.G < 35 && c.B < 35) opaqueBlk++;
+                                    if (c.A < 40) transp++;
+                                    else
+                                    {
+                                        vis++;
+                                        int l = (c.R * 299 + c.G * 587 + c.B * 114) / 1000;
+                                        if (l > maxL) maxL = l;
+                                    }
+                                }
+                            }
+                            if (opaqueBlk < (total * 85) / 100)
+                            {
+                                bool needPlate = bg.R < 60 && vis > 0 && transp >= (total * 20) / 100 && maxL < 55;
+                                Bitmap outBmp = new Bitmap(iconSize, iconSize, PixelFormat.Format32bppArgb);
+                                using (Graphics g = Graphics.FromImage(outBmp))
+                                {
+                                    g.Clear(needPlate ? Color.FromArgb(232, 236, 244) : bg);
+                                    g.DrawImage(probe, 0, 0);
+                                }
+                                return outBmp;
+                            }
                         }
                     }
                 }

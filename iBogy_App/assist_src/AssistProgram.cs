@@ -1141,7 +1141,7 @@ namespace iBogyAssist
                 _btnExit.Text = "Exit";
 
                 _miHeader.Text = "iBOGY Assist v" + AssistSettings.Version;
-                _miOpen.Text = "Open Settings & Test...";
+                _miOpen.Text = "Open Settings && Test...";
                 _miAutoLang.Text = "Auto-switch keyboard language";
                 _miNetMon.Text = "Show Internet speed on taskbar";
                 _miHwMon.Text = "Show hardware monitor";
