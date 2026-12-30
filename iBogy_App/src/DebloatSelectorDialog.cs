@@ -805,6 +805,45 @@ namespace iBogy
             return DrawFallbackLetterBadge(it.DisplayName, badge, bg);
         }
 
+        internal static bool AnalyzeIconPixels(byte[] bgra, int pixelCount, bool bgIsDark, out bool hasAlpha, out bool needLightPlate)
+        {
+            hasAlpha = false;
+            needLightPlate = false;
+            if (bgra == null || pixelCount <= 0 || bgra.Length < pixelCount * 4) return false;
+
+            int len = pixelCount * 4;
+            for (int i = 3; i < len; i += 4)
+            {
+                if (bgra[i] != 0) { hasAlpha = true; break; }
+            }
+
+            int opaqueDarkPx = 0;
+            int transparentPx = 0;
+            int visiblePx = 0;
+            int maxLuma = 0;
+            for (int i = 0; i < len; i += 4)
+            {
+                byte bb = bgra[i], gg = bgra[i + 1], rr = bgra[i + 2];
+                byte effA = hasAlpha ? bgra[i + 3] : (byte)255;
+                if (effA < 40) transparentPx++;
+                else
+                {
+                    visiblePx++;
+                    int luma = (rr * 299 + gg * 587 + bb * 114) / 1000;
+                    if (luma > maxLuma) maxLuma = luma;
+                    if (effA > 200 && luma < 38) opaqueDarkPx++;
+                }
+            }
+
+            // Reject blank, all-zero (0,0,0,0) !hasAlpha, or solid-black tiles (e.g. aimgr with or without 1-2px margin)
+            if (visiblePx < 8) return false;
+            if (!hasAlpha && maxLuma < 45) return false;
+            if (opaqueDarkPx >= (pixelCount * 60) / 100 && maxLuma < 45) return false;
+
+            needLightPlate = hasAlpha && bgIsDark && transparentPx >= (pixelCount * 20) / 100 && maxLuma < 55;
+            return true;
+        }
+
         private static Bitmap CompositeHbitmapToCard(IntPtr hbm, int size, Color bg)
         {
             BITMAP bm;
@@ -828,29 +867,9 @@ namespace iBogy
             finally { ReleaseDC(IntPtr.Zero, hdc); }
             if (lines <= 0) return null;
 
-            bool hasAlpha = false;
-            int totalPx = w * h;
-            int opaqueBlackPx = 0;
-            int transparentPx = 0;
-            int visiblePx = 0;
-            int maxLuma = 0;
-            for (int i = 0; i < pixels.Length; i += 4)
-            {
-                byte bb = pixels[i], gg = pixels[i + 1], rr = pixels[i + 2], aa = pixels[i + 3];
-                if (aa != 0) hasAlpha = true;
-                if (aa > 200 && rr < 35 && gg < 35 && bb < 35) opaqueBlackPx++;
-                if (aa < 40) transparentPx++;
-                else
-                {
-                    visiblePx++;
-                    int luma = (rr * 299 + gg * 587 + bb * 114) / 1000;
-                    if (luma > maxLuma) maxLuma = luma;
-                }
-            }
-            // Reject broken solid black squares (e.g. aimgr) so ExtractAppIconBitmap falls back to a clean letter badge
-            if (hasAlpha && totalPx > 0 && opaqueBlackPx >= (totalPx * 85) / 100)
+            bool hasAlpha, needLightPlate;
+            if (!AnalyzeIconPixels(pixels, w * h, bg.R < 60, out hasAlpha, out needLightPlate))
                 return null;
-            bool needLightPlate = hasAlpha && bg.R < 60 && visiblePx > 0 && transparentPx >= (totalPx * 20) / 100 && maxLuma < 55;
 
             using (Bitmap raw = new Bitmap(w, h, PixelFormat.Format32bppArgb))
             {
@@ -948,25 +967,14 @@ namespace iBogy
                                 pg.InterpolationMode = InterpolationMode.HighQualityBicubic;
                                 pg.DrawImage(src, new Rectangle(0, 0, iconSize, iconSize));
                             }
-                            int total = iconSize * iconSize, opaqueBlk = 0, transp = 0, vis = 0, maxL = 0;
-                            for (int y = 0; y < iconSize; y++)
+                            byte[] pbuf = new byte[iconSize * iconSize * 4];
+                            BitmapData pbd = probe.LockBits(new Rectangle(0, 0, iconSize, iconSize), ImageLockMode.ReadOnly, PixelFormat.Format32bppArgb);
+                            try { Marshal.Copy(pbd.Scan0, pbuf, 0, pbuf.Length); }
+                            finally { probe.UnlockBits(pbd); }
+
+                            bool hasAlphaPng, needPlate;
+                            if (AnalyzeIconPixels(pbuf, iconSize * iconSize, bg.R < 60, out hasAlphaPng, out needPlate))
                             {
-                                for (int x = 0; x < iconSize; x++)
-                                {
-                                    Color c = probe.GetPixel(x, y);
-                                    if (c.A > 200 && c.R < 35 && c.G < 35 && c.B < 35) opaqueBlk++;
-                                    if (c.A < 40) transp++;
-                                    else
-                                    {
-                                        vis++;
-                                        int l = (c.R * 299 + c.G * 587 + c.B * 114) / 1000;
-                                        if (l > maxL) maxL = l;
-                                    }
-                                }
-                            }
-                            if (opaqueBlk < (total * 85) / 100)
-                            {
-                                bool needPlate = bg.R < 60 && vis > 0 && transp >= (total * 20) / 100 && maxL < 55;
                                 Bitmap outBmp = new Bitmap(iconSize, iconSize, PixelFormat.Format32bppArgb);
                                 using (Graphics g = Graphics.FromImage(outBmp))
                                 {

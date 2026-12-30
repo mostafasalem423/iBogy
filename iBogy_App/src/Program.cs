@@ -254,11 +254,11 @@ namespace iBogy
 
             // 1) Version comparison & anti-downgrade
             check("compare_versions",
-                UpdateService.CompareVersions("4.3.2", "4.3.1") > 0
-                && UpdateService.CompareVersions("4.3.0", "4.3.0-Beta") > 0
+                UpdateService.CompareVersions("4.3.3", "4.3.2") > 0
+                && UpdateService.CompareVersions("4.3.2", "4.3.0-Beta") > 0
                 && UpdateService.CompareVersions("4.2.9", "4.3.0") < 0
-                && UpdateService.CompareVersions("v4.3.2", "4.3.2") == 0,
-                "4.3.2 > 4.3.1 > 4.3.0-Beta");
+                && UpdateService.CompareVersions("v4.3.3", "4.3.3") == 0,
+                "4.3.3 > 4.3.2 > 4.3.0-Beta");
 
             // 2) IsPathSafeToDelete & protected folder guards
             check("path_safety",
@@ -316,6 +316,31 @@ namespace iBogy
                 && clean.Contains("8.8.8.8")
                 && clean.Contains("12.13.12.3");
             check("privacy_sanitize", pOk, pOk ? "PII masked, DNS/version intact" : clean);
+
+            // 6) DebloatSelectorDialog.AnalyzeIconPixels (blank/all-zero, solid-black w/ margin, colored, dark monochrome glyph)
+            bool ha, np;
+            int pxN = 22 * 22;
+            byte[] zeroBuf = new byte[pxN * 4];
+            bool rejZero = !DebloatSelectorDialog.AnalyzeIconPixels(zeroBuf, pxN, true, out ha, out np);
+
+            byte[] blackMargin = new byte[pxN * 4];
+            for (int y = 1; y < 21; y++)
+                for (int x = 1; x < 21; x++)
+                    blackMargin[(y * 22 + x) * 4 + 3] = 255;
+            bool rejBlack = !DebloatSelectorDialog.AnalyzeIconPixels(blackMargin, pxN, true, out ha, out np);
+
+            byte[] blueBuf = new byte[pxN * 4];
+            for (int i = 0; i < pxN * 4; i += 4) { blueBuf[i] = 212; blueBuf[i + 1] = 120; blueBuf[i + 2] = 0; blueBuf[i + 3] = 255; }
+            bool haBlue, npBlue;
+            bool okBlue = DebloatSelectorDialog.AnalyzeIconPixels(blueBuf, pxN, true, out haBlue, out npBlue) && !npBlue;
+
+            byte[] monoDark = new byte[pxN * 4];
+            for (int i = 0; i < (pxN * 30 / 100) * 4; i += 4) { monoDark[i] = 10; monoDark[i + 1] = 10; monoDark[i + 2] = 10; monoDark[i + 3] = 255; }
+            bool haMono, npMono;
+            bool okMono = DebloatSelectorDialog.AnalyzeIconPixels(monoDark, pxN, true, out haMono, out npMono) && npMono;
+
+            check("icon_filter", rejZero && rejBlack && okBlue && okMono,
+                "rejZero=" + rejZero + " rejBlack=" + rejBlack + " okBlue=" + okBlue + " okMonoPlate=" + okMono);
 
             if (!string.IsNullOrWhiteSpace(outFile))
             {
