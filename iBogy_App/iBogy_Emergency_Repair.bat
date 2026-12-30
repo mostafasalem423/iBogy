@@ -111,12 +111,12 @@ if exist "%SystemRoot%\Microsoft.NET\Framework64\v4.0.30319\mscorlib.dll" (
 :: 6) Phase 4 - Hybrid DISM System Image Repair (Online vs Offline/Safe Mode)
 echo [4/5] Repairing Windows component store ^(DISM^)...
 set "LOCAL_SRC="
-if exist "%SCRIPT_DIR%..\sources\install.wim" set "LOCAL_SRC=WIM:%SCRIPT_DIR%..\sources\install.wim:1"
-if exist "%SCRIPT_DIR%..\sources\install.esd" set "LOCAL_SRC=ESD:%SCRIPT_DIR%..\sources\install.esd:1"
-if exist "%SCRIPT_DIR%..\sources\sxs" set "LOCAL_SRC=%SCRIPT_DIR%..\sources\sxs"
-if exist "%SCRIPT_DIR%sources\install.wim" set "LOCAL_SRC=WIM:%SCRIPT_DIR%sources\install.wim:1"
-if exist "%SCRIPT_DIR%sources\install.esd" set "LOCAL_SRC=ESD:%SCRIPT_DIR%sources\install.esd:1"
-if exist "%SCRIPT_DIR%sources\sxs" set "LOCAL_SRC=%SCRIPT_DIR%sources\sxs"
+if not defined LOCAL_SRC if exist "%SCRIPT_DIR%..\sources\install.wim" set "LOCAL_SRC=WIM:%SCRIPT_DIR%..\sources\install.wim:1"
+if not defined LOCAL_SRC if exist "%SCRIPT_DIR%..\sources\install.esd" set "LOCAL_SRC=ESD:%SCRIPT_DIR%..\sources\install.esd:1"
+if not defined LOCAL_SRC if exist "%SCRIPT_DIR%sources\install.wim" set "LOCAL_SRC=WIM:%SCRIPT_DIR%sources\install.wim:1"
+if not defined LOCAL_SRC if exist "%SCRIPT_DIR%sources\install.esd" set "LOCAL_SRC=ESD:%SCRIPT_DIR%sources\install.esd:1"
+if not defined LOCAL_SRC if exist "%SCRIPT_DIR%..\sources\sxs" set "LOCAL_SRC=%SCRIPT_DIR%..\sources\sxs"
+if not defined LOCAL_SRC if exist "%SCRIPT_DIR%sources\sxs" set "LOCAL_SRC=%SCRIPT_DIR%sources\sxs"
 
 if "%IN_SAFEMODE%"=="1" (
     echo       [SAFE MODE] Running offline WinSxS health check ^(no internet needed^)...

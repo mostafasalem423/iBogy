@@ -432,20 +432,8 @@ namespace iBogy
 
         private static Button MakeBtn(string txt, int x, int y, int w, int h, Color back, float pt, bool rtl)
         {
-            Button b = new Button
-            {
-                Text = txt,
-                UseMnemonic = false,
-                RightToLeft = rtl ? RightToLeft.Yes : RightToLeft.No,
-                Location = new Point(x, y),
-                Size = new Size(w, h),
-                FlatStyle = FlatStyle.Flat,
-                BackColor = back,
-                ForeColor = Color.White,
-                Font = new Font("Segoe UI Semibold", pt),
-                Cursor = Cursors.Hand
-            };
-            b.FlatAppearance.BorderSize = 0;
+            Button b = UiHelpers.MakeFlatButton(txt, x, y, w, h, back, true, rtl, pt, true);
+            b.RightToLeft = rtl ? RightToLeft.Yes : RightToLeft.No;
             return b;
         }
     }

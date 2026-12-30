@@ -82,6 +82,22 @@ namespace iBogy
         [STAThread]
         private static void Main(string[] args)
         {
+            if (args != null)
+            {
+                bool runSelfTest = false;
+                string outFile = "";
+                for (int i = 0; i < args.Length; i++)
+                {
+                    if (string.Equals(args[i], "--self-test", StringComparison.OrdinalIgnoreCase)) runSelfTest = true;
+                    else if (string.Equals(args[i], "--self-test-out", StringComparison.OrdinalIgnoreCase) && i + 1 < args.Length) outFile = args[++i];
+                }
+                if (runSelfTest)
+                {
+                    Environment.ExitCode = RunSelfTests(outFile);
+                    return;
+                }
+            }
+
             bool resumeMobileDrivers = false;
             string updatedFromVersion = "";
             int waitPid = 0;
@@ -222,6 +238,74 @@ namespace iBogy
             {
                 ReleaseSingleInstanceMutex();
             }
+        }
+
+        private static int RunSelfTests(string outFile)
+        {
+            System.Text.StringBuilder log = new System.Text.StringBuilder();
+            int failed = 0;
+            Action<string, bool, string> check = (name, ok, detail) =>
+            {
+                string line = (ok ? "PASS [" : "FAIL [") + name + "]" + (string.IsNullOrEmpty(detail) ? "" : ": " + detail);
+                log.AppendLine(line);
+                Console.WriteLine(line);
+                if (!ok) failed++;
+            };
+
+            // 1) Version comparison & anti-downgrade
+            check("compare_versions",
+                UpdateService.CompareVersions("4.3.1", "4.3.0") > 0
+                && UpdateService.CompareVersions("4.3.0", "4.3.0-Beta") > 0
+                && UpdateService.CompareVersions("4.2.9", "4.3.0") < 0
+                && UpdateService.CompareVersions("v4.3.1", "4.3.1") == 0,
+                "4.3.1 > 4.3.0 > 4.3.0-Beta");
+
+            // 2) IsPathSafeToDelete guards
+            check("path_safety",
+                !SystemTasks.IsPathSafeToDelete(@"C:\")
+                && !SystemTasks.IsPathSafeToDelete(@"C:\Windows")
+                && !SystemTasks.IsPathSafeToDelete(@"C:\Program Files")
+                && !SystemTasks.IsPathSafeToDelete(@"C:\Users\X\AppData\Local\Downloaded Installations")
+                && !SystemTasks.IsPathSafeToDelete(@"C:\Users\X\AppData\Local\Backup")
+                && SystemTasks.IsPathSafeToDelete(@"C:\Users\X\AppData\Local\DummyOldUninstalledTool"),
+                "protected roots/caches blocked, orphan allowed");
+
+            // 3) IsUninstallEntryHealthy (ClickOnce bare command, MSI flags order, broken missing path)
+            bool isMsi1, isMsi2, isMsi3;
+            string mc1, mc2, mc3, ex1, ex2, ex3;
+            bool h1 = SystemTasks.IsUninstallEntryHealthy("ClickOnceFoo", "", "rundll32.exe dfshim.dll,ShArpMaintain Foo.application", "", out isMsi1, out mc1, out ex1);
+            bool h2 = SystemTasks.IsUninstallEntryHealthy("SomeApp", "", "MsiExec.exe /quiet /X{11111111-2222-3333-4444-555555555555}", "", out isMsi2, out mc2, out ex2);
+            bool h3 = SystemTasks.IsUninstallEntryHealthy("GoneApp", @"C:\NoSuchDir_999", @"C:\NoSuchDir_999\unins000.exe", "", out isMsi3, out mc3, out ex3);
+            check("uninstall_health", h1 && h2 && isMsi2 && !h3, "ClickOnce=" + h1 + " MSI=" + h2 + " Broken=" + (!h3));
+
+            // 4) winget upgrade table parser (EN + sensitive app guard)
+            string sampleWg =
+                "Name                           Id                           Version   Available Source\r\n" +
+                "--------------------------------------------------------------------------------------\r\n" +
+                "Internet Download Manager      Tonec.InternetDownloadManager 6.42.1   6.42.2    winget\r\n" +
+                "7-Zip 24.08 (x64)              7zip.7zip                    24.08     24.09     winget\r\n";
+            var parsed = UpdateAppsDialog.ParseWingetUpgradeTable(sampleWg);
+            bool wgOk = parsed.Count == 2 && parsed[0].Id == "Tonec.InternetDownloadManager" && parsed[0].Sensitive && !parsed[1].Sensitive;
+            check("winget_parser", wgOk, "rows=" + parsed.Count);
+
+            // 5) SharedPrivacy sanitizer (masks PII, preserves DNS & app versions)
+            string sample = @"C:\Users\Mostafa Salem\Desktop\a.log | https://www.dell.com/support/home/en-us/product-support/servicetag/ABC1234/drivers | SSID: SalemPhone WiFi | 01012345678 | 192.168.1.44 | test@example.com | 8.8.8.8 | 12.13.12.3";
+            string clean = SharedPrivacy.SanitizeLogText(sample);
+            bool pOk = !clean.Contains("Mostafa Salem")
+                && !clean.Contains("ABC1234")
+                && !clean.Contains("SalemPhone")
+                && !clean.Contains("01012345678")
+                && !clean.Contains("192.168.1.44")
+                && !clean.Contains("test@example.com")
+                && clean.Contains("8.8.8.8")
+                && clean.Contains("12.13.12.3");
+            check("privacy_sanitize", pOk, pOk ? "PII masked, DNS/version intact" : clean);
+
+            if (!string.IsNullOrWhiteSpace(outFile))
+            {
+                try { File.WriteAllText(outFile, log.ToString(), new System.Text.UTF8Encoding(false)); } catch { }
+            }
+            return failed == 0 ? 0 : 1;
         }
 
         private static void BringExistingInstanceToFront()

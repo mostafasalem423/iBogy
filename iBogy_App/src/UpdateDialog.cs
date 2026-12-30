@@ -224,40 +224,16 @@ namespace iBogy
             };
         }
 
+        protected override void Dispose(bool disposing)
+        {
+            base.Dispose(disposing);
+        }
+
         private Button MakeBtn(string text, int x, int y, int w, int h, Color back, float pt)
         {
-            Button b = new Button
-            {
-                Text = text,
-                UseMnemonic = false,
-                RightToLeft = _ar ? RightToLeft.Yes : RightToLeft.No,
-                Location = new Point(x, y),
-                Size = new Size(w, h),
-                FlatStyle = FlatStyle.Flat,
-                BackColor = back,
-                ForeColor = Color.White,
-                Font = new Font("Segoe UI Semibold", pt),
-                Cursor = Cursors.Hand,
-                Tag = back
-            };
-            b.FlatAppearance.BorderSize = 0;
-            b.Paint += (s, e) =>
-            {
-                if (!b.Enabled)
-                {
-                    Color fill = _dark ? Color.FromArgb(42, 46, 56) : Color.FromArgb(224, 228, 236);
-                    Color txt = _dark ? Color.FromArgb(148, 156, 172) : Color.FromArgb(118, 126, 140);
-                    using (SolidBrush br = new SolidBrush(fill)) e.Graphics.FillRectangle(br, b.ClientRectangle);
-                    using (Pen pen = new Pen(_dark ? Color.FromArgb(62, 68, 82) : Color.FromArgb(196, 202, 214), 1))
-                        e.Graphics.DrawRectangle(pen, 0, 0, b.Width - 1, b.Height - 1);
-                    using (SolidBrush tb = new SolidBrush(txt))
-                    using (StringFormat sf = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center })
-                    {
-                        if (b.RightToLeft == RightToLeft.Yes) sf.FormatFlags |= StringFormatFlags.DirectionRightToLeft;
-                        e.Graphics.DrawString(b.Text, b.Font, tb, b.ClientRectangle, sf);
-                    }
-                }
-            };
+            Button b = UiHelpers.MakeFlatButton(text, x, y, w, h, back, _dark, _ar, pt, true);
+            b.RightToLeft = _ar ? RightToLeft.Yes : RightToLeft.No;
+            b.Tag = back;
             Controls.Add(b);
             return b;
         }

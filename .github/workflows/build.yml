@@ -24,6 +24,10 @@ jobs:
         shell: cmd
         run: iBogy_App\Build_iBogy.bat
 
+      - name: Run iBogy self-test
+        shell: cmd
+        run: iBogy.exe --self-test
+
       - name: Run iBogyAssist self-test
         shell: cmd
         run: iBogyAssist.exe --self-test

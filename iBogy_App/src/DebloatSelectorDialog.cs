@@ -127,13 +127,19 @@ namespace iBogy
 
             BuildUi();
             FormClosing += (s, e) => { if (_busy && e.CloseReason == CloseReason.UserClosing) e.Cancel = true; };
-            FormClosed += (s, e) =>
+            FormClosed += (s, e) => { _closed = true; };
+            Shown += async (s, e) => await LoadAppxAsync();
+        }
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing)
             {
                 _closed = true;
-                try { if (_imgAppx != null) _imgAppx.Dispose(); } catch { }
-                try { if (_imgDesktop != null) _imgDesktop.Dispose(); } catch { }
-            };
-            Shown += async (s, e) => await LoadAppxAsync();
+                UiHelpers.DisposeImageListSafe(ref _imgAppx);
+                UiHelpers.DisposeImageListSafe(ref _imgDesktop);
+            }
+            base.Dispose(disposing);
         }
 
         private bool IsAlive() { return !_closed && !IsDisposed && !Disposing; }
@@ -141,36 +147,8 @@ namespace iBogy
 
         private Button MakeBtn(Control parent, string text, int x, int y, int w, int h, Color bg)
         {
-            Button b = new Button
-            {
-                Text = text,
-                UseMnemonic = false,
-                RightToLeft = _ar ? RightToLeft.Yes : RightToLeft.No,
-                Location = new Point(x, y),
-                Size = new Size(w, h),
-                BackColor = bg,
-                ForeColor = Color.White,
-                FlatStyle = FlatStyle.Flat,
-                Font = new Font("Segoe UI Semibold", 8.5f, FontStyle.Bold),
-                Cursor = Cursors.Hand
-            };
-            b.FlatAppearance.BorderSize = 0;
-            b.EnabledChanged += (s, e) => b.Invalidate();
-            b.Paint += (s, e) =>
-            {
-                if (b.Enabled) return;
-                Color fill = _dark ? Color.FromArgb(40, 44, 54) : Color.FromArgb(220, 224, 232);
-                Color bdr = _dark ? Color.FromArgb(62, 68, 82) : Color.FromArgb(192, 198, 210);
-                Color txt = _dark ? Color.FromArgb(154, 162, 178) : Color.FromArgb(112, 120, 134);
-                using (SolidBrush br = new SolidBrush(fill)) e.Graphics.FillRectangle(br, b.ClientRectangle);
-                using (Pen pen = new Pen(bdr, 1)) e.Graphics.DrawRectangle(pen, 0, 0, b.Width - 1, b.Height - 1);
-                using (SolidBrush tb = new SolidBrush(txt))
-                using (StringFormat sf = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center })
-                {
-                    if (_ar) sf.FormatFlags |= StringFormatFlags.DirectionRightToLeft;
-                    e.Graphics.DrawString(b.Text, b.Font, tb, b.ClientRectangle, sf);
-                }
-            };
+            Button b = UiHelpers.MakeFlatButton(text, x, y, w, h, bg, _dark, _ar, 8.5f, true);
+            b.RightToLeft = _ar ? RightToLeft.Yes : RightToLeft.No;
             parent.Controls.Add(b);
             return b;
         }
@@ -452,11 +430,18 @@ namespace iBogy
                     return;
                 }
                 foreach (var it in _allAppx) if (it.RecommendedRemove) _checkedAppx.Add(it.PackageName);
-                foreach (var p in extracted)
+                _lvAppx.BeginUpdate();
+                try
                 {
-                    if (!_imgAppx.Images.ContainsKey(p.Item1)) _imgAppx.Images.Add(p.Item1, p.Item2);
-                    else { try { p.Item2.Dispose(); } catch { } }
+                    _lvAppx.Items.Clear();
+                    UiHelpers.ClearImageListSafe(_imgAppx);
+                    foreach (var p in extracted)
+                    {
+                        if (!_imgAppx.Images.ContainsKey(p.Item1)) _imgAppx.Images.Add(p.Item1, p.Item2);
+                        else { try { p.Item2.Dispose(); } catch { } }
+                    }
                 }
+                finally { _lvAppx.EndUpdate(); }
                 PopulateAppxList();
                 _lblStatus.Text = T(string.Format("Found {0} removable Windows apps.", _allAppx.Count),
                                     string.Format("تم العثور على {0} تطبيقاً مثبتاً بالفعل.", _allAppx.Count));
@@ -494,11 +479,18 @@ namespace iBogy
                     foreach (var p in extracted) { try { p.Item2.Dispose(); } catch { } }
                     return;
                 }
-                foreach (var p in extracted)
+                _lvDesktop.BeginUpdate();
+                try
                 {
-                    if (!_imgDesktop.Images.ContainsKey(p.Item1)) _imgDesktop.Images.Add(p.Item1, p.Item2);
-                    else { try { p.Item2.Dispose(); } catch { } }
+                    _lvDesktop.Items.Clear();
+                    UiHelpers.ClearImageListSafe(_imgDesktop);
+                    foreach (var p in extracted)
+                    {
+                        if (!_imgDesktop.Images.ContainsKey(p.Item1)) _imgDesktop.Images.Add(p.Item1, p.Item2);
+                        else { try { p.Item2.Dispose(); } catch { } }
+                    }
                 }
+                finally { _lvDesktop.EndUpdate(); }
                 PopulateDesktopList();
                 int leftovers = 0;
                 foreach (var it in _allDesktop) if (it.Kind != SystemTasks.DeepUninstallKind.InstalledProgram) leftovers++;
@@ -672,23 +664,11 @@ namespace iBogy
                             string msi = Path.Combine(Environment.SystemDirectory, "msiexec.exe");
                             await NativeHelpers.RunInteractiveProcessAsync(msi, "/x " + it.MsiProductCode + " /qb /norestart", 600, _logger, "Uninstalling " + it.DisplayName);
                         }
-                        else if (!string.IsNullOrEmpty(it.UninstallString))
+                        else if (!string.IsNullOrEmpty(it.UninstallString) || !string.IsNullOrEmpty(it.QuietUninstallString))
                         {
-                            string exe = "";
-                            string args = "";
-                            string raw = Environment.ExpandEnvironmentVariables(it.UninstallString.Trim());
-                            if (raw.StartsWith("\""))
-                            {
-                                int end = raw.IndexOf('"', 1);
-                                if (end > 1) { exe = raw.Substring(1, end - 1); args = raw.Substring(end + 1).Trim(); }
-                            }
-                            else
-                            {
-                                int sp = raw.IndexOf(".exe ", StringComparison.OrdinalIgnoreCase);
-                                if (sp > 0) { exe = raw.Substring(0, sp + 4); args = raw.Substring(sp + 5).Trim(); }
-                                else exe = raw;
-                            }
-                            if (File.Exists(exe))
+                            string exe, args;
+                            string cmd = !string.IsNullOrEmpty(it.UninstallString) ? it.UninstallString : it.QuietUninstallString;
+                            if (SystemTasks.SplitCommandExeAndArgs(cmd, out exe, out args))
                                 await NativeHelpers.RunInteractiveProcessAsync(exe, args, 600, _logger, "Uninstalling " + it.DisplayName);
                         }
                     }
@@ -703,10 +683,20 @@ namespace iBogy
                     {
                         foreach (string p in SystemTasks.FindLeftoverPathsForApp(it))
                             if (seenPaths.Add(p)) leftoverPaths.Add(p);
-                        foreach (string k in SystemTasks.FindLeftoverRegistryKeysForApp(it))
-                            if (seenKeys.Add(k)) leftoverRegKeys.Add(k);
+
+                        // Never delete an InstalledProgram's Uninstall key if the user cancelled its wizard and the app is still on disk!
+                        bool stillInstalled = (it.Kind == SystemTasks.DeepUninstallKind.InstalledProgram)
+                            && ((!string.IsNullOrEmpty(it.InstallLocation) && SystemTasks.FolderContainsAnyExe(it.InstallLocation))
+                                || (!string.IsNullOrEmpty(it.IconSourcePath) && File.Exists(it.IconSourcePath)));
+                        if (!stillInstalled)
+                        {
+                            foreach (string k in SystemTasks.FindLeftoverRegistryKeysForApp(it))
+                                if (seenKeys.Add(k)) leftoverRegKeys.Add(k);
+                        }
                     }
                 });
+
+                OnlinePackageManager.ResetInstalledAppsCache();
 
                 if (!IsAlive()) return;
                 if (leftoverPaths.Count == 0 && leftoverRegKeys.Count == 0)

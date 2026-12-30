@@ -445,22 +445,22 @@ namespace iBogy
 
                     string expectedSha = TryDownloadExpectedSha256(info.Sha256DownloadUrl);
                     string actualSha = ComputeSha256Hex(partPath);
-                    if (!string.IsNullOrEmpty(expectedSha))
+                    if (string.IsNullOrWhiteSpace(expectedSha))
                     {
-                        if (!string.Equals(expectedSha, actualSha, StringComparison.OrdinalIgnoreCase))
-                        {
-                            if (logger != null)
-                                logger.Error(string.Format("Update download aborted: SHA-256 mismatch! Expected={0}, Actual={1}", expectedSha, actualSha));
-                            try { File.Delete(partPath); } catch { }
-                            return Tuple.Create(false, "Security check failed: SHA-256 checksum mismatch!");
-                        }
                         if (logger != null)
-                            logger.Ok("Update SHA-256 checksum verified: " + actualSha);
+                            logger.Error("Update download aborted: could not fetch official SHA-256 checksum.");
+                        try { File.Delete(partPath); } catch { }
+                        return Tuple.Create(false, "Security check failed: could not fetch official SHA-256 checksum!");
                     }
-                    else if (logger != null)
+                    if (!string.Equals(expectedSha, actualSha, StringComparison.OrdinalIgnoreCase))
                     {
-                        logger.Info("Downloaded update verified as valid PE binary (" + NativeHelpers.FormatSize(fi.Length) + ", SHA-256: " + actualSha + ").");
+                        if (logger != null)
+                            logger.Error(string.Format("Update download aborted: SHA-256 mismatch! Expected={0}, Actual={1}", expectedSha, actualSha));
+                        try { File.Delete(partPath); } catch { }
+                        return Tuple.Create(false, "Security check failed: SHA-256 checksum mismatch!");
                     }
+                    if (logger != null)
+                        logger.Ok("Update SHA-256 checksum verified: " + actualSha);
 
                     if (File.Exists(destPath)) File.Delete(destPath);
                     File.Move(partPath, destPath);

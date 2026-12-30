@@ -443,57 +443,16 @@ namespace iBogy
             RenderList();
         }
 
-        public void SetPreviewProgress(int dlPct, string dlTxt, int instPct, string instTxt)
-        {
-            _pbDownload.Style = ProgressBarStyle.Continuous;
-            _pbDownload.Value = Math.Max(0, Math.Min(100, dlPct));
-            _lblDlPct.Text = _pbDownload.Value + "%";
-            _lblDlTitle.Text = dlTxt;
-
-            _pbInstall.Style = ProgressBarStyle.Continuous;
-            _pbInstall.Value = Math.Max(0, Math.Min(100, instPct));
-            _lblInstPct.Text = _pbInstall.Value + "%";
-            _lblInstTitle.Text = instTxt;
-        }
-
         private Button MakeBtn(string txt, int x, int y, int w, int h, Color back, float pt)
         {
-            return MakeBtnWithFont(txt, x, y, w, h, back, new Font("Segoe UI Semibold", pt));
+            return MakeBtnWithFont(txt, x, y, w, h, back, UiHelpers.FontSemibold(pt));
         }
 
         private Button MakeBtnWithFont(string txt, int x, int y, int w, int h, Color back, Font font)
         {
-            Button b = new Button
-            {
-                Text = txt,
-                UseMnemonic = false,
-                RightToLeft = _ar ? RightToLeft.Yes : RightToLeft.No,
-                Location = new Point(x, y),
-                Size = new Size(w, h),
-                FlatStyle = FlatStyle.Flat,
-                BackColor = back,
-                ForeColor = Color.White,
-                Font = font,
-                Cursor = Cursors.Hand
-            };
-            b.FlatAppearance.BorderSize = 0;
-            b.Paint += (s, e) =>
-            {
-                if (b.Enabled) return;
-                Color disBg  = _dark ? Color.FromArgb(40, 43, 53) : Color.FromArgb(208, 212, 220);
-                Color disTxt = _dark ? Color.FromArgb(148, 156, 174) : Color.FromArgb(105, 112, 126);
-                Color disBdr = _dark ? Color.FromArgb(62, 66, 80) : Color.FromArgb(186, 191, 202);
-                using (SolidBrush br = new SolidBrush(disBg))
-                    e.Graphics.FillRectangle(br, b.ClientRectangle);
-                using (Pen pen = new Pen(disBdr, 1))
-                    e.Graphics.DrawRectangle(pen, 0, 0, b.Width - 1, b.Height - 1);
-                using (SolidBrush tb = new SolidBrush(disTxt))
-                using (StringFormat sf = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center })
-                {
-                    if (_ar) sf.FormatFlags |= StringFormatFlags.DirectionRightToLeft;
-                    e.Graphics.DrawString(b.Text, b.Font, tb, b.ClientRectangle, sf);
-                }
-            };
+            Button b = UiHelpers.MakeFlatButton(txt, x, y, w, h, back, _dark, _ar, font.Size, font.Bold);
+            b.RightToLeft = _ar ? RightToLeft.Yes : RightToLeft.No;
+            b.Font = font;
             return b;
         }
 

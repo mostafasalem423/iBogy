@@ -292,19 +292,6 @@ namespace iBogy
             };
         }
 
-        private static string ToArabicDigits(int n)
-        {
-            string s = n.ToString();
-            StringBuilder sb = new StringBuilder(s.Length);
-            for (int i = 0; i < s.Length; i++)
-            {
-                char c = s[i];
-                if (c >= '0' && c <= '9') sb.Append((char)('\u0660' + (c - '0')));
-                else sb.Append(c);
-            }
-            return sb.ToString();
-        }
-
         private static bool ContainsArabic(string s)
         {
             if (string.IsNullOrEmpty(s)) return false;

@@ -405,38 +405,27 @@ namespace iBogy
             };
         }
 
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing)
+            {
+                try
+                {
+                    if (_picPreview != null && _picPreview.Image != null)
+                    {
+                        Image im = _picPreview.Image;
+                        _picPreview.Image = null;
+                        im.Dispose();
+                    }
+                }
+                catch { }
+            }
+            base.Dispose(disposing);
+        }
+
         private Button MakeBtn(string text, int x, int y, int w, int h, Color bg)
         {
-            Button b = new Button
-            {
-                Text = text,
-                UseMnemonic = false,
-                Location = new Point(x, y),
-                Size = new Size(w, h),
-                BackColor = bg,
-                ForeColor = Color.White,
-                FlatStyle = FlatStyle.Flat,
-                Font = new Font("Segoe UI", 8.8f, FontStyle.Bold),
-                Cursor = Cursors.Hand
-            };
-            b.FlatAppearance.BorderSize = 0;
-            b.EnabledChanged += (s, e) => b.Invalidate();
-            b.Paint += (s, e) =>
-            {
-                if (b.Enabled) return;
-                Color fill = _dark ? Color.FromArgb(40, 44, 54) : Color.FromArgb(220, 224, 232);
-                Color bdr = _dark ? Color.FromArgb(62, 68, 82) : Color.FromArgb(192, 198, 210);
-                Color txt = _dark ? Color.FromArgb(154, 162, 178) : Color.FromArgb(112, 120, 134);
-                using (SolidBrush br = new SolidBrush(fill)) e.Graphics.FillRectangle(br, b.ClientRectangle);
-                using (Pen pen = new Pen(bdr, 1)) e.Graphics.DrawRectangle(pen, 0, 0, b.Width - 1, b.Height - 1);
-                using (SolidBrush tb = new SolidBrush(txt))
-                using (StringFormat sf = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center })
-                {
-                    if (_ar) sf.FormatFlags |= StringFormatFlags.DirectionRightToLeft;
-                    e.Graphics.DrawString(b.Text, b.Font, tb, b.ClientRectangle, sf);
-                }
-            };
-            return b;
+            return UiHelpers.MakeFlatButton(text, x, y, w, h, bg, _dark, _ar, 8.8f, true);
         }
 
         private async void OnApplyClick()

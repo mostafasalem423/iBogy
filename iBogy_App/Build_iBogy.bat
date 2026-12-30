@@ -39,6 +39,8 @@ echo ========================================================
     /r:System.Xml.dll ^
     /r:System.IO.Compression.FileSystem.dll ^
     "%~dp0src\AssemblyInfo.cs" ^
+    "%~dp0src\SharedPrivacy.cs" ^
+    "%~dp0src\UiHelpers.cs" ^
     "%~dp0src\AppConfig.cs" ^
     "%~dp0src\Logger.cs" ^
     "%~dp0src\ProcessRunner.cs" ^
@@ -48,6 +50,10 @@ echo ========================================================
     "%~dp0src\OnlinePackageManager.cs" ^
     "%~dp0src\InstallersCache.cs" ^
     "%~dp0src\SystemTasks.cs" ^
+    "%~dp0src\SystemTasks.Debloat.cs" ^
+    "%~dp0src\SystemTasks.Network.cs" ^
+    "%~dp0src\SystemTasks.AppsAndSecurity.cs" ^
+    "%~dp0src\SystemTasks.Mobile.cs" ^
     "%~dp0src\DonateDialog.cs" ^
     "%~dp0src\DebloatSelectorDialog.cs" ^
     "%~dp0src\WallpaperDialog.cs" ^
@@ -88,6 +94,10 @@ echo ========================================================
     /r:System.Management.dll ^
     /r:System.Net.Http.dll ^
     /r:System.Web.Extensions.dll ^
+    "%~dp0src\SharedPrivacy.cs" ^
+    "%~dp0assist_src\AssistCore.cs" ^
+    "%~dp0assist_src\AssistFeatures.cs" ^
+    "%~dp0assist_src\AssistTaskbarMonitor.cs" ^
     "%~dp0assist_src\AssistProgram.cs"
 
 if %errorlevel% neq 0 (

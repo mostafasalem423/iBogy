@@ -149,27 +149,38 @@ namespace iBogy
             return hits[0];
         }
 
+        private static readonly object _appCacheLock = new object();
+
+        public static void ResetInstalledAppsCache()
+        {
+            lock (_appCacheLock) { _appCache = null; }
+        }
+
         public static List<KeyValuePair<string, string>> GetInstalledApps()
         {
-            if (_appCache != null) return _appCache;
-            List<KeyValuePair<string, string>> list = new List<KeyValuePair<string, string>>();
-            string[] subKeys = new string[]
+            lock (_appCacheLock)
             {
-                @"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall",
-                @"SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall"
-            };
-            RegistryHive[] hives = new RegistryHive[] { RegistryHive.LocalMachine, RegistryHive.CurrentUser };
+                if (_appCache != null) return new List<KeyValuePair<string, string>>(_appCache);
+                List<KeyValuePair<string, string>> list = new List<KeyValuePair<string, string>>();
+                Tuple<RegistryHive, RegistryView>[] scopes = Environment.Is64BitOperatingSystem
+                    ? new Tuple<RegistryHive, RegistryView>[]
+                    {
+                        Tuple.Create(RegistryHive.LocalMachine, RegistryView.Registry64),
+                        Tuple.Create(RegistryHive.LocalMachine, RegistryView.Registry32),
+                        Tuple.Create(RegistryHive.CurrentUser, RegistryView.Default)
+                    }
+                    : new Tuple<RegistryHive, RegistryView>[]
+                    {
+                        Tuple.Create(RegistryHive.LocalMachine, RegistryView.Default),
+                        Tuple.Create(RegistryHive.CurrentUser, RegistryView.Default)
+                    };
 
-            foreach (RegistryHive hive in hives)
-            {
-                foreach (string sk in subKeys)
+                foreach (var sc in scopes)
                 {
-                    if (hive == RegistryHive.CurrentUser && sk.Contains("WOW6432Node")) continue;
                     try
                     {
-                        RegistryView view = Environment.Is64BitOperatingSystem ? RegistryView.Registry64 : RegistryView.Default;
-                        using (RegistryKey root = RegistryKey.OpenBaseKey(hive, view))
-                        using (RegistryKey parent = root.OpenSubKey(sk, false))
+                        using (RegistryKey root = RegistryKey.OpenBaseKey(sc.Item1, sc.Item2))
+                        using (RegistryKey parent = root.OpenSubKey(@"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall", false))
                         {
                             if (parent == null) continue;
                             foreach (string childName in parent.GetSubKeyNames())
@@ -193,9 +204,9 @@ namespace iBogy
                     }
                     catch { }
                 }
+                _appCache = list;
+                return new List<KeyValuePair<string, string>>(list);
             }
-            _appCache = list;
-            return list;
         }
 
         public static bool TestInstalledName(string regex, string minVersion)

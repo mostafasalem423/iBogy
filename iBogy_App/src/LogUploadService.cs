@@ -63,7 +63,7 @@ namespace iBogy
                 sb.AppendLine(rawLog);
             }
 
-            string sanitized = SanitizeForPrivacy(sb.ToString());
+            string sanitized = SharedPrivacy.SanitizeLogText(sb.ToString());
             if (sanitized.Length > 185000) sanitized = sanitized.Substring(sanitized.Length - 185000);
             return sanitized;
         }
@@ -112,20 +112,7 @@ namespace iBogy
             payload["summary"] = string.Format(CultureInfo.InvariantCulture, "iBogy | {0} | AV={1} | OK={2}, WARN={3}, FAIL={4}, SKIP={5}", evt, avName, cOk, cWarn, cFail, cSkip);
             payload["logText"] = logText;
 
-            JavaScriptSerializer ser = new JavaScriptSerializer();
-            ser.MaxJsonLength = 500000;
-            string json = ser.Serialize(payload);
-
-            // Guarantee final serialized JSON fits strictly within Apps Script MAX_LOG_BYTES (260,000) even with heavy path/Arabic escaping
-            int guard = 0;
-            while (Encoding.UTF8.GetByteCount(json) > 245000 && logText.Length > 10000 && guard < 6)
-            {
-                guard++;
-                int cut = (int)(logText.Length * 0.78);
-                logText = logText.Substring(logText.Length - cut);
-                payload["logText"] = logText;
-                json = ser.Serialize(payload);
-            }
+            string json = SharedPrivacy.SerializeCappedPayload(payload, "logText", 245000);
 
             logger.SetStatus("Uploading anonymous Beta diagnostics log ...");
             logger.Info("Uploading Beta diagnostics log to iBogy server ...");
@@ -163,75 +150,6 @@ namespace iBogy
                 logger.AddResult("Upload Beta Log", "WARN", ex.Message);
                 return false;
             }
-        }
-
-        private static readonly string[] GenericWordsNotMaskedStandalone = new string[]
-        {
-            "user", "users", "admin", "administrator", "default", "public", "owner",
-            "pc", "desktop", "laptop", "windows", "win10", "win11", "home", "office", "system", "local"
-        };
-
-        private static string MaskTokenSafe(string text, string token, string replacement)
-        {
-            if (string.IsNullOrWhiteSpace(token) || token.Length < 2) return text;
-            string clean = token.Trim();
-            for (int i = 0; i < GenericWordsNotMaskedStandalone.Length; i++)
-            {
-                if (string.Equals(clean, GenericWordsNotMaskedStandalone[i], StringComparison.OrdinalIgnoreCase))
-                    return text;
-            }
-            string pat = @"(?<![A-Za-z0-9_])" + Regex.Escape(clean) + @"(?![A-Za-z0-9_])";
-            return Regex.Replace(text, pat, replacement, RegexOptions.IgnoreCase);
-        }
-
-        private static string SanitizeForPrivacy(string text)
-        {
-            if (string.IsNullOrEmpty(text)) return "";
-            try
-            {
-                // 1) Mask ANY Windows user profile directory under \Users\<Name> (handles Microsoft Account 5-char folders, renamed profiles, and other users' paths!)
-                text = Regex.Replace(
-                    text,
-                    @"\\Users\\(?!(?:Public|Default|Default User|All Users)(?:\\|$))[^\\\/\r\n""'<>|]+",
-                    @"\Users\[USER]",
-                    RegexOptions.IgnoreCase);
-
-                // 2) Mask actual %USERPROFILE% leaf folder name + Environment.UserName anywhere in log
-                try
-                {
-                    string profDir = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
-                    string profLeaf = !string.IsNullOrWhiteSpace(profDir) ? Path.GetFileName(profDir.TrimEnd('\\', '/')) : "";
-                    if (!string.IsNullOrWhiteSpace(profLeaf) && profLeaf.Length >= 3
-                        && !string.Equals(profLeaf, "Public", StringComparison.OrdinalIgnoreCase)
-                        && !string.Equals(profLeaf, "Default", StringComparison.OrdinalIgnoreCase))
-                    {
-                        text = MaskTokenSafe(text, profLeaf, "[USER]");
-                    }
-                }
-                catch { }
-
-                string user = Environment.UserName;
-                if (!string.IsNullOrWhiteSpace(user) && user.Length >= 2)
-                {
-                    text = MaskTokenSafe(text, user, "[USER]");
-                }
-
-                // 3) Mask PC Hostname
-                string pc = Environment.MachineName;
-                if (!string.IsNullOrWhiteSpace(pc) && pc.Length >= 2)
-                {
-                    text = MaskTokenSafe(text, pc, "[PC]");
-                }
-
-                // 4) Mask private/LAN IPv4 addresses (10.x, 192.168.x, 172.16-31.x, 169.254.x) without breaking 4-part app versions like 2.5.48.0!
-                text = Regex.Replace(text, @"\b(?:10(?:\.\d{1,3}){3}|192\.168(?:\.\d{1,3}){2}|172\.(?:1[6-9]|2\d|3[01])(?:\.\d{1,3}){2}|169\.254(?:\.\d{1,3}){2})\b", "[IP]");
-                text = Regex.Replace(text, @"(?i)(IP\s*[:=]\s*)(?!1\.1\.1\.1\b|1\.0\.0\.1\b|8\.8\.8\.8\b|8\.8\.4\.4\b)(?:\d{1,3}\.){3}\d{1,3}\b", "$1[IP]");
-
-                // 5) Mask email addresses
-                text = Regex.Replace(text, @"\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b", "[EMAIL]");
-            }
-            catch { }
-            return text;
         }
 
         public static void ShowConsentedReportDialog(IWin32Window owner, AppConfig config, SystemProfile profile, AppLogger logger, Icon icon, bool dark, bool ar, string eventType)
@@ -311,34 +229,9 @@ namespace iBogy
                 };
                 dlg.Controls.Add(lblFb);
 
-                Button btnPreview = new Button { Text = ar ? "معاينة التقرير" : "Preview Report", UseMnemonic = false, Location = new Point(ar ? 330 : 20, 276), Size = new Size(140, 38), FlatStyle = FlatStyle.Flat, BackColor = Color.FromArgb(62, 70, 88), ForeColor = Color.White, Cursor = Cursors.Hand };
-                Button btnSend = new Button { Text = ar ? "إرسال التقرير" : "Send Report", UseMnemonic = false, Location = new Point(ar ? 134 : 172, 276), Size = new Size(184, 38), FlatStyle = FlatStyle.Flat, BackColor = cOrange, ForeColor = Color.White, Font = new Font("Segoe UI Semibold", 9.2f, FontStyle.Bold), Cursor = Cursors.Hand };
-                Button btnCancel = new Button { Text = ar ? "إلغاء" : "Cancel", UseMnemonic = false, Location = new Point(ar ? 20 : 368, 276), Size = new Size(102, 38), FlatStyle = FlatStyle.Flat, BackColor = Color.FromArgb(90, 96, 110), ForeColor = Color.White, Cursor = Cursors.Hand };
-                btnPreview.FlatAppearance.BorderSize = 0;
-                btnSend.FlatAppearance.BorderSize = 0;
-                btnCancel.FlatAppearance.BorderSize = 0;
-                Action<Button> wireDisabled = (btn) =>
-                {
-                    btn.EnabledChanged += (s2, e2) => btn.Invalidate();
-                    btn.Paint += (s2, e2) =>
-                    {
-                        if (btn.Enabled) return;
-                        Color fill = dark ? Color.FromArgb(40, 44, 54) : Color.FromArgb(220, 224, 232);
-                        Color bdr = dark ? Color.FromArgb(62, 68, 82) : Color.FromArgb(192, 198, 210);
-                        Color txt = dark ? Color.FromArgb(154, 162, 178) : Color.FromArgb(112, 120, 134);
-                        using (SolidBrush br = new SolidBrush(fill)) e2.Graphics.FillRectangle(br, btn.ClientRectangle);
-                        using (Pen pen = new Pen(bdr, 1)) e2.Graphics.DrawRectangle(pen, 0, 0, btn.Width - 1, btn.Height - 1);
-                        using (SolidBrush tb = new SolidBrush(txt))
-                        using (StringFormat sf = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center })
-                        {
-                            if (ar) sf.FormatFlags |= StringFormatFlags.DirectionRightToLeft;
-                            e2.Graphics.DrawString(btn.Text, btn.Font, tb, btn.ClientRectangle, sf);
-                        }
-                    };
-                };
-                wireDisabled(btnPreview);
-                wireDisabled(btnSend);
-                wireDisabled(btnCancel);
+                Button btnPreview = UiHelpers.MakeFlatButton(ar ? "معاينة التقرير" : "Preview Report", ar ? 330 : 20, 276, 140, 38, Color.FromArgb(62, 70, 88), dark, ar, 8.8f, false);
+                Button btnSend = UiHelpers.MakeFlatButton(ar ? "إرسال التقرير" : "Send Report", ar ? 134 : 172, 276, 184, 38, cOrange, dark, ar, 9.2f, true);
+                Button btnCancel = UiHelpers.MakeFlatButton(ar ? "إلغاء" : "Cancel", ar ? 20 : 368, 276, 102, 38, Color.FromArgb(90, 96, 110), dark, ar, 8.8f, false);
 
                 btnPreview.Click += async (s, e) =>
                 {

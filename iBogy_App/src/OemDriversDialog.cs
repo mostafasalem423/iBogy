@@ -629,33 +629,15 @@ namespace iBogy
             }
         }
 
+        protected override void Dispose(bool disposing)
+        {
+            base.Dispose(disposing);
+        }
+
         private Button MakeBtn(string txt, int x, int y, int w, int h, Color back, float pt, bool rtl)
         {
-            Button b = new Button
-            {
-                Text = txt, UseMnemonic = false,
-                RightToLeft = rtl ? RightToLeft.Yes : RightToLeft.No,
-                Location = new Point(x, y), Size = new Size(w, h),
-                FlatStyle = FlatStyle.Flat, BackColor = back, ForeColor = Color.White,
-                Font = new Font("Segoe UI Semibold", pt), Cursor = Cursors.Hand
-            };
-            b.FlatAppearance.BorderSize = 0;
-            b.EnabledChanged += (s, e) => b.Invalidate();
-            b.Paint += (s, e) =>
-            {
-                if (b.Enabled) return;
-                Color fill = _dark ? Color.FromArgb(40, 44, 54) : Color.FromArgb(220, 224, 232);
-                Color bdr = _dark ? Color.FromArgb(62, 68, 82) : Color.FromArgb(192, 198, 210);
-                Color fg = _dark ? Color.FromArgb(154, 162, 178) : Color.FromArgb(112, 120, 134);
-                using (SolidBrush br = new SolidBrush(fill)) e.Graphics.FillRectangle(br, b.ClientRectangle);
-                using (Pen pen = new Pen(bdr, 1)) e.Graphics.DrawRectangle(pen, 0, 0, b.Width - 1, b.Height - 1);
-                using (SolidBrush tb = new SolidBrush(fg))
-                using (StringFormat sf = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center })
-                {
-                    if (rtl) sf.FormatFlags |= StringFormatFlags.DirectionRightToLeft;
-                    e.Graphics.DrawString(b.Text, b.Font, tb, b.ClientRectangle, sf);
-                }
-            };
+            Button b = UiHelpers.MakeFlatButton(txt, x, y, w, h, back, _dark, rtl, pt, true);
+            b.RightToLeft = rtl ? RightToLeft.Yes : RightToLeft.No;
             return b;
         }
     }

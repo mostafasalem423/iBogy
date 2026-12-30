@@ -297,7 +297,7 @@ namespace iBogy
 
         private Button MakeBtn(string text, int x, int y, int w, int h, Color back, float pt)
         {
-            return MakeBtnWithFont(text, x, y, w, h, back, new Font("Segoe UI Semibold", pt));
+            return MakeBtnWithFont(text, x, y, w, h, back, UiHelpers.FontSemibold(pt));
         }
 
         private Button MakeBtnWithFont(string text, int x, int y, int w, int h, Color back, Font font)
